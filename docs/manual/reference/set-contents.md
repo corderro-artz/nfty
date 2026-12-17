@@ -187,6 +187,19 @@ A Set cooked with models adds a `models` block; a Set without them has no such k
 [Extend](../cli/cook.md#extend-a-set) reads this block and makes the new assets' models the same way, so
 a Set is modeled whole or not at all.
 
+A Set whose recipes differ in size (a recipe can state its own canvas) adds a `canvases` block, each
+recipe id to the size of every asset it made, written `WxH`. A Set whose assets are all one size has
+no such key, and its `set.json` is exactly what it was before the block existed:
+
+```json
+"canvases": { "chest": "32x32", "tower": "32x64" }
+```
+
+With no block, every asset is the size of the first image. [Extend](../cli/cook.md#extend-a-set)
+keeps the block current, and refuses, before writing anything, to add assets of a recipe at a size
+other than the one the Set already holds it at: one Set never holds two sizes of one recipe. A recipe
+the Set does not hold yet may join at its own size.
+
 `cookbookSha256` ties the Set back to the exact CookBook that produced it. It is what
 [extend](../cli/cook.md#extend-a-set) checks before warning you that the book has moved on.
 
