@@ -38,16 +38,19 @@ public static class BookSubjects
 
     /// <summary>A recipe rolled once, the way generation would roll an asset.</summary>
     /// <param name="recipe">The recipe; borrowed.</param>
+    /// <param name="canvas">The recipe's canvas (<see cref="CookBookCanvas.Of(CookBookManifest, RecipeManifest)"/>),
+    /// so each recipe of a mixed book renders at its own size. Null for a loose recipe with no
+    /// book, which renders at its art's size - every variant of one recipe shares one.</param>
     /// <returns>A snapshot the caller owns.</returns>
     /// <exception cref="InvalidOperationException">The recipe cannot be rolled (no layers, or its
     /// rules reject every attempt); the message says why.</exception>
-    public static SnapshotSubject ForRecipe(LoadedRecipe recipe)
+    public static SnapshotSubject ForRecipe(LoadedRecipe recipe, Dimensions? canvas = null)
     {
         ArgumentNullException.ThrowIfNull(recipe);
         var any = recipe.Ingredients.SelectMany(i => i.VariantImages.Values).FirstOrDefault()
             ?? throw new InvalidOperationException($"{recipe.Manifest.Name} has no pictures to roll.");
         var layers = StackRoll.ForRecipe(recipe, StackRoll.RngFor(RollSeed));
-        using var art = StackPreview.Render(new Dimensions(any.Width, any.Height), layers);
+        using var art = StackPreview.Render(canvas ?? recipe.Manifest.Canvas ?? new Dimensions(any.Width, any.Height), layers);
         var facts = new List<ViewerFact>
         {
             new("RECIPE", recipe.Manifest.Name),

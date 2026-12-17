@@ -361,6 +361,35 @@ public partial class VisualCapture
                     missing.Dispose();
                 }
                 finally { File.WriteAllBytes(path, keep); }
+
+                // Mixed sizes: a book whose recipes have different canvases cooks assets of
+                // different sizes. Every other tile is cropped to a 16 x 24 sprite here, so the frame
+                // shows the grid's ONE scale (the largest fills a tile, the small ones stand smaller
+                // on the floor), the rail preview at the same scale and the rail's size line.
+                var mixedSet = SetReader.Read(setDir);
+                var cropped = mixedSet.Items.Where((_, i) => i % 2 == 1)
+                    .Select(i => (i.ImagePath, Bytes: File.ReadAllBytes(i.ImagePath))).ToList();
+                foreach (var (p, _) in cropped)
+                {
+                    using var img = SixLabors.ImageSharp.Image.Load<Rgba32>(p);
+                    using var small = SixLabors.ImageSharp.Processing.ProcessingExtensions.Clone(img, c => SixLabors.ImageSharp.Processing.CropExtensions.Crop(c,
+                        new Rectangle((img.Width - 16) / 2, img.Height - 24, 16, 24)));
+                    small.SaveAsPng(p);
+                }
+                try
+                {
+                    var mixed = new SetBrowserViewModel(mixedSet, nav: new FakeNav(), bridge: new ImageBridge());
+                    mixed.Hover(mixed.Items[1]);
+                    Shoot(new Views.SetBrowserView { DataContext = mixed }, variant, $"set-browser-mixed-{key}.png",
+                        until: () => mixed.Frame.MaxSide > 0 && mixed.Items.Take(6).All(i => i.IsThumbnailDecoded),
+                        verify: () =>
+                        {
+                            Assert.True(mixed.Frame.IsMixed);
+                            Assert.Equal("16 × 24", mixed.Items[1].SizeText);
+                        });
+                    mixed.Dispose();
+                }
+                finally { foreach (var (p, bytes) in cropped) File.WriteAllBytes(p, bytes); }
             }
         }
         finally { Directory.Delete(root, recursive: true); }

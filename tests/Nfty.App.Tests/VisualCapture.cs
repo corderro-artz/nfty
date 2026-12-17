@@ -373,6 +373,29 @@ public partial class VisualCapture
                     RisePages.MinArea.Width, RisePages.MinArea.Height);
             }
 
+            // An EMPTY recipe at its own size, with somewhere to save: the size chip without its
+            // "default" suffix and Change size enabled - the one state that offers it.
+            using (var ownBook = new LoadedCookBook
+            {
+                Manifest = new CookBookManifest("cb", "Book", new Dimensions(32, 32),
+                    new Collection("Book", "", "B"), new Dictionary<string, double> { ["bird"] = 1 }),
+                Recipes = new[]
+                {
+                    new LoadedRecipe
+                    {
+                        Manifest = new RecipeManifest("bird", "Bird", Array.Empty<string>(),
+                            Array.Empty<IncompatibilityRule>(), Canvas: new Dimensions(32, 48)),
+                        Ingredients = Array.Empty<LoadedIngredient>(),
+                    },
+                },
+            })
+            using (var vm = new RecipeDetailViewModel(ownBook.Recipes[0], ownBook, new ImageBridge(), _ => { },
+                null, false, null, new FakeDialogs(), _ => { }, changeCanvas: _ => Task.FromResult<LoadedCookBook?>(null)))
+            {
+                Capture(new Views.RecipeDetailView { DataContext = vm }, variant, $"recipe-detail-own-size-min-{key}.png",
+                    RisePages.MinArea.Width, RisePages.MinArea.Height);
+            }
+
             var ingredientBook = ExplorerViewModelTests.TwoRecipeBook();
             var catRecipe = ingredientBook.Recipes.First(r => r.Manifest.Id == "cat");
             var firstIngredient = catRecipe.Ingredients[0];
@@ -1004,8 +1027,14 @@ public partial class VisualCapture
             // Siblings, or the "Resulting mix" panel hides and the frame proves nothing about it -
             // a weight is only meaningful RELATIVE to the recipes it is normalized against.
             var siblings = new[] { ("Fox", 45d), ("Owl", 25d) };
-            Capture(new Views.NewRecipeView { DataContext = new NewRecipeViewModel(dialogs, siblings) { Name = "Cat" } },
+            // With a book canvas, as the Explorer opens it, and a size off the default so the
+            // CANVAS note says what the recipe will be.
+            Capture(new Views.NewRecipeView { DataContext = new NewRecipeViewModel(dialogs, siblings, new Nfty.Core.Model.Dimensions(32, 32)) { Name = "Cat", CanvasLinked = false, CanvasHeight = 48 } },
                 variant, $"wizard-recipe-{key}.png");
+
+            // The Recipe pane's Change size card, on a recipe with its own size.
+            Capture(new Views.RecipeCanvasDialogView { DataContext = new RecipeCanvasDialogViewModel(dialogs, "Cat", new Nfty.Core.Model.Dimensions(32, 48), new Nfty.Core.Model.Dimensions(32, 32)) },
+                variant, $"dialog-recipe-canvas-{key}.png");
 
             Capture(new Views.NewIngredientView { DataContext = new NewIngredientViewModel(dialogs) { Name = "Aura" } },
                 variant, $"wizard-ingredient-{key}.png");

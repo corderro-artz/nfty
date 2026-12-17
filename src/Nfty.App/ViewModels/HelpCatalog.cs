@@ -194,7 +194,7 @@ public static class HelpCatalog
 
             // ---------------- BASICS ----------------
             new HelpNote { Tab = B, Column = 0, Section = Words, Chain = true, Description = "CookBook ^›^ Recipe ^›^ Ingredient ^›^ Variant  —  cook it to get a Set" },
-            T(B, 0, Words, "CookBook", "An *uncooked* Set — holds the Recipes, the canvas size, the collection.", "icon:IconTypeCookBook", ".cbk"),
+            T(B, 0, Words, "CookBook", "An *uncooked* Set — holds the Recipes, the default canvas, the collection.", "icon:IconTypeCookBook", ".cbk"),
             T(B, 0, Words, "Recipe", "One character *type* — an ordered stack of layers, plus its rules.", "icon:IconTypeRecipe", ".rcp"),
             T(B, 0, Words, "Ingredient", "One layer — its kind, its coloring, its weighted variants.", "icon:IconTypeIngredient", ".igt"),
             T(B, 0, Words, "Variant", "One image and a weight, inside an Ingredient.", "icon:IconTypeVariant"),

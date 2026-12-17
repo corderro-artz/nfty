@@ -56,6 +56,24 @@
               </StackPanel>
               <NumericUpDown Value="{Binding Weight}" Minimum="0" IsEnabled="{Binding WeightEnabled}" />
             </StackPanel>
+
+            <!-- CANVAS: what the recipe IS, so it sits in this column with its name and weight. The
+                 one canvas picker (Controls/CanvasSizeField), pre-filled with the book default;
+                 left there, the recipe states no size and follows the book. IsVisible, not ink:
+                 whether the wizard has a book is fixed when it is built and never toggles (a
+                 Landing recipe is loose and takes its size from its art). -->
+            <StackPanel Spacing="6" IsVisible="{Binding HasBookCanvas}">
+              <StackPanel Classes="plabel-row">
+                <TextBlock Text="CANVAS" Classes="plabel" />
+                <Border Classes="qmark"
+                        ToolTip.Tip="The size every asset of this Recipe is drawn at. A Recipe may differ from the book's default, so one CookBook can cook a Set of mixed sizes. nfty never resizes art, so the size is fixed once the Recipe holds layers.">
+                  <Path Classes="ico xs" Data="{StaticResource IconHelp}" />
+                </Border>
+              </StackPanel>
+              <ctl:CanvasSizeField PixelWidth="{Binding CanvasWidth}" PixelHeight="{Binding CanvasHeight}"
+                                   IsLinked="{Binding CanvasLinked}" IsEnabled="{Binding CanvasEnabled}" />
+              <TextBlock Classes="derived" Text="{Binding CanvasNote}" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
             </StackPanel>
             <StackPanel Grid.Column="4" Spacing="14">
             <!-- .share: what the weight actually buys. A weight is relative to its siblings and the

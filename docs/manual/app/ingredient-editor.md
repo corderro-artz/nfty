@@ -14,7 +14,8 @@ To look at a layer on a locked book, open it in the viewer instead.
 
 Each variant with its name and weight. **Add Variant** adds an empty canvas; **Duplicate** copies
 the selected one; **Delete** removes it; **Import…** replaces the selected variant's art with a
-picture of exactly the canvas size (see [Import art](import-art.md)). Change a variant's **NAME** and
+picture of exactly the canvas size (see [Import art](import-art.md)). The canvas is the size of the
+Recipe the layer sits in, which may differ from the book's default. Change a variant's **NAME** and
 **WEIGHT** in the fields above the canvas.
 
 ## Tools

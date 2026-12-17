@@ -439,7 +439,8 @@ public partial class IngredientEditorViewModel : ViewModelBase, IDisposable, IUn
     /// <summary>Opens an ingredient for editing.</summary>
     /// <param name="ing">The layer being edited.</param>
     /// <param name="recipe">Its owning recipe.</param>
-    /// <param name="book">The owning book, whose canvas every variant must match.</param>
+    /// <param name="book">The owning book; with <paramref name="recipe"/> it fixes the canvas every
+    /// variant must match (<see cref="CookBookCanvas.Of(CookBookManifest, RecipeManifest)"/>).</param>
     /// <param name="bridge">Converts an ImageSharp frame to an Avalonia bitmap.</param>
     /// <param name="nav">The page stack, for Back.</param>
     /// <param name="session">Holds the open book, so a save can swap the edited graph in.</param>
@@ -478,7 +479,8 @@ public partial class IngredientEditorViewModel : ViewModelBase, IDisposable, IUn
         // A Custom ingredient's pixels ARE its color raster; a value-map layer gets one only if the
         // author switches into color mode. The grayscale map is built either way, so the two save
         // paths (leave the original alone / convert it) both have something to write.
-        _draft = BuildDraft(ing, book.Manifest.Canvas);
+        var canvas = CookBookCanvas.Of(book.Manifest, recipe.Manifest);   // the RECIPE's size
+        _draft = BuildDraft(ing, canvas);
         _depths = new Dictionary<string, DepthMap>(StringComparer.Ordinal);
         LoadDraftState(ing);
 
@@ -498,7 +500,7 @@ public partial class IngredientEditorViewModel : ViewModelBase, IDisposable, IUn
         // rendered through the mode.
         // A stamp about a thirty-second of the canvas: fine enough to draw with on a large canvas,
         // and a single pixel on a tiny one rather than the whole image.
-        BrushSize = Math.Clamp(Math.Min(book.Manifest.Canvas.Width, book.Manifest.Canvas.Height) / 32, 1, 8);
+        BrushSize = Math.Clamp(Math.Min(canvas.Width, canvas.Height) / 32, 1, 8);
 
         _paintMode = ing.Manifest.Kind == LayerKind.Custom ? PaletteMode.Color : PaletteMode.Grayscale;
         RebuildRamp();

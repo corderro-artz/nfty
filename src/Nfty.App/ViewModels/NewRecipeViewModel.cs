@@ -4,6 +4,7 @@ using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Nfty.App.Services;
+using Nfty.Core.Model;
 
 namespace Nfty.App.ViewModels;
 
@@ -39,6 +40,69 @@ public partial class NewRecipeViewModel : WizardViewModelBase
     /// saved on its own has no collection to weigh it against.</summary>
     public bool WeightEnabled => Destination == RecipeDestination.IntoCookBook;
 
+    /// <summary>The open book's default canvas, or null when the wizard has no book (Landing).</summary>
+    private readonly Dimensions? _bookCanvas;
+
+    /// <summary>The new recipe's canvas width, pre-filled with the book default.</summary>
+    [ObservableProperty] private int _canvasWidth = CanvasAdvice.DefaultSide;
+    /// <summary>The new recipe's canvas height, pre-filled with the book default.</summary>
+    [ObservableProperty] private int _canvasHeight = CanvasAdvice.DefaultSide;
+    /// <summary>Whether the two canvas sides keep their ratio.</summary>
+    [ObservableProperty] private bool _canvasLinked = true;
+    private readonly AspectLink _link = new();
+
+    partial void OnCanvasLinkedChanged(bool value)
+    {
+        if (value) _link.Capture(CanvasWidth, CanvasHeight);
+    }
+
+    partial void OnCanvasWidthChanged(int value)
+    {
+        if (_link.WidthChanged(CanvasLinked, value, CanvasHeight) is { } h) _link.Follow(() => CanvasHeight = h);
+        NotifyCanvas();
+    }
+
+    partial void OnCanvasHeightChanged(int value)
+    {
+        if (_link.HeightChanged(CanvasLinked, CanvasWidth, value) is { } w) _link.Follow(() => CanvasWidth = w);
+        NotifyCanvas();
+    }
+
+    private void NotifyCanvas()
+    {
+        OnPropertyChanged(nameof(CanvasNote));
+        OnPropertyChanged(nameof(Canvas));
+        CreateCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>Whether the form asks for a canvas at all: only with a book to default from. A
+    /// Recipe created from the Landing screen is loose and takes its size from the art it is given.</summary>
+    public bool HasBookCanvas => _bookCanvas is not null;
+
+    /// <summary>A canvas only means something to a Recipe joining the book; a loose one takes its
+    /// size from its art, like the weight it also does without.</summary>
+    public bool CanvasEnabled => WeightEnabled && HasBookCanvas;
+
+    /// <summary>The muted line under the field: the book default, and what leaving it there means.</summary>
+    public string CanvasNote => _bookCanvas is not { } d ? ""
+        : IsDefaultCanvas
+            ? $"Book default {CanvasWords.Of(d)}"
+            : $"Book default {CanvasWords.Of(d)} · this recipe will be {CanvasWords.Of(new Dimensions(CanvasWidth, CanvasHeight))}";
+
+    private bool IsDefaultCanvas => _bookCanvas is { } d && d.Width == CanvasWidth && d.Height == CanvasHeight;
+
+    /// <summary>
+    /// The canvas to write on the new recipe: null at the book default (the recipe states none and
+    /// follows the book), or for a loose Recipe, which has no book to differ from.
+    /// </summary>
+    public Dimensions? Canvas =>
+        Destination != RecipeDestination.IntoCookBook || _bookCanvas is null || IsDefaultCanvas
+            ? null
+            : new Dimensions(CanvasWidth, CanvasHeight);
+
+    private bool CanvasValid => !CanvasEnabled
+        || (CanvasWidth > 0 && CanvasHeight > 0 && (long)CanvasWidth * CanvasHeight <= Dimensions.MaxPixels);
+
     /// <summary>Backs the "Into CookBook" radio button; plain bool properties keep the two-way
     /// radio binding self-contained without introducing a value converter.</summary>
     public bool IsIntoCookBook
@@ -62,10 +126,19 @@ public partial class NewRecipeViewModel : WizardViewModelBase
     /// <param name="dialogs">The dialog layer.</param>
     /// <param name="siblings">The open book's recipes and weights, so the form can show what
     /// the new one dilutes; null when creating a loose Recipe with no book to join.</param>
+    /// <param name="bookCanvas">The open book's default canvas, which the size field starts at; null
+    /// when there is no book, which leaves the field out.</param>
     public NewRecipeViewModel(IDialogService dialogs,
-        IReadOnlyList<(string Name, double Weight)>? siblings = null) : base(dialogs)
+        IReadOnlyList<(string Name, double Weight)>? siblings = null, Dimensions? bookCanvas = null) : base(dialogs)
     {
         _siblings = siblings ?? Array.Empty<(string, double)>();
+        _bookCanvas = bookCanvas;
+        if (bookCanvas is { } d)
+        {
+            _canvasWidth = d.Width;
+            _canvasHeight = d.Height;
+            _link.Capture(d.Width, d.Height);
+        }
         RebuildShare();
     }
 
@@ -125,6 +198,9 @@ public partial class NewRecipeViewModel : WizardViewModelBase
         OnPropertyChanged(nameof(ShowShare));
         OnPropertyChanged(nameof(IsIntoCookBook));
         OnPropertyChanged(nameof(IsLooseKitchen));
+        OnPropertyChanged(nameof(CanvasEnabled));
+        OnPropertyChanged(nameof(Canvas));
+        CreateCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnNameChanged(string value)
@@ -141,7 +217,7 @@ public partial class NewRecipeViewModel : WizardViewModelBase
     /// <summary>The derived id as the Identifier chip prints it.</summary>
     public string DerivedIdText => IdChipText(DerivedId);
 
-    private bool CanCreate() => !string.IsNullOrWhiteSpace(DerivedId);
+    private bool CanCreate() => !string.IsNullOrWhiteSpace(DerivedId) && CanvasValid;
 
     [RelayCommand(CanExecute = nameof(CanCreate))]
     private void Create() => Dialogs.Close(this, this);

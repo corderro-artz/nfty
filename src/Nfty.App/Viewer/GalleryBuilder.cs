@@ -38,7 +38,9 @@ public static class GalleryBuilder
         {
             new("COOKBOOK", tree.Manifest.Name),
             new("RECIPES", tree.Recipes.Count.ToString(CultureInfo.InvariantCulture)),
-            new("CANVAS", $"{tree.Manifest.Canvas.Width} x {tree.Manifest.Canvas.Height}"),
+            // Every distinct recipe canvas: a book whose recipes state their own sizes is several.
+            new("CANVAS", string.Join(", ", CookBookCanvas.Distinct(tree)
+                .Select(c => string.Create(CultureInfo.InvariantCulture, $"{c.Width} x {c.Height}")))),
             new("VARIANTS", items.Count.ToString(CultureInfo.InvariantCulture)),
         };
         return new ArchiveGalleryViewModel(tree.Manifest.Name, facts, items, gate);

@@ -452,7 +452,13 @@ public class DarkModeContrastTests
         yield return ("wizard-cookbook",
             new Views.NewCookBookView { DataContext = new NewCookBookViewModel(dialogs) { Name = "Vapor Pets", Symbol = "VP" } }, null);
         yield return ("wizard-recipe",
-            new Views.NewRecipeView { DataContext = new NewRecipeViewModel(dialogs, new[] { ("Fox", 45d) }) { Name = "Cat" } }, null);
+            new Views.NewRecipeView { DataContext = new NewRecipeViewModel(dialogs, new[] { ("Fox", 45d) }, new Nfty.Core.Model.Dimensions(32, 32)) { Name = "Cat", CanvasLinked = false, CanvasHeight = 48 } }, null);
+        // The Change size card at the book default, so its "Use book default" button is DISABLED -
+        // the dimmed ink the sweep exists to score.
+        yield return ("dialog-recipe-canvas", new Views.RecipeCanvasDialogView
+        {
+            DataContext = new RecipeCanvasDialogViewModel(dialogs, "Cat", null, new Nfty.Core.Model.Dimensions(32, 32)),
+        }, null);
         yield return ("wizard-ingredient",
             new Views.NewIngredientView { DataContext = new NewIngredientViewModel(dialogs) { Name = "Aura" } }, null);
 

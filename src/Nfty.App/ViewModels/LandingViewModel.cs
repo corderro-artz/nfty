@@ -462,7 +462,7 @@ public partial class LandingViewModel : ViewModelBase
     /// the reader to infer which of the four kinds an unlabeled row was.</remarks>
     public static string RecentMeta(LoadedCookBook book) =>
         $"cookbook · {book.Recipes.Count} {(book.Recipes.Count == 1 ? "recipe" : "recipes")} · "
-        + $"{book.Manifest.Canvas.Width}×{book.Manifest.Canvas.Height}";
+        + CanvasWords.Subtitle(CookBookCanvas.Distinct(book));
 
     private async Task OpenMenuInViewerAsync(string path)
     {
