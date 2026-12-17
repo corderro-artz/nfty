@@ -1,0 +1,62 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctl="using:Nfty.App.Controls"
+             xmlns:vm="using:Nfty.App.ViewModels"
+             x:Class="Nfty.App.Views.RecipeCanvasDialogView"
+             x:DataType="vm:RecipeCanvasDialogViewModel"
+             Focusable="True">
+  <UserControl.KeyBindings>
+    <KeyBinding Gesture="Escape" Command="{Binding CancelCommand}" />
+    <KeyBinding Gesture="Enter" Command="{Binding ApplyCommand}" />
+  </UserControl.KeyBindings>
+  <!-- The Recipe pane's Change size card. Small: one question, one field. The pane opens it only
+       on a recipe with no art (nfty never resizes a picture), so nothing here warns about art. -->
+  <Border Classes="modal small">
+    <Grid RowDefinitions="Auto,Auto">
+      <Border Grid.Row="0" Classes="modal-body tight">
+        <StackPanel Spacing="11">
+          <StackPanel Classes="plabel-row">
+            <Ellipse Classes="kdot" />
+            <TextBlock Text="RECIPE" Classes="slbl" />
+          </StackPanel>
+          <TextBlock Classes="m-h" TextTrimming="CharacterEllipsis">
+            <Run Text="Canvas of " /><Run Text="{Binding RecipeName}" />
+          </TextBlock>
+          <TextBlock Classes="m-sub" TextWrapping="Wrap"
+                     Text="Every asset of this Recipe is drawn at this size. It may differ from the book's default, so one CookBook can cook a Set of mixed sizes." />
+
+          <StackPanel Spacing="6">
+            <TextBlock Text="CANVAS" Classes="plabel" />
+            <!-- Field and the way back to the default on one line: the button's meaning is the
+                 field beside it. -->
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+              <ctl:CanvasSizeField Grid.Column="0" PixelWidth="{Binding CanvasWidth}"
+                                   PixelHeight="{Binding CanvasHeight}" IsLinked="{Binding CanvasLinked}" />
+              <Button Grid.Column="1" Classes="tbtn" Content="Use book default"
+                      Command="{Binding UseBookDefaultCommand}" VerticalAlignment="Center"
+                      ToolTip.Tip="Put the field back on the book's default canvas; the recipe then states no size of its own and follows the book." />
+            </Grid>
+            <TextBlock Classes="derived" Text="{Binding DefaultNote}" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <Border Grid.Row="1" Classes="modal-foot">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <ctl:KeyChord Chord="Enter" Compact="True" /><TextBlock Text="apply" Classes="keyhint" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <ctl:KeyChord Chord="Esc" Compact="True" /><TextBlock Text="cancel" Classes="keyhint" />
+            </StackPanel>
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+            <Button Content="Cancel" Command="{Binding CancelCommand}" Classes="tbtn" />
+            <Button Content="Apply" Command="{Binding ApplyCommand}" Classes="accent" />
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Grid>
+  </Border>
+</UserControl>

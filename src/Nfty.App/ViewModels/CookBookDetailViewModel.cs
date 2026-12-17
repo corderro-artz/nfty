@@ -151,8 +151,14 @@ public partial class CookBookDetailViewModel : ViewModelBase
     public string Symbol { get; }
     /// <summary>Its description.</summary>
     public string Description { get; }
-    /// <summary>Canvas size as the card renders it, with a real multiplication sign.</summary>
+    /// <summary>Canvas size as the card renders it, with a real multiplication sign: <c>32 × 32</c>
+    /// when every recipe shares one, <c>3 sizes</c> when they differ (<see cref="CanvasWords.Card"/>).</summary>
     public string CanvasText { get; }
+
+    /// <summary>The canvas chip's tooltip: the book's default, then each recipe's size. The card
+    /// gains no column for it - the size lives on the recipe pane, and the card stays within its
+    /// measured page.</summary>
+    public string CanvasTip { get; }
 
     /// <summary>The mockup's "colorize &lt;model&gt;" chip: <c>hsv</c>, <c>mixed</c>, or <c>none</c>.</summary>
     /// <remarks>
@@ -293,7 +299,10 @@ public partial class CookBookDetailViewModel : ViewModelBase
         Symbol = book.Manifest.Collection.Symbol;
         Description = book.Manifest.Collection.Description;
         // "1000 × 1000" with a real multiplication sign and spaces, as the mockup renders it.
-        CanvasText = $"{book.Manifest.Canvas.Width} × {book.Manifest.Canvas.Height}";
+        CanvasText = CanvasWords.Card(CookBookCanvas.Distinct(book));
+        var perRecipe = CanvasWords.PerRecipe(book.Manifest, book.Recipes.Select(r => r.Manifest));
+        CanvasTip = $"Default canvas {CanvasWords.Of(book.Manifest.Canvas)}: new recipes start at this size."
+            + (perRecipe.Length > 0 ? "\n\n" + perRecipe : "");
 
         var problems = Validator.Validate(book);
         IsValid = problems.Count == 0;

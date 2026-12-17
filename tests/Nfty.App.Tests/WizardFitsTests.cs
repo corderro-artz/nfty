@@ -131,7 +131,7 @@ public class WizardFitsTests
     public void New_recipe_hides_nothing() =>
         AssertNothingHidden("New Recipe", new Views.NewRecipeView
         {
-            DataContext = new NewRecipeViewModel(new FakeDialogs()) { Name = "Cat" },
+            DataContext = new NewRecipeViewModel(new FakeDialogs(), new[] { ("Fox", 45d) }, new Nfty.Core.Model.Dimensions(32, 32)) { Name = "Cat" },
         });
 
     [AvaloniaFact]

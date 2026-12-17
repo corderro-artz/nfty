@@ -161,6 +161,14 @@
                 <TextBlock Classes="statn" Text="{Binding RuleCount}" />
                 <TextBlock Classes="statw" Text="{Binding RuleCountWord}" />
               </StackPanel>
+              <!-- The recipe's canvas, the size every asset of it is drawn at. "default" when it
+                   states none and follows the book: ink-toggled, so the row is one width whether
+                   the recipe has its own size or not. -->
+              <StackPanel Orientation="Horizontal" Spacing="5"
+                          ToolTip.Tip="The canvas every asset of this recipe is drawn at. 'default' means it follows the book's canvas.">
+                <TextBlock Classes="statn" Text="{Binding CanvasSizeText}" />
+                <TextBlock Classes="statw" Text="default" Opacity="{Binding CanvasDefaultOpacity}" />
+              </StackPanel>
 
             </StackPanel>
           </StackPanel>
@@ -275,9 +283,15 @@
         </Panel>
         </ScrollViewer>
       </Grid>
-      <Button Grid.Row="3" Content="Delete recipe" Command="{Binding DeleteItemCommand}" Classes="tbtn"
-              IsEnabled="{Binding HasDeleteAction}" HorizontalAlignment="Left"
-              ToolTip.Tip="Delete this whole Recipe from the CookBook, after confirmation" />
+      <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Left">
+        <Button Content="Delete recipe" Command="{Binding DeleteItemCommand}" Classes="tbtn"
+                IsEnabled="{Binding HasDeleteAction}"
+                ToolTip.Tip="Delete this whole Recipe from the CookBook, after confirmation" />
+        <!-- Only on a recipe with no art: nfty never resizes a picture. Disabled, not hidden, with
+             the reason on the tooltip. -->
+        <Button Content="Change size…" Command="{Binding ChangeSizeCommand}" Classes="tbtn"
+                ToolTip.Tip="{Binding ChangeSizeTip}" ToolTip.ShowOnDisabled="True" />
+      </StackPanel>
     </Grid>
 
     <!-- RULES, as a table. The panel used to stack two bordered chips per rule with the relation

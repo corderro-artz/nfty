@@ -175,8 +175,27 @@
                                  than a hole in it. -->
                             <Border Classes="tload" Classes.miss="{Binding ImageMissing}"
                                     IsVisible="{Binding ShowsMark}" ToolTip.Tip="{Binding MarkTip}" />
-                            <Image Source="{Binding Thumbnail}" Width="120" Height="120"
-                                   Stretch="UniformToFill" />
+                            <!-- At the grid's ONE scale (TileFrame): the largest asset of the Set
+                                 fills a tile and a smaller one draws smaller, standing on the
+                                 tile's floor, so a Set of mixed canvases reads true to size. A
+                                 single-size Set fills every tile exactly as before. -->
+                            <Image Source="{Binding Thumbnail}" Stretch="Fill"
+                                   HorizontalAlignment="Center" VerticalAlignment="Bottom">
+                              <Image.Width>
+                                <MultiBinding Converter="{x:Static appconv:TileSideConverter.Tile}">
+                                  <Binding Path="PixelWidth" />
+                                  <Binding Path="PixelHeight" />
+                                  <Binding Path="Frame.MaxSide" />
+                                </MultiBinding>
+                              </Image.Width>
+                              <Image.Height>
+                                <MultiBinding Converter="{x:Static appconv:TileSideConverter.Tile}">
+                                  <Binding Path="PixelHeight" />
+                                  <Binding Path="PixelWidth" />
+                                  <Binding Path="Frame.MaxSide" />
+                                </MultiBinding>
+                              </Image.Height>
+                            </Image>
                           </Panel>
                         </Border>
                         <!-- One bound class, not two. `.tcap` is muted by default and `.accent`
@@ -223,7 +242,24 @@
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="11">
                 <Border Grid.Column="0" Classes="railshot">
                   <Panel>
-                    <Image Source="{Binding Shown.Thumbnail}" Stretch="Uniform" />
+                    <!-- The tiles' scale, so the preview agrees with the grid about size. -->
+                    <Image Source="{Binding Shown.Thumbnail}" Stretch="Fill"
+                           HorizontalAlignment="Center" VerticalAlignment="Bottom">
+                      <Image.Width>
+                        <MultiBinding Converter="{x:Static appconv:TileSideConverter.Rail}">
+                          <Binding Path="Shown.PixelWidth" />
+                          <Binding Path="Shown.PixelHeight" />
+                          <Binding Path="Frame.MaxSide" />
+                        </MultiBinding>
+                      </Image.Width>
+                      <Image.Height>
+                        <MultiBinding Converter="{x:Static appconv:TileSideConverter.Rail}">
+                          <Binding Path="Shown.PixelHeight" />
+                          <Binding Path="Shown.PixelWidth" />
+                          <Binding Path="Frame.MaxSide" />
+                        </MultiBinding>
+                      </Image.Height>
+                    </Image>
                     <!-- The same mark the tile carries. Without it the rail's preview is a blank
                          square for a missing file, which is the defect one level over. -->
                     <Border Classes="tmissing" IsVisible="{Binding Shown.ImageMissing}"
@@ -255,6 +291,12 @@
                     <TextBlock Classes="derived" VerticalAlignment="Center"
                                IsVisible="{Binding !IsShowingHover}"
                                Text="selected" />
+                    <!-- The asset's own size, only in a Set of mixed sizes - on this reserved
+                         line's free right end, so it moves nothing whether shown or not. -->
+                    <TextBlock Classes="derived" VerticalAlignment="Center" HorizontalAlignment="Right"
+                               IsVisible="{Binding Frame.IsMixed}"
+                               Text="{Binding Shown.SizeText}"
+                               ToolTip.Tip="This asset's size. The Set holds assets of more than one size: its recipes have different canvases." />
                   </Panel>
 
                   <!-- THE HEADLINE THE TABLE CANNOT GIVE. A reader can see the lock is 1 in 4 and

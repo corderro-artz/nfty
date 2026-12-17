@@ -3,7 +3,7 @@
 Draw in Aseprite, Photoshop, Procreate or anything else, and bring the PNG or JPEG into nfty as a new
 layer or as one variant of an existing layer.
 
-**Before you start:** export the picture at **exactly the CookBook's canvas size**. nfty never
+**Before you start:** export the picture at **exactly the canvas size of the Recipe it joins** (the Recipe panel shows it). nfty never
 resizes art (see [Why nfty never resizes your art](../concepts/no-resizing.md)); a picture of another
 size is refused with both sizes named.
 
