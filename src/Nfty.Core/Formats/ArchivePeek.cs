@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using Nfty.Core.Imaging;
 using Nfty.Core.Model;
 
 namespace Nfty.Core.Formats;
@@ -103,6 +104,33 @@ public static class ArchivePeek
                 ? ArchiveIo.ReadNested(zip, $"ingredients/{ingredientId}.igt",
                     igt => ArchiveIo.ReadImageBytes(igt, entry))
                 : ArchiveIo.ReadImageBytes(zip, entry);
+    }
+
+    /// <summary>
+    /// The pixel size of a loose <c>.igt</c>'s art, read without decoding: the manifest, then the
+    /// first variant's PNG header (manifest order) and nothing else.
+    /// </summary>
+    /// <param name="path">Path to a <c>.igt</c>.</param>
+    /// <returns>The first variant's size, or null when the file cannot be read, has no variants, or
+    /// its first image is missing or not a PNG. A loose ingredient states no canvas; its art's size
+    /// is its size. A schema outside the supported range is NOT swallowed: it raises
+    /// <see cref="UnsupportedSchemaVersionException"/> exactly as every other peek does.</returns>
+    /// <exception cref="UnsupportedSchemaVersionException">The archive declares an unsupported schema.</exception>
+    public static Dimensions? IngredientCanvas(string path)
+    {
+        try
+        {
+            using var zip = ZipFile.OpenRead(path);
+            var manifest = ArchiveIo.ReadManifest<IngredientManifest>(zip);
+            if (manifest.Variants.Count == 0) return null;
+            var entry = zip.GetEntry($"variants/{manifest.Variants[0].Id}.png");
+            if (entry is null) return null;
+            using var s = entry.Open();
+            return PngHeader.TryReadSize(s);
+        }
+        catch (InvalidDataException) { return null; }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>One nested <c>.rcp</c>, as manifests.</summary>

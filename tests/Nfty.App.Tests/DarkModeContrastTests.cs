@@ -778,7 +778,10 @@ public class DarkModeContrastTests
         // switched off, so scanning the resting panel scans text that is not being drawn - the exact
         // blind spot the rest of this file exists for.
         var (refKitchen, refDir) = IngredientEditorReferencesTests.TempKitchen(
-            ("shades", IngredientEditorReferencesTests.Canvas));
+            ("shades", IngredientEditorReferencesTests.Canvas),
+            // Another size: the unavailable row, dimmed ink scored in both themes. Sorts last so
+            // KitchenLayers[0] stays the usable one.
+            ("zbig", 32));
         var (refBook, refRecipe, refEyes) = IngredientEditorReferencesTests.FourLayerStack();
         var refVm = IngredientEditorReferencesTests.Editor(refEyes, refRecipe, refBook, refKitchen, dialogs);
         foreach (var id in new[] { "body", "accessory" })

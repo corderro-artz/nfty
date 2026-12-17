@@ -4,7 +4,7 @@
 
 The whole engine: archives, validation, generation, rendering, Sets, export, sealing, statistics. Depends on Nfty.Ticket and ImageSharp.
 
-228 public types. Each page lists the public and protected members with their signatures and the documentation written beside the code.
+229 public types. Each page lists the public and protected members with their signatures and the documentation written beside the code.
 
 ## Nfty.Core
 
@@ -134,6 +134,7 @@ The whole engine: archives, validation, generation, rendering, Sets, export, sea
 | [`PictureProfile`](Nfty.Core.Imaging.PictureProfile.md) | class | A picture's embedded ICC profile, read by nfty's own reader, and the one conversion of it to sRGB both front-ends use. |
 | [`PictureProfileKind`](Nfty.Core.Imaging.PictureProfileKind.md) | enum | What an imported picture's embedded color profile means for it. |
 | [`PixelCompare`](Nfty.Core.Imaging.PixelCompare.md) | class | Comparing two pictures pixel for pixel. |
+| [`PngHeader`](Nfty.Core.Imaging.PngHeader.md) | class | Reads a PNG's pixel size from its header, decoding nothing. |
 | [`PreviewLayer`](Nfty.Core.Imaging.PreviewLayer.md) | record struct | One reference layer in a stack preview: which ingredient, which of its variants, and the color to draw it in. |
 | [`StackPreview`](Nfty.Core.Imaging.StackPreview.md) | class | Composites several layers at their real depths, so art authored one layer at a time can be lined up against the layers it will actually sit between. |
 | [`StackRoll`](Nfty.Core.Imaging.StackRoll.md) | class | Rolls a whole Recipe into the [`PreviewLayer`](Nfty.Core.Imaging.PreviewLayer.md) stack [`StackPreview.Render()`](Nfty.Core.Imaging.StackPreview.md#m-render-nfty-core-model-dimensions-system-collections-g-7bf0b3) draws — one deterministic roll from a seed, in generation's own draw order. |

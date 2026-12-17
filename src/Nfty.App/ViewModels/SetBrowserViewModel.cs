@@ -299,15 +299,8 @@ public partial class SetItemRow : ObservableObject, IDisposable
     /// big-endian); null for anything that is not a PNG this can read.</summary>
     /// <param name="fs">The open file, positioned at its start. Left wherever the read ended.</param>
     /// <returns>The size, or null.</returns>
-    internal static (int W, int H)? PngSize(Stream fs)
-    {
-        Span<byte> head = stackalloc byte[24];
-        if (fs.ReadAtLeast(head, head.Length, throwOnEndOfStream: false) < head.Length) return null;
-        if (head[0] != 0x89 || head[1] != 'P' || head[2] != 'N' || head[3] != 'G') return null;
-        var w = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(head[16..20]);
-        var h = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(head[20..24]);
-        return w > 0 && h > 0 ? (w, h) : null;
-    }
+    internal static (int W, int H)? PngSize(Stream fs) =>
+        Nfty.Core.Imaging.PngHeader.TryReadSize(fs) is { } d ? (d.Width, d.Height) : null;
 
     /// <summary>A PNG file's pixel size, or null when it is missing or not a PNG this can read.</summary>
     /// <param name="path">The file.</param>
