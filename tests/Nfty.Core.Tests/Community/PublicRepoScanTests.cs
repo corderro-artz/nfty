@@ -7,8 +7,8 @@ namespace Nfty.Core.Tests.Community;
 public class PublicRepoScanTests
 {
     private static CommunityEntry Entry(string slug, int n = 1) => new(
-        1, slug, new CommunityOwner(7, "me"), "nfty-public", $"{slug}-v{n}", slug, slug, "", [],
-        new CommunityCanvas(8, 8), 4, false, false, null,
+        CommunitySchema.Current, slug, new CommunityOwner(7, "me"), "nfty-public", $"{slug}-v{n}", slug, slug, "", [],
+        [new CommunityCanvas(8, 8)], 4, false, false, null,
         new CommunityFile("https://x/a.set", 1, "aa"), new CommunityFile("https://x/p.png", 1, "bb"),
         "fp", "1.0", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
 
@@ -32,7 +32,7 @@ public class PublicRepoScanTests
         public List<string> Branches = ["main"];
         public List<GitHubRelease> Releases = [Rel(1, "cat")];
         public List<string> Tags = ["cat-v1"];
-        public PublicRepoManifest? Manifest = new(1, [Entry("cat")]);
+        public PublicRepoManifest? Manifest = new(CommunitySchema.Current, [Entry("cat")]);
         public string[] Pending = [];
     }
 
@@ -78,7 +78,7 @@ public class PublicRepoScanTests
     {
         var scan = PublicRepoScan.Scan(Clean(p =>
         {
-            p.Manifest = new(1, [Entry("a"), Entry("b"), Entry("c"), Entry("d")]);
+            p.Manifest = new(CommunitySchema.Current, [Entry("a"), Entry("b"), Entry("c"), Entry("d")]);
             p.Releases = [Rel(1, "a"), Rel(2, "b"), Rel(3, "c"), Rel(4, "d")];
             p.Tags = ["a-v1", "b-v1", "c-v1", "d-v1"];
         }));
@@ -142,7 +142,7 @@ public class PublicRepoScanTests
 
     private const string Repo = "/repos/me/nfty-public";
 
-    private static FakeGitHub Script(string tree, string branches, string releases, string tags, string manifestJson = "{\"schemaVersion\":1,\"shares\":[]}")
+    private static FakeGitHub Script(string tree, string branches, string releases, string tags, string manifestJson = "{\"schemaVersion\":2,\"shares\":[]}")
     {
         var b64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(manifestJson));
         return new FakeGitHub()
@@ -210,7 +210,7 @@ public class PublicRepoScanTests
     public async Task RemoveAsync_deletes_assets_before_releases_and_branches_last()
     {
         var tree = "{\"tree\":[{\"path\":\"README.md\",\"type\":\"blob\",\"sha\":\"r\",\"size\":1},{\"path\":\"nfty-public.json\",\"type\":\"blob\",\"sha\":\"m\",\"size\":1}]}";
-        var manifest = System.Text.Encoding.UTF8.GetString(PublicRepoManifest.Write(new(1, [Entry("cat")])));
+        var manifest = System.Text.Encoding.UTF8.GetString(PublicRepoManifest.Write(new(CommunitySchema.Current, [Entry("cat")])));
         var fake = Script(tree, "[{\"name\":\"main\"},{\"name\":\"side\"}]",
             "[{\"id\":1,\"tag_name\":\"cat-v1\",\"assets\":[{\"id\":10,\"name\":\"cat.set\",\"size\":1},{\"id\":12,\"name\":\"junk.zip\",\"size\":1}]}]",
             "[{\"name\":\"cat-v1\"}]", manifest);
@@ -224,7 +224,7 @@ public class PublicRepoScanTests
     }
 
     private const string CleanTree = "{\"tree\":[{\"path\":\"README.md\",\"type\":\"blob\",\"sha\":\"r\",\"size\":1},{\"path\":\"nfty-public.json\",\"type\":\"blob\",\"sha\":\"m\",\"size\":1}]}";
-    private static string CatManifest => Encoding.UTF8.GetString(PublicRepoManifest.Write(new(1, [Entry("cat")])));
+    private static string CatManifest => Encoding.UTF8.GetString(PublicRepoManifest.Write(new(CommunitySchema.Current, [Entry("cat")])));
     private const string CatRelease = "{\"id\":1,\"tag_name\":\"cat-v1\",\"assets\":[{\"id\":10,\"name\":\"cat.set\",\"size\":1}]}";
 
     [Theory]
@@ -297,7 +297,7 @@ public class PublicRepoScanTests
     {
         p.Releases = [Rel(1, "cat", 1), Rel(2, "cat", 2)];
         p.Tags = ["cat-v1", "cat-v2"];
-        p.Manifest = new PublicRepoManifest(1, [Entry("cat", 2)]);
+        p.Manifest = new PublicRepoManifest(CommunitySchema.Current, [Entry("cat", 2)]);
         p.Pending = protectedTags;
     }
 
@@ -315,7 +315,7 @@ public class PublicRepoScanTests
         {
             p.Releases = [Rel(1, "cat", 1), Rel(2, "cat", 2), Rel(3, "cat", 3)];
             p.Tags = ["cat-v1", "cat-v2", "cat-v3"];
-            p.Manifest = new PublicRepoManifest(1, [Entry("cat", 3)]);
+            p.Manifest = new PublicRepoManifest(CommunitySchema.Current, [Entry("cat", 3)]);
             p.Pending = ["cat-v1", "cat-v2"];
         }));
         Assert.Empty(scan.Extras);
@@ -327,7 +327,7 @@ public class PublicRepoScanTests
         var releases = "[{\"id\":1,\"tag_name\":\"cat-v1\",\"assets\":[{\"id\":10,\"name\":\"cat.set\",\"size\":1}]},"
             + "{\"id\":2,\"tag_name\":\"cat-v2\",\"assets\":[{\"id\":20,\"name\":\"cat.set\",\"size\":1}]}]";
         var fake = Script(CleanTree, "[{\"name\":\"main\"}]", releases, "[{\"name\":\"cat-v1\"},{\"name\":\"cat-v2\"}]",
-            Encoding.UTF8.GetString(PublicRepoManifest.Write(new PublicRepoManifest(1, [Entry("cat", 2)]))));
+            Encoding.UTF8.GetString(PublicRepoManifest.Write(new PublicRepoManifest(CommunitySchema.Current, [Entry("cat", 2)]))));
         var ex = await Assert.ThrowsAsync<CommunityException>(() => PublicRepoScan.RemoveAsync(Client(fake), "me",
             [new RepoExtra(RepoExtraKind.Release, "cat-v1", 1, 1)], ["cat-v1"], default));
         Assert.Equal(ShareRules.RepoChanged, ex.Message);
@@ -339,7 +339,7 @@ public class PublicRepoScanTests
     {
         var scan = PublicRepoScan.Scan(Clean(p =>
         {
-            p.Manifest = new PublicRepoManifest(1, [Entry("cat") with { Release = "other-tag" }]);
+            p.Manifest = new PublicRepoManifest(CommunitySchema.Current, [Entry("cat") with { Release = "other-tag" }]);
             p.Releases = [new GitHubRelease(1, "other-tag", [new GitHubAsset(10, "cat.set", 1), new GitHubAsset(11, "preview.png", 1), new GitHubAsset(12, "secret.bin", 1)], "me", "nfty-public")];
             p.Tags = ["other-tag"];
         }));
@@ -395,7 +395,7 @@ public class PublicRepoScanTests
     // ---- the manifest's schema -----------------------------------------------------------------------------------
 
     [Theory]
-    [InlineData(2, true)]
+    [InlineData(3, true)]
     [InlineData(0, false)]
     public async Task Fetch_turns_a_schema_it_cannot_read_into_a_house_sentence(int version, bool newer)
     {

@@ -60,8 +60,8 @@ public class CommunityDownloadTests : IDisposable
     private static string Hex(byte[] b) => Convert.ToHexStringLower(SHA256.HashData(b));
 
     private static CommunityEntry Entry(byte[] bytes, int assets = 2, int side = 4, string? sha = null, string url = Url,
-        long? size = null) => new(1, "chest", new CommunityOwner(7, "ada"), "nfty-public", "chest-1",
-        "Chest", "Chest Demo", "", [], new CommunityCanvas(side, side), assets, false, false, null,
+        long? size = null) => new(CommunitySchema.Current, "chest", new CommunityOwner(7, "ada"), "nfty-public", "chest-1",
+        "Chest", "Chest Demo", "", [], [new CommunityCanvas(side, side)], assets, false, false, null,
         new CommunityFile(url, size ?? bytes.Length, sha ?? Hex(bytes)), new CommunityFile("https://x/p.png", 1, new string('a', 64)),
         new string('b', 64), "1.0", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
 

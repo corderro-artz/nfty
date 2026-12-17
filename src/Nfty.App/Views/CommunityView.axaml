@@ -220,7 +220,7 @@
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
                   </Grid>
-                  <TextBlock Classes="cmeta" Text="{Binding FactsText}" />
+                  <TextBlock Classes="cmeta" Text="{Binding FactsText}" ToolTip.Tip="{Binding CanvasTip}" />
                 </StackPanel>
               </Button>
             </DataTemplate>
@@ -301,7 +301,7 @@
                     Classes.on="{Binding Selected.OwnerLink.IsOn}" Command="{Binding Selected.OwnerLink.ToggleCommand}"
                     ToolTip.Tip="Show only this person's collections" />
             <TextBlock Classes="cmeta" Text="{Binding DatesText}" TextTrimming="None" TextWrapping="Wrap" />
-            <ItemsControl ItemsSource="{Binding RailFacts}">
+            <ItemsControl ItemsSource="{Binding RailFacts}" ToolTip.Tip="{Binding Selected.CanvasTip}">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>

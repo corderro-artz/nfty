@@ -276,9 +276,8 @@ def evaluate(inp, cli):
             if not facts["problems"]:
                 _compare(v, entry, facts)
     if preview_ok:
-        canvas = (facts["width"], facts["height"]) if facts and not facts["problems"] else \
-            (entry["canvas"]["width"], entry["canvas"]["height"])
-        _check_preview(v, cli, preview_path, entry, canvas)
+        canvases = facts["canvases"] if facts and not facts["problems"] else entry["canvases"]
+        _check_preview(v, cli, preview_path, entry, _largest(canvases))
 
     # 4.5 words.
     name, desc = entry["name"], entry["description"]
@@ -341,7 +340,7 @@ def _facts(cli, set_path):
 def _compare(v, entry, f):
     if f["assets"] != entry["assets"]:
         v.add(g.say("CountMismatch"))
-    if (f["width"], f["height"]) != (entry["canvas"]["width"], entry["canvas"]["height"]):
+    if _sizes(f["canvases"]) != _sizes(entry["canvases"]):
         v.add(g.say("CanvasMismatch"))
     if (f["models"] != entry["models"] or f["includesCookBook"] != entry["includesCookBook"]
             or f.get("cookbookSha256") != entry["cookbookSha256"] or f["collection"] != entry["collection"]
@@ -349,6 +348,16 @@ def _compare(v, entry, f):
         v.add(g.say("EntryDetailsMismatch"))
     if f["fileSha256"] != entry["set"]["sha256"]:
         v.add(g.say("HashMismatch"))
+
+
+def _sizes(canvases):
+    """A canvas list as a set of (width, height): the C# side compares the distinct sizes as a set."""
+    return {(c["width"], c["height"]) for c in canvases}
+
+
+def _largest(canvases):
+    """The preview cell of a Set whose recipes differ in size: widest by tallest (``CommunityCanvas.Largest``)."""
+    return (max(c["width"] for c in canvases), max(c["height"] for c in canvases))
 
 
 def _check_preview(v, cli, path, entry, canvas):

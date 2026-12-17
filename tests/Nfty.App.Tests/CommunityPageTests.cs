@@ -62,15 +62,15 @@ internal static class CommunityFixtures
         DateTimeOffset? created = null, DateTimeOffset? updated = null, string description = "A collection.")
     {
         var c = created ?? T0;
-        return new CommunityEntry(1, slug, new CommunityOwner(ownerId, login), "nfty-public", "v1", name, collection,
-            description, tags ?? [], new CommunityCanvas(16, 16), assets, models, book, null,
+        return new CommunityEntry(CommunitySchema.Current, slug, new CommunityOwner(ownerId, login), "nfty-public", "v1", name, collection,
+            description, tags ?? [], [new CommunityCanvas(16, 16)], assets, models, book, null,
             new CommunityFile("https://example.test/" + slug + ".set", 4_194_304, new string('a', 64)),
             new CommunityFile("https://example.test/" + slug + ".png", 3, new string('b', 64)),
             "fp-" + slug, "1.0", c, updated ?? c);
     }
 
     public static CommunityListing Listing(IEnumerable<CommunityEntry> entries, string? notice = null) =>
-        new(new CommunityIndex(1, T0, entries.ToList()), new DateTimeOffset(2026, 11, 9, 14, 2, 0, TimeSpan.Zero), notice);
+        new(new CommunityIndex(CommunitySchema.Current, T0, entries.ToList()), new DateTimeOffset(2026, 11, 9, 14, 2, 0, TimeSpan.Zero), notice);
 
     /// <summary>A 2 x 2 sheet of 16 px cells carrying the grid chunk, so the rail has cells to step through.</summary>
     public static string Sheet(string dir)
@@ -366,6 +366,19 @@ public class CommunityPageTests
 
         Assert.Equal("1,234 · 16 x 16 · " + SizeText.Of(4_194_304), tile.FactsText);
         Assert.Equal("@alice", tile.OwnerLink.Label);
+    }
+
+    [Fact]
+    public async Task A_tile_of_several_sizes_counts_them_and_lists_them_on_its_tooltip()
+    {
+        var sizes = new[] { new CommunityCanvas(16, 16), new CommunityCanvas(32, 48), new CommunityCanvas(64, 64) };
+        using var vm = await CommunityFixtures.Opened(CommunityFixtures.Listing(
+            [E("a", assets: 12) with { Canvases = sizes }, E("b", assets: 12)]));
+
+        var mixed = vm.Tiles.Single(t => t.Entry.Slug == "a");
+        Assert.Equal("12 · 3 sizes · " + SizeText.Of(4_194_304), mixed.FactsText);
+        Assert.Equal("16 x 16\n32 x 48\n64 x 64", mixed.CanvasTip);
+        Assert.Null(vm.Tiles.Single(t => t.Entry.Slug == "b").CanvasTip);
     }
 
     [Fact]

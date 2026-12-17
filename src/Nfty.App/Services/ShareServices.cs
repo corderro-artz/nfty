@@ -16,10 +16,9 @@ public sealed record ShareSource(string SetDirectory, SetManifest Manifest, stri
 
 /// <summary>What packing the Set the way a share would, and checking the result, found.</summary>
 /// <param name="Facts">What <see cref="ShareCheck"/> learned. When it holds problems its other members are defaults.</param>
-/// <param name="Width">The canvas width, read from the first picture (so a too-big canvas can still be named).</param>
-/// <param name="Height">The canvas height.</param>
+/// <param name="Canvases">Every canvas size the Set holds, read before the check (so a too-big one can still be named): <c>set.json</c>'s <c>canvases</c> block when the recipes differ in size, else the first picture's size; empty when neither can be read.</param>
 /// <param name="Bytes">The size of the packed <c>.set</c>, which is what the size limit is judged on.</param>
-public sealed record ShareCheckResult(ShareFacts Facts, int Width, int Height, long Bytes);
+public sealed record ShareCheckResult(ShareFacts Facts, IReadOnlyList<CommunityCanvas> Canvases, long Bytes);
 
 /// <summary>Packs a Set as a share would and checks it, off the UI thread. A seam so the card can be tested with any outcome.</summary>
 public interface IShareChecker
@@ -53,14 +52,16 @@ public sealed class ShareChecker : IShareChecker
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(options);
-        int width = 0, height = 0;
-        if (source.FirstImagePath is { } first)
+        IReadOnlyList<CommunityCanvas> canvases = [];
+        var recorded = SetCanvases.Distinct(source.Manifest.Canvases);
+        if (recorded.Count > 1)
+            canvases = CommunityCanvas.ListOf(recorded.Select(d => new CommunityCanvas(d.Width, d.Height)));
+        else if (source.FirstImagePath is { } first)
         {
             try
             {
                 var info = ImageFormats.Identify(first);
-                width = info.Width;
-                height = info.Height;
+                canvases = [new CommunityCanvas(info.Width, info.Height)];
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
                                            or SixLabors.ImageSharp.UnknownImageFormatException
@@ -73,14 +74,14 @@ public sealed class ShareChecker : IShareChecker
             var exported = await SetExporter.ExportAsync(source.SetDirectory, dir, options, bookPath, null, null, ct,
                 _threads?.Current).ConfigureAwait(false);
             var facts = await ShareCheck.CheckAsync(exported.Path, ct).ConfigureAwait(false);
-            return new ShareCheckResult(facts, width, height, new FileInfo(exported.Path).Length);
+            return new ShareCheckResult(facts, canvases, new FileInfo(exported.Path).Length);
         }
         catch (Exception ex) when (ex is ArgumentException or CorruptSetException or IOException or UnauthorizedAccessException
                                        or InvalidDataException or SealedSetException)
         {
             // The reader's words are for a terminal; a card says one thing.
             return new ShareCheckResult(
-                new ShareFacts([ShareRules.NotASet], 0, 0, 0, false, false, null, "", "", ""), width, height, 0);
+                new ShareFacts([ShareRules.NotASet], 0, [], false, false, null, "", "", ""), canvases, 0);
         }
         finally
         {

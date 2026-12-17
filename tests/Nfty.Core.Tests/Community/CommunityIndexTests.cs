@@ -12,8 +12,8 @@ public class CommunityIndexTests
     private static CommunityEntry Entry(long owner = 1, string login = "ann", string slug = "cats",
         string fingerprint = "fp1", string setSha = "aa", string name = "Cats",
         IReadOnlyList<string>? tags = null, DateTimeOffset? created = null, DateTimeOffset? updated = null) =>
-        new(1, slug, new CommunityOwner(owner, login), "nfty-public", "cats-v1", name, "Cats", "desc",
-            tags ?? new[] { "pixel", "animals" }, new CommunityCanvas(64, 64), 100, false, false, null,
+        new(CommunitySchema.Current, slug, new CommunityOwner(owner, login), "nfty-public", "cats-v1", name, "Cats", "desc",
+            tags ?? new[] { "pixel", "animals" }, [new CommunityCanvas(64, 64)], 100, false, false, null,
             new CommunityFile("https://x/set", 10, setSha), new CommunityFile("https://x/p.png", 5, "bb"),
             fingerprint, "1.0.0", created ?? T0, updated ?? T0);
 
@@ -22,12 +22,12 @@ public class CommunityIndexTests
     [Fact]
     public void Round_trip_is_byte_identical()
     {
-        var index = new CommunityIndex(1, T0, new[] { Entry(), Entry(owner: 2, login: "bo", slug: "dogs") });
+        var index = new CommunityIndex(CommunitySchema.Current, T0, new[] { Entry(), Entry(owner: 2, login: "bo", slug: "dogs") });
         var first = CommunityIndex.Write(index);
         var second = CommunityIndex.Write(CommunityIndex.Read(new MemoryStream(first)));
         Assert.Equal(first, second);
 
-        var repo = new PublicRepoManifest(1, new[] { Entry() });
+        var repo = new PublicRepoManifest(CommunitySchema.Current, new[] { Entry() });
         var r1 = PublicRepoManifest.Write(repo);
         Assert.Equal(r1, PublicRepoManifest.Write(PublicRepoManifest.Read(new MemoryStream(r1))));
     }
@@ -35,7 +35,7 @@ public class CommunityIndexTests
     [Fact]
     public void Unknown_fields_are_ignored()
     {
-        var json = Encoding.UTF8.GetString(CommunityIndex.Write(new CommunityIndex(1, T0, new[] { Entry() })))
+        var json = Encoding.UTF8.GetString(CommunityIndex.Write(new CommunityIndex(CommunitySchema.Current, T0, new[] { Entry() })))
             .Replace("\"entries\"", "\"future\": 7, \"entries\"");
         var read = CommunityIndex.Read(S(json));
         Assert.Single(read.Entries);
@@ -45,16 +45,16 @@ public class CommunityIndexTests
     public void A_newer_index_is_refused_by_name()
     {
         var ex = Assert.Throws<UnsupportedSchemaVersionException>(() =>
-            CommunityIndex.Read(S("{\"schemaVersion\":2,\"generated\":\"2026-11-01T10:00:00+00:00\",\"entries\":[]}")));
+            CommunityIndex.Read(S("{\"schemaVersion\":3,\"generated\":\"2026-11-01T10:00:00+00:00\",\"entries\":[]}")));
         Assert.Equal(ShareRules.IndexTooNew, ex.Message);
         Assert.Throws<UnsupportedSchemaVersionException>(() =>
-            PublicRepoManifest.Read(S("{\"schemaVersion\":2,\"shares\":[]}")));
+            PublicRepoManifest.Read(S("{\"schemaVersion\":3,\"shares\":[]}")));
     }
 
     [Fact]
     public void Write_sorts_ordinally_by_owner_then_slug()
     {
-        var index = new CommunityIndex(1, T0, new[]
+        var index = new CommunityIndex(CommunitySchema.Current, T0, new[]
         {
             Entry(owner: 10, slug: "a"), Entry(owner: 2, slug: "b"), Entry(owner: 2, slug: "B"), Entry(owner: 2, slug: "a"),
         });
@@ -118,18 +118,18 @@ public class CommunityIndexTests
     public void A_newer_index_is_refused_even_when_its_shape_changed()
     {
         var ex = Assert.Throws<UnsupportedSchemaVersionException>(() =>
-            CommunityIndex.Read(S("{\"schemaVersion\":2,\"entries\":\"flat\"}")));
+            CommunityIndex.Read(S("{\"schemaVersion\":3,\"entries\":\"flat\"}")));
         Assert.Equal(ShareRules.IndexTooNew, ex.Message);
         Assert.Throws<UnsupportedSchemaVersionException>(() =>
-            PublicRepoManifest.Read(S("{\"schemaVersion\":2,\"shares\":7}")));
+            PublicRepoManifest.Read(S("{\"schemaVersion\":3,\"shares\":7}")));
         Assert.Throws<UnsupportedSchemaVersionException>(() => CommunityIndex.Read(S(
-            "{\"schemaVersion\":1,\"entries\":[{\"schemaVersion\":2,\"owner\":5}]}")));
+            "{\"schemaVersion\":2,\"entries\":[{\"schemaVersion\":3,\"owner\":5}]}")));
     }
 
     [Theory]
-    [InlineData("{\"schemaVersion\":1,\"generated\":\"2026-11-01T10:00:00+00:00\"}")]
-    [InlineData("{\"schemaVersion\":1,\"generated\":\"2026-11-01T10:00:00+00:00\",\"entries\":[null]}")]
-    [InlineData("{\"schemaVersion\":1,\"generated\":\"2026-11-01T10:00:00+00:00\",\"entries\":\"x\"}")]
+    [InlineData("{\"schemaVersion\":2,\"generated\":\"2026-11-01T10:00:00+00:00\"}")]
+    [InlineData("{\"schemaVersion\":2,\"generated\":\"2026-11-01T10:00:00+00:00\",\"entries\":[null]}")]
+    [InlineData("{\"schemaVersion\":2,\"generated\":\"2026-11-01T10:00:00+00:00\",\"entries\":\"x\"}")]
     public void A_damaged_index_is_refused_in_product_words(string json)
     {
         var ex = Assert.Throws<InvalidDataException>(() => CommunityIndex.Read(S(json)));
@@ -139,11 +139,11 @@ public class CommunityIndexTests
     [Fact]
     public void An_entry_missing_a_member_is_refused()
     {
-        var good = Encoding.UTF8.GetString(CommunityIndex.Write(new CommunityIndex(1, T0, new[] { Entry() })));
+        var good = Encoding.UTF8.GetString(CommunityIndex.Write(new CommunityIndex(CommunitySchema.Current, T0, new[] { Entry() })));
         var noSet = good.Replace("\"set\":", "\"setx\":");
         Assert.Equal(ShareRules.ListDamaged, Assert.Throws<InvalidDataException>(() => CommunityIndex.Read(S(noSet))).Message);
         var nullTag = good.Replace("\"pixel\"", "null");
         Assert.Equal(ShareRules.ListDamaged, Assert.Throws<InvalidDataException>(() => CommunityIndex.Read(S(nullTag))).Message);
-        Assert.Throws<InvalidDataException>(() => PublicRepoManifest.Read(S("{\"schemaVersion\":1}")));
+        Assert.Throws<InvalidDataException>(() => PublicRepoManifest.Read(S("{\"schemaVersion\":2}")));
     }
 }

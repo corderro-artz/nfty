@@ -61,7 +61,7 @@ public class CommunityPreviewTests : IDisposable
         Assert.NotNull(grid);
         Assert.Equal(10, grid!.Count);
         Assert.Equal(4, grid.CellWidth);
-        Assert.Empty(CommunityPreview.Check(dest, 4, 4));
+        Assert.Empty(CommunityPreview.Check(dest, [new CommunityCanvas(4, 4)]));
     }
 
     [Fact]
@@ -69,22 +69,22 @@ public class CommunityPreviewTests : IDisposable
     {
         string dest = Path.Combine(_dir.FullName, "preview.png");
         await CommunityPreview.WriteAsync(Items(4, 4), dest, CancellationToken.None);
-        Assert.Equal(new[] { ShareRules.PreviewBad }, CommunityPreview.Check(dest, 8, 8));
+        Assert.Equal(new[] { ShareRules.PreviewBad }, CommunityPreview.Check(dest, [new CommunityCanvas(8, 8)]));
     }
 
     [Fact]
     public void Check_refuses_missing_not_png_and_gridless_files()
     {
         Assert.Equal(new[] { ShareRules.PreviewBad },
-            CommunityPreview.Check(Path.Combine(_dir.FullName, "nope.png"), 4, 4));
+            CommunityPreview.Check(Path.Combine(_dir.FullName, "nope.png"), [new CommunityCanvas(4, 4)]));
 
         string junk = Path.Combine(_dir.FullName, "junk.png");
         File.WriteAllText(junk, "not a png");
-        Assert.Equal(new[] { ShareRules.PreviewBad }, CommunityPreview.Check(junk, 4, 4));
+        Assert.Equal(new[] { ShareRules.PreviewBad }, CommunityPreview.Check(junk, [new CommunityCanvas(4, 4)]));
 
         string plain = Path.Combine(_dir.FullName, "plain.png");
         using (var img = new Image<Rgba32>(4, 4)) img.SaveAsPng(plain);
-        Assert.Equal(new[] { ShareRules.PreviewBad }, CommunityPreview.Check(plain, 4, 4));
+        Assert.Equal(new[] { ShareRules.PreviewBad }, CommunityPreview.Check(plain, [new CommunityCanvas(4, 4)]));
     }
 
     [Fact]
@@ -93,11 +93,11 @@ public class CommunityPreviewTests : IDisposable
         string dest = Path.Combine(_dir.FullName, "preview.png");
         await CommunityPreview.WriteAsync(Items(4, 4), dest, CancellationToken.None); // an 8 x 8 sheet of 4 px cells
         SheetGrid.WriteInto(dest, new SheetGrid(80, 2, 4, 4, 4));   // 320 px of columns in an 8 px picture
-        Assert.Equal(new[] { ShareRules.PreviewBad }, CommunityPreview.Check(dest, 4, 4));
+        Assert.Equal(new[] { ShareRules.PreviewBad }, CommunityPreview.Check(dest, [new CommunityCanvas(4, 4)]));
         SheetGrid.WriteInto(dest, new SheetGrid(2, 80, 4, 4, 4));   // 320 px of rows
-        Assert.Equal(new[] { ShareRules.PreviewBad }, CommunityPreview.Check(dest, 4, 4));
+        Assert.Equal(new[] { ShareRules.PreviewBad }, CommunityPreview.Check(dest, [new CommunityCanvas(4, 4)]));
         SheetGrid.WriteInto(dest, new SheetGrid(2, 2, 4, 4, 4));    // the true grid is fine again
-        Assert.Empty(CommunityPreview.Check(dest, 4, 4));
+        Assert.Empty(CommunityPreview.Check(dest, [new CommunityCanvas(4, 4)]));
     }
 
     [Fact]
@@ -117,7 +117,7 @@ public class CommunityPreviewTests : IDisposable
         string dest = Path.Combine(_dir.FullName, "preview.png");
         await CommunityPreview.WriteAsync(Items(4, 4), dest, CancellationToken.None);
         using (var fs = new FileStream(dest, FileMode.Append)) fs.Write(new byte[2_200_000]);
-        Assert.Equal(new[] { ShareRules.PreviewBad }, CommunityPreview.Check(dest, 4, 4));
+        Assert.Equal(new[] { ShareRules.PreviewBad }, CommunityPreview.Check(dest, [new CommunityCanvas(4, 4)]));
     }
 
     [Fact]

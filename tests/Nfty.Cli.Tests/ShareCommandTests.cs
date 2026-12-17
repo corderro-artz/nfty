@@ -94,8 +94,9 @@ public class ShareCommandTests : IDisposable
         using var doc = JsonDocument.Parse(text);
         var root = doc.RootElement;
         Assert.Equal(2, root.GetProperty("assets").GetInt32());
-        Assert.Equal(4, root.GetProperty("width").GetInt32());
-        Assert.Equal(4, root.GetProperty("height").GetInt32());
+        var canvas = Assert.Single(root.GetProperty("canvases").EnumerateArray());
+        Assert.Equal(4, canvas.GetProperty("width").GetInt32());
+        Assert.Equal(4, canvas.GetProperty("height").GetInt32());
         Assert.Equal(0, root.GetProperty("problems").GetArrayLength());
         Assert.Matches("^[0-9a-f]{64}$", root.GetProperty("fingerprint").GetString());
         Assert.Matches("^[0-9a-f]{64}$", root.GetProperty("fileSha256").GetString());

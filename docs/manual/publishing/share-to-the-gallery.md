@@ -4,7 +4,8 @@ List a cooked Set in the gallery so other nfty users can browse and download it.
 
 **Before you start:** a cooked Set open in the [Set browser](../app/set-browser.md) (not a sealed `.tin`),
 and a GitHub account at least 30 days old. The Set must fit the [limits](../app/community.md#limits):
-a canvas up to 512 × 512, up to 1,000 assets, up to 200 MB packed.
+a canvas up to 512 × 512, up to 1,000 assets, up to 200 MB packed. A Set whose recipes differ in size
+is checked size by size: every one of them must fit 512 × 512.
 
 1. Connect GitHub once. Open **Settings → PUBLISHING → GITHUB** and press **Connect GitHub…**. nfty
    shows a short code: press **Open GitHub**, type the code there and approve nfty. nfty never sees

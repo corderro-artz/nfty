@@ -19,8 +19,8 @@ public static class CommunityPreview
 
     /// <summary>How many assets the preview holds.</summary>
     /// <param name="count">How many assets the Set has.</param>
-    /// <param name="cellW">The canvas width.</param>
-    /// <param name="cellH">The canvas height.</param>
+    /// <param name="cellW">The cell width: the canvas, or the largest width when the Set's recipes differ in size.</param>
+    /// <param name="cellH">The cell height: the canvas, or the largest height.</param>
     /// <returns>The largest n up to 64 and up to <paramref name="count"/> whose grid stays within the side limit; 0 when not even one cell fits or there is nothing to show.</returns>
     public static int CellCount(int count, int cellW, int cellH)
     {
@@ -41,33 +41,57 @@ public static class CommunityPreview
     /// <returns>A task that completes when the file is written.</returns>
     /// <exception cref="ArgumentException">There is nothing to show, or the canvas is too large for even one cell.</exception>
     /// <remarks>Takes the first cells in Set (number) order. The cell is the Set's canvas, read from the first asset's header.</remarks>
-    public static async Task WriteAsync(IReadOnlyList<SetItem> items, string destination, CancellationToken ct)
+    public static Task WriteAsync(IReadOnlyList<SetItem> items, string destination, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(items);
-        ArgumentException.ThrowIfNullOrWhiteSpace(destination);
-
         var ordered = items.OrderBy(i => i.Number).ToList();
         if (ordered.Count == 0)
             throw new ArgumentException("A preview needs at least one asset.", nameof(items));
-
         var info = ImageFormats.Identify(ordered[0].ImagePath);
-        int n = CellCount(ordered.Count, info.Width, info.Height);
+        return WriteAsync(items, [new CommunityCanvas(info.Width, info.Height)], destination, ct);
+    }
+
+    /// <summary>Writes the preview sheet of a Set whose recipes may differ in size.</summary>
+    /// <param name="items">The Set's assets.</param>
+    /// <param name="canvases">Every canvas size the Set holds (<see cref="ShareFacts.Canvases"/>); at least one.</param>
+    /// <param name="destination">The <c>.png</c> to write.</param>
+    /// <param name="ct">Stops between assets.</param>
+    /// <returns>A task that completes when the file is written.</returns>
+    /// <exception cref="ArgumentException">There is nothing to show, or the cell is too large for even one.</exception>
+    /// <remarks>The cell is the largest width by the largest height, so the sheet is the ordinary mixed
+    /// <see cref="SpriteSheet"/>: each asset bottom-center in its cell, and the grid chunk names that anchor.</remarks>
+    public static async Task WriteAsync(IReadOnlyList<SetItem> items, IReadOnlyList<CommunityCanvas> canvases,
+        string destination, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(canvases);
+        ArgumentException.ThrowIfNullOrWhiteSpace(destination);
+
+        var ordered = items.OrderBy(i => i.Number).ToList();
+        if (ordered.Count == 0 || canvases.Count == 0)
+            throw new ArgumentException("A preview needs at least one asset.", nameof(items));
+
+        var cell = CommunityCanvas.Largest(canvases);
+        int n = CellCount(ordered.Count, cell.Width, cell.Height);
         if (n == 0)
             throw new ArgumentException("The canvas is too large for a preview sheet.", nameof(items));
 
-        var layout = SpriteSheet.Fit(n, info.Width, info.Height);
+        var layout = SpriteSheet.Fit(n, cell.Width, cell.Height);
+        if (CommunityCanvas.ListOf(canvases).Count > 1) layout = layout with { Anchor = SheetGrid.BottomCenter };
         await SpriteSheet.WriteAsync(ordered.Take(n).ToList(), layout, destination, null, ct)
             .ConfigureAwait(false);
     }
 
-    /// <summary>Checks a preview file against the Set's canvas.</summary>
+    /// <summary>Checks a preview file against the Set's canvases: its grid cell must be the largest of them.</summary>
     /// <param name="pngPath">The preview.</param>
-    /// <param name="canvasW">The Set's canvas width.</param>
-    /// <param name="canvasH">The Set's canvas height.</param>
+    /// <param name="canvases">Every canvas size the Set holds; at least one.</param>
     /// <returns>No problems, or the single <see cref="ShareRules.PreviewBad"/> sentence. Never throws.</returns>
-    public static IReadOnlyList<string> Check(string pngPath, int canvasW, int canvasH)
+    public static IReadOnlyList<string> Check(string pngPath, IReadOnlyList<CommunityCanvas> canvases)
     {
         IReadOnlyList<string> bad = new[] { ShareRules.PreviewBad };
+        if (canvases is null || canvases.Count == 0) return bad;
+        var cell = CommunityCanvas.Largest(canvases);
+        int canvasW = cell.Width, canvasH = cell.Height;
         try
         {
             if (string.IsNullOrWhiteSpace(pngPath) || !File.Exists(pngPath)) return bad;

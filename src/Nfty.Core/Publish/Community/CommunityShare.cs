@@ -184,8 +184,8 @@ public static class CommunityShare
             Report(ShareStage.Preview, 0);
             string previewPath = Path.Combine(work, "preview.png");
             using (var set = await SetReader.ReadAsync(exported.Path, ct).ConfigureAwait(false))
-                await CommunityPreview.WriteAsync(set.Items, previewPath, ct).ConfigureAwait(false);
-            if (CommunityPreview.Check(previewPath, facts.Width, facts.Height) is { Count: > 0 } badPreview)
+                await CommunityPreview.WriteAsync(set.Items, facts.Canvases, previewPath, ct).ConfigureAwait(false);
+            if (CommunityPreview.Check(previewPath, facts.Canvases) is { Count: > 0 } badPreview)
                 throw new CommunityException(badPreview[0]);
 
             // The tag: one past the highest version this slug already has in the repository.
@@ -207,7 +207,7 @@ public static class CommunityShare
             var candidate = new CommunityEntry(
                 CommunitySchema.Current, slug, new CommunityOwner(user.Id, login), $"{login}/{Repo}", tag,
                 request.Name, facts.Collection, request.Description, [.. request.Tags],
-                new CommunityCanvas(facts.Width, facts.Height), facts.Assets, facts.Models, facts.IncludesCookBook,
+                facts.Canvases, facts.Assets, facts.Models, facts.IncludesCookBook,
                 facts.CookbookSha256,
                 new CommunityFile(baseUrl + slug + ".set", setSize, facts.FileSha256),
                 new CommunityFile(baseUrl + PublicRepoScan.PreviewAsset, previewSize, previewSha),
@@ -278,7 +278,7 @@ public static class CommunityShare
             }
 
             string title = (same is not null ? "Update " : "Add ") + request.Name;
-            string body = $"{(same is not null ? "Update" : "Share")} \"{request.Name}\" ({facts.Assets} assets, {facts.Width} x {facts.Height}) from @{login}."
+            string body = $"{(same is not null ? "Update" : "Share")} \"{request.Name}\" ({ShareRules.AssetsAndCanvases(facts.Assets, facts.Canvases)}) from @{login}."
                 + (replaced is not null ? $" Replaces \"{replaced.Name}\"." : "");
             int number = await client.OpenPullAsync(gallery, $"{forkOwner}:{prBranch}", title, body, ct).ConfigureAwait(false);
             Report(ShareStage.Submitting, 1);
@@ -534,7 +534,7 @@ public static class CommunityShare
         {
             sb.Append("\n## ").Append(Md(s.Name)).Append("\n\n");
             if (!string.IsNullOrWhiteSpace(s.Description)) sb.Append(Md(s.Description)).Append("\n\n");
-            sb.Append(string.Create(CultureInfo.InvariantCulture, $"{s.Assets} assets, {s.Canvas.Width} x {s.Canvas.Height}\n\n"));
+            sb.Append(ShareRules.AssetsAndCanvases(s.Assets, s.Canvases)).Append("\n\n");
             sb.Append("- [Preview](").Append(s.Preview.Url).Append(")\n");
             sb.Append("- [Download](").Append(s.Set.Url).Append(")\n");
         }

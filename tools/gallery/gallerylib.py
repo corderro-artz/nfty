@@ -25,7 +25,7 @@ MAX_SET_BYTES = 209_715_200
 MAX_PREVIEW_BYTES = 2_097_152
 MAX_PREVIEW_SIDE = 2048
 MAX_CANVAS = 512
-SCHEMA = 1
+SCHEMA = 2
 REPO_NAME = "nfty-public"
 MANIFEST_FILE = "nfty-public.json"
 README_FILE = "README.md"
@@ -181,6 +181,20 @@ def _file(v):
     return {"url": _str(v.get("url")), "size": _int(v.get("size")), "sha256": _str(v.get("sha256"))}
 
 
+def _canvases(v):
+    """``CommunityEntry.Canvases``: every distinct recipe size, non-empty, each within ``MAX_CANVAS``."""
+    if not isinstance(v, list) or not v:
+        raise Unreadable("canvases")
+    out = []
+    for c in v:
+        c = _obj(c)
+        w, h = _int(c.get("width")), _int(c.get("height"))
+        if not (0 < w <= MAX_CANVAS and 0 < h <= MAX_CANVAS):
+            raise Unreadable("canvases")
+        out.append({"width": w, "height": h})
+    return out
+
+
 def parse_entry(obj):
     """Reads one entry object into canonical form (record order, timestamps normalized) or raises ``Unreadable``.
 
@@ -192,7 +206,7 @@ def parse_entry(obj):
         if not isinstance(tags, list):
             raise Unreadable("tags")
         book = obj.get("cookbookSha256")
-        owner, canvas = _obj(obj.get("owner")), _obj(obj.get("canvas"))
+        owner = _obj(obj.get("owner"))
         version = _int(obj.get("schemaVersion"))
         if version != SCHEMA:
             raise Unreadable("schemaVersion")
@@ -206,7 +220,7 @@ def parse_entry(obj):
             "collection": _str(obj.get("collection")),
             "description": _str(obj.get("description")),
             "tags": [_str(t) for t in tags],
-            "canvas": {"width": _int(canvas.get("width")), "height": _int(canvas.get("height"))},
+            "canvases": _canvases(obj.get("canvases")),
             "assets": _int(obj.get("assets")),
             "models": _bool(obj.get("models")),
             "includesCookBook": _bool(obj.get("includesCookBook")),

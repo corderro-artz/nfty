@@ -65,8 +65,8 @@ public class CommunityShareTests : IDisposable
 
     private static CommunityEntry Entry(string slug, string collection, string fingerprint = "old", long ownerId = 7, string login = "me",
         DateTimeOffset? created = null, int version = 1) => new(
-        1, slug, new CommunityOwner(ownerId, login), $"{login}/nfty-public", $"{slug}-v{version}", slug, collection, "", [],
-        new CommunityCanvas(4, 4), 2, false, false, null,
+        CommunitySchema.Current, slug, new CommunityOwner(ownerId, login), $"{login}/nfty-public", $"{slug}-v{version}", slug, collection, "", [],
+        [new CommunityCanvas(4, 4)], 2, false, false, null,
         new CommunityFile($"https://x/{slug}.set", 10, "aa"), new CommunityFile("https://x/preview.png", 5, "bb"),
         fingerprint, "1.0.0", created ?? OldCreated, created ?? OldCreated);
 
@@ -80,7 +80,7 @@ public class CommunityShareTests : IDisposable
         CommunityShare.RunAsync(Client(fake), Me, request, Ends, tempRoot, null, ct, protectedTags ?? [], () => Now, (_, _) => Task.CompletedTask);
 
     private static string IndexJson(params CommunityEntry[] entries) =>
-        Encoding.UTF8.GetString(CommunityIndex.Write(new CommunityIndex(1, Now, entries)));
+        Encoding.UTF8.GetString(CommunityIndex.Write(new CommunityIndex(CommunitySchema.Current, Now, entries)));
 
     private static string RepoJson(string fullName, string branch = "main") =>
         $"{{\"full_name\":\"{fullName}\",\"private\":false,\"default_branch\":\"{branch}\",\"size\":10}}";
@@ -91,7 +91,7 @@ public class CommunityShareTests : IDisposable
     private static string ReleaseJson(long id, string tag) => $"{{\"id\":{id},\"tag_name\":\"{tag}\",\"assets\":[]}}";
 
     private static string ManifestJson(params CommunityEntry[] shares) =>
-        Encoding.UTF8.GetString(PublicRepoManifest.Write(new PublicRepoManifest(1, shares)));
+        Encoding.UTF8.GetString(PublicRepoManifest.Write(new PublicRepoManifest(CommunitySchema.Current, shares)));
 
     /// <summary>Scripts the gallery side every run reads before it uploads: the published list and the open pull requests.</summary>
     private static FakeGitHub Gallery_(FakeGitHub fake, params CommunityEntry[] listed) =>
