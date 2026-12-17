@@ -2995,6 +2995,19 @@
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
 
+  <!-- A recipe's canvas size in the book settings table: muted while it follows the book's default,
+       full ink once the recipe states its own. Same box either way, only the ink moves. -->
+  <Style Selector="TextBlock.csize">
+    <Setter Property="FontFamily" Value="{DynamicResource MonoFontFamily}" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="LineHeight" Value="18.5" />
+    <Setter Property="Foreground" Value="{DynamicResource FgMutedBrush}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="TextBlock.csize.own">
+    <Setter Property="Foreground" Value="{DynamicResource FgBrush}" />
+  </Style>
+
   <Style Selector="Border.fchip">
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="{DynamicResource RadiusXs}" />
