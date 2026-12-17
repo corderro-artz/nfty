@@ -119,7 +119,8 @@ public static class StackRoll
     /// duplicate id; this keeps the tolerance a preview has always had (a duplicate ingredient id
     /// resolves last-wins, above, and a duplicate variant id first-wins, as <c>RollVariant</c>
     /// does). For a well-formed recipe the layers are exactly the ones <c>MenuProjection</c> makes.
-    /// The canvas is never read by the roll, so a zero one stands in for the book's.
+    /// The canvas is never read by the roll, so a zero one stands in for the recipe's; the caller
+    /// renders the layers at the recipe's canvas (<c>CookBookCanvas.Of</c>).
     /// </remarks>
     private static MenuBook OneRecipeMenu(LoadedRecipe recipe, IReadOnlyDictionary<string, LoadedIngredient> byId)
     {

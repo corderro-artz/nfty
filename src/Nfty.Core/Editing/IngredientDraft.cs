@@ -4,7 +4,8 @@ namespace Nfty.Core.Editing;
 
 /// <summary>
 /// The whole ingredient being edited: identity, layer kind, colorization, the fixed canvas size, and
-/// its variants. Every variant's raster is created at <see cref="Canvas"/> — the single source of truth.
+/// its variants. Every variant's raster is created at <see cref="Canvas"/> — the recipe's canvas, the
+/// single source of truth for the ingredient's size.
 /// </summary>
 public sealed class IngredientDraft
 {
@@ -16,7 +17,7 @@ public sealed class IngredientDraft
     public LayerKind Kind { get; set; }
     /// <summary>How it is colored; null for a Custom layer.</summary>
     public Colorization? Colorization { get; set; }
-    /// <summary>The canvas every variant must match.</summary>
+    /// <summary>The recipe's canvas, which every variant must match.</summary>
     public Dimensions Canvas { get; }
     /// <summary>The variants being edited.</summary>
     public List<VariantDraft> Variants { get; }
@@ -26,7 +27,7 @@ public sealed class IngredientDraft
     /// <param name="name">Display name.</param>
     /// <param name="kind">Layer kind.</param>
     /// <param name="colorization">Color configuration, or null for Custom.</param>
-    /// <param name="canvas">Canvas size every variant must match.</param>
+    /// <param name="canvas">The recipe's canvas (<c>CookBookCanvas.Of</c>), which every variant must match.</param>
     /// <param name="variants">Initial variants.</param>
     public IngredientDraft(string id, string name, LayerKind kind, Colorization? colorization,
         Dimensions canvas, IEnumerable<VariantDraft> variants)
