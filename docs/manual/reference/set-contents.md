@@ -187,6 +187,8 @@ A Set cooked with models adds a `models` block; a Set without them has no such k
 [Extend](../cli/cook.md#extend-a-set) reads this block and makes the new assets' models the same way, so
 a Set is modeled whole or not at all.
 
+### Canvases of mixed sizes
+
 A Set whose recipes differ in size (a recipe can state its own canvas) adds a `canvases` block, each
 recipe id to the size of every asset it made, written `WxH`. A Set whose assets are all one size has
 no such key, and its `set.json` is exactly what it was before the block existed:

@@ -104,8 +104,8 @@ every asset of one **recipe** has one size.
 
 - `Validator.Validate`: `CheckRecipe(problems, r, CookBookCanvas.Of(book, r.Id))`. Every variant
   check already takes the canvas as a parameter, so only the argument changes.
-- A stated recipe canvas must be positive and within `Dimensions.MaxPixels`. This is the same
-  check `CheckCookBook` makes on the book canvas, worded with the recipe's name.
+- A stated recipe canvas must be positive and within `Dimensions.MaxPixels`. The book's default canvas
+  is checked for positive sides only (`CheckCookBook`), so the recipe check is the stricter one.
 - `Validator.ValidateRecipe` (loose `.rcp`): a recipe that states a canvas validates every
   variant **against it**, with a message saying "the recipe's canvas WxH". A recipe that states
   none keeps `CheckUniformSize` (all variants equal). Its message stops saying "match the
@@ -202,7 +202,7 @@ every asset of one **recipe** has one size.
 | **CookBook card** (`CookBookDetailViewModel`) | `CanvasText` → `32 × 32` or `3 sizes`, with each size per recipe on the tooltip. The recipe table gains no column: the size is on the recipe pane, and the card stays within its measured page. |
 | **Book settings card** | Shows the default canvas read-only ("Default canvas 32 × 32 · new recipes start at this size"); it is not editable, as today. |
 | **Explorer** add ingredient / import image / import recipe | `result.Build(...)`, `ImportImageViewModel(...)` and the wrong-size check use the **target recipe's** canvas. Import recipe adopts per the stamp rule and says so in the status line. |
-| **Ingredient editor** (`IngredientEditorViewModel`, `.References`) | `BuildDraft` / brush ceiling / import check use the recipe's canvas. The references stack lists only same-recipe siblings already; a reference from another recipe of a different size is offered **anchored bottom-center** in the reference panel, with no other change. |
+| **Ingredient editor** (`IngredientEditorViewModel`, `.References`) | `BuildDraft` / brush ceiling / import check use the recipe's canvas. The Kitchen section (FROM THE KITCHEN) lists a loose `.igt` whose art is another size than the recipe's, or of mixed sizes, as **unavailable** (dimmed, size on the row, not a Tab stop): nfty never resizes, so it cannot line up. Offering it anchored bottom-center is deferred; see `BACKLOG.md`. |
 | **Rise** (`RecipeRiseSource`) | Lines ~127, 242, 429, 579 use the recipe canvas. |
 | **Kitchen shelf / Landing recents** (`KitchenShelfViewModel` ~285, `LandingViewModel` ~465) | `N recipes · WxH` or `N recipes · mixed sizes`. This reads from `ArchivePeek` manifests, so it costs nothing. |
 | **Set browser** (tiles, rail, inspector) | Tiles keep a fixed square. Art is drawn **fit to the tile at a common scale**: the largest canvas fills the tile, and smaller assets show smaller, bottom-anchored. Relative size is information, so the browser shows it. Nearest-neighbour as always. The rail preview does the same. The inspector shows each asset at its own integer zoom. The rail gains a `size` fact when mixed. |

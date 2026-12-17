@@ -486,6 +486,14 @@ public static string RepoNotYours { get; }
 
 The entry's repository is not the author's nfty-public.
 
+### RepoOlderNfty { #p-repooldernfty }
+
+```csharp
+public static string RepoOlderNfty { get; }
+```
+
+nfty-public.json is nfty's own, from a schema older than the gallery reads (the gallery dropped v1 outright, no migration): the way out is a fresh repository.
+
 ### RepoPrivate { #p-repoprivate }
 
 ```csharp

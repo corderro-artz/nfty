@@ -33,7 +33,7 @@ Each key is written on its own, so changing one never resets another. A missing 
 | Key | Values | Default |
 |---|---|---|
 | `theme` | `"system"`, `"light"`, `"dark"` | `"system"` |
-| `defaultCanvas` | Starting canvas side, 1 to 4096 | 32 |
+| `defaultCanvas` | Starting side for a new book's default canvas (and a loose Ingredient's), 1 to 4096 | 32 |
 | `threads` | A whole number, or `null` for Auto | Auto (two thirds of logical processors) |
 | `pinningProvider` | `"localIpfs"` or `"pinata"` | `"localIpfs"` |
 | `kuboApi` | The local IPFS RPC address | `"http://127.0.0.1:5001"` |

@@ -75,6 +75,9 @@ Things to know:
   reordered rolls differently; see [Why a seed reproduces a collection](../concepts/seeds.md).
 - **Models follow the Set.** `extend` takes no model options: a Set cooked with models gets models for
   the new assets in the recorded format; a Set without stays without.
+- **A recipe whose size changed is refused.** One Set never holds two sizes of one Recipe: if a
+  Recipe's canvas differs from what the Set recorded, `extend` stops before writing anything. See
+  [Set contents](../reference/set-contents.md#canvases-of-mixed-sizes).
 - **Exports cannot be extended.** An export whose files were renamed for a marketplace is refused;
   extend the source Set, then export again.
 - The app does the same thing when you cook into a folder that already holds a Set; see

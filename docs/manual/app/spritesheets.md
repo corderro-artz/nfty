@@ -24,6 +24,13 @@ A picture with no grid opens as a single picture, and the rail says so.
     the original, so a failure never leaves half a PNG. Work on a copy if the original must stay byte
     for byte. A read-only file is left alone and keeps the grid for the session only.
 
+## Sheets of mixed sizes
+
+When a Set's Recipes differ in size, an exported sheet's cell is the **largest** asset size. Smaller
+assets are placed bottom-center in their cell, so they stand on one floor line, and the rest of the
+cell stays transparent. The sheet's `nfty-grid` record gains `;anchor=bottom-center`, only when the sizes
+are mixed. Nothing is resized. See [Export](../publishing/export.md).
+
 ## Correct the grid
 
 For a loose picture, the **grid row** sits at the head of the rail:

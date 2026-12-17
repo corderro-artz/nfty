@@ -22,6 +22,14 @@ CookBook: Pets (16x16)
       Variant: Cap [cap] (w=1)
 ```
 
+A book whose Recipes differ in size says so, and each Recipe states its size:
+
+```text
+CookBook: Mixed (default 4x4, mixed: 2 sizes)
+  Recipe: Banner [banner] (weight=40, canvas=3x6)
+  Recipe: Charm [charm] (weight=60, canvas=4x4)
+```
+
 The `[ids]` are what every other command's `--recipe`, `--ingredient`, `--variant` and `--id` expect.
 Rules are listed with the position `remove rule --at` uses.
 

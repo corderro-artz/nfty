@@ -60,6 +60,6 @@ one way.
 - **You own images.** `Nfty.Core` hands back live `Image<Rgba32>` objects; the types that hold them are
   `IDisposable`. `using` them.
 - **Old and new formats are refused by name.** An archive newer than the library, or older than schema
-  2, throws `UnsupportedSchemaVersionException` rather than being misread.
+  2 (the current schema is 3), throws `UnsupportedSchemaVersionException` rather than being misread.
 - **Sort ordinally.** Anything you sort that reaches output should use `StringComparer.Ordinal`; the
   default sorts by culture and breaks determinism.

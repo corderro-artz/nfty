@@ -191,6 +191,19 @@ checked first, since its upload service has changed over time.
 
 **A false "already listed" from a copied open-PR entry.** The share run checks duplicates against the published list AND the gallery's open pull requests (`ListOpenPullEntriesAsync`), and an open pull request's entry file is untrusted: anyone can open one. Someone who copies another person's pending entry (same fingerprint or file hash) into their own open pull request makes that person's share fail with `AlreadyListed(@griefer)` until the copy is closed. Low risk: it needs a deliberate act, costs the victim one retry, and the checker refuses the copy itself as a duplicate of the original, so it never lists. Pick up by counting an open-PR entry only when its pull request's author owns the entry (the `entries/<id>/` path already says so) and the entry has passed the checker (its `check` run is green), so only a share that would really list can block another.
 
+## Editor Kitchen reference of another size, anchored
+
+**Status:** deferred (2026-12-17). Shipped: a Kitchen `.igt` whose art is another size than the
+Recipe's (or of mixed sizes) is listed in the Ingredient editor's FROM THE KITCHEN section as
+unavailable, with its size shown.
+
+It could instead be offered anchored bottom-center, the point the spritesheet and the `bottom-center`
+model pivot already use, so a smaller part stands on the same floor line. It was left out because a
+reference exists to line art up pixel for pixel; a reference drawn at an offset invites tracing at a
+position the finished asset never has, and nothing yet says which anchor an author wants. Pick up if
+authors ask to compare against parts of another size, by adding the anchor to the reference panel
+and removing the unavailable state for the differing-size case.
+
 ## An MCP server for the nfty suite
 
 **Status:** deferred by the author (2026-11-11). The design and plan are written and kept ready.

@@ -8,11 +8,11 @@ Pictures and glTF models keep their own standard formats.
 | Extension | Holds | Contains |
 |---|---|---|
 | `.cbk` | CookBook | `manifest.json` + `recipes/*.rcp` |
-| `.rcp` | Recipe | `manifest.json` + `ingredients/*.igt` |
+| `.rcp` | Recipe | `manifest.json` + `ingredients/*.igt`. The manifest may carry an optional `canvas` (`{"width":32,"height":48}`): the size of this Recipe's art. Absent, the Recipe follows the book's canvas. |
 | `.igt` | Ingredient | `manifest.json` + one PNG per variant + an optional `depth/{variantId}.dep` per variant |
 | `.set` | A cooked Set | `set.json` + `images/`, `metadata/`, `nfty/`, and `models/` when cooked with them |
 | `.ktn` | Kitchen | `manifest.json` only -- an identity, nothing else |
-| `.mnu` | Menu | `manifest.json` + art (one atlas PNG, or one PNG per cell) + an optional `depth/{cellKey}.dep` per cell |
+| `.mnu` | Menu | `manifest.json` + art (one atlas PNG, or one PNG per cell) + an optional `depth/{cellKey}.dep` per cell. Each recipe in the manifest may carry the same optional `canvas`. |
 | `.tin` | A sealed export | `seal.json` in the clear + an encrypted `.set` |
 
 The nesting mirrors the domain: a CookBook archive literally contains Recipe archives, which contain
@@ -95,8 +95,16 @@ whatever value is stored, on the working assumption that the last write stamped 
 
 Every manifest carries a `schemaVersion`, checked against a range this build accepts -- **refusing
 anything outside that range**, older or newer: a field a build cannot see could change what the file
-means, so it stops rather than guessing. The range mechanism remains, but today it reads exactly one
-version: 2. Version 1 is no longer supported.
+means, so it stops rather than guessing. Today this build reads versions 2 and 3 and writes 3.
+Version 1 is no longer supported.
+
+Version 3 adds the optional recipe `canvas`. A version 2 archive reads unchanged (no `canvas` means
+the book's), and a rewritten one becomes version 3. An older build refuses a version 3 archive by
+name instead of reading it: it would check or cook that Recipe at the wrong size.
+
+A Menu carries its own schema number, also 3 now, with the same optional `canvas` on each recipe.
+A reader that only has the Menu asks `MenuBook.CanvasOf(recipeId)` for a recipe's effective size
+(its own canvas, else the Menu's).
 
 !!! note "Editing a manifest by hand"
 

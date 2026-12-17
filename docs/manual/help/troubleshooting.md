@@ -28,6 +28,11 @@ those. If the chip reads **needs repair**, the app was moved; press **Repair**. 
 Every drawing in a Recipe shares that Recipe's canvas (the book's default unless the Recipe states its own), and nfty never resizes art. Export the picture at the
 right size. See [Why nfty never resizes your art](../concepts/no-resizing.md).
 
+### Change size… is disabled
+
+The Recipe holds art, or the book is locked. nfty never resizes a picture, so remove the Recipe's
+layers first (or unlock the book), then change the size. `nfty set recipe` refuses the same cases.
+
 ### "Recipe X has two ingredients named Y."
 
 A layer's name becomes the published `trait_type`, so two layers with one name would merge into one
@@ -138,6 +143,12 @@ keyring such as GNOME Keyring or KWallet.
 A wrong passphrase and an altered file fail the same way, and nfty says it could be either. There is
 no recovery for a lost passphrase. Passphrases must be at least 12 characters when sealing.
 
+### `extend` refuses: a recipe's size changed
+
+The Set records each Recipe's size, and one Set never holds two sizes of one Recipe. The book's
+Recipe has a different canvas now. Restore its old size, or cook a new Set. See
+[Set contents](../reference/set-contents.md#canvases-of-mixed-sizes).
+
 ### `extend` refuses an export
 
 An export with renamed files cannot be extended without mixing names. Extend the source Set, then
@@ -154,6 +165,11 @@ the account is old enough.
 
 Each account holds three shares. On the Share card pick the one to give up (nothing is removed until
 you press **Share**), or [unshare](../app/community.md#unshare) one first.
+
+### "Your nfty-public was made by an older nfty the gallery no longer reads."
+
+Its `nfty-public.json` is an older version. Delete the repository on GitHub and share again; nfty makes
+a fresh one.
 
 ### "You already have a repository called nfty-public that nfty didn't make."
 

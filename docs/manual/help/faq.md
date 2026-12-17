@@ -62,7 +62,7 @@ than rounding. Snap it with **Make voxel-ready** or `nfty set voxel-ready`. See
 [Fix a 2D-only book](../app/2d-only.md).
 
 **Can I resize my art in nfty?**
-Imports must match the book's canvas; nfty refuses a wrong-sized picture rather than silently
+Imports must match the Recipe's canvas (the book's default unless the Recipe states its own); nfty refuses a wrong-sized picture rather than silently
 resizing it. Display scaling and integer-scale viewer exports use nearest-neighbor. See
 [Why nfty never resizes your art](../concepts/no-resizing.md).
 

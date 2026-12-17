@@ -27,6 +27,9 @@ a percentage and odds. The combined chance is exact when nfty can find the CookB
 Set (by its hash, among books it already knows and ones beside the Set), and an estimate marked `~`
 otherwise. See [Rarity and weights](../concepts/rarity.md#an-assets-combined-chance).
 
+When a Set mixes sizes, every tile is drawn at one common scale, so the largest assets fill their tile
+and smaller ones show smaller, bottom-anchored. Relative size stays visible.
+
 ## Look closely at one asset
 
 Click a tile to open the **inspector**: the asset full size over the dimmed browser.

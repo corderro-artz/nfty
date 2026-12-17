@@ -67,6 +67,9 @@ threads may roll from one.
 - `MenuArchive.ArtBytes(key)` gives PNG bytes. In atlas mode that is the whole atlas and `draw.Source`
   is the rectangle to crop; in loose mode the rectangle is the whole image, so one cropping routine
   serves both. Decoding is yours: use whatever PNG library your engine has.
+- **Recipes may differ in size.** `MenuBook.CanvasOf(recipeId)` returns a Recipe's effective canvas (its
+  own, else the Menu's `Canvas`). Atlas slots are the largest size, but each rectangle keeps its
+  cell's own size, so always crop by `draw.Source` and size your output from `CanvasOf`.
 - **Custom** layers composite as they are. **Dynamic** and **Static** layers are gray value-maps: each
   pixel becomes `HsvToRgb(hue, sat, gray / 255)` with alpha untouched (`HslToRgb` when `draw.Model`
   says HSL). `ColorConvert` has both.

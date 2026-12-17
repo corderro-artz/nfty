@@ -71,27 +71,3 @@ Writes the preview sheet of a Set whose recipes may differ in size.
 **Remarks**
 
 The cell is the largest width by the largest height, so the sheet is the ordinary mixed [`SpriteSheet`](Nfty.Core.Publish.SpriteSheet.md): each asset bottom-center in its cell, and the grid chunk names that anchor.
-
-### WriteAsync(IReadOnlyList&lt;SetItem&gt;, string, CancellationToken) { #m-writeasync-system-collections-generic-ireadonlylist-nf-ed8dd5 }
-
-```csharp
-public static Task WriteAsync(IReadOnlyList<SetItem> items, string destination, CancellationToken ct);
-```
-
-Writes the preview sheet of a Set.
-
-**Parameters**
-
-- `items` (`IReadOnlyList<SetItem>`) - The Set's assets.
-- `destination` (`string`) - The `.png` to write.
-- `ct` (`CancellationToken`) - Stops between assets.
-
-**Returns.** A task that completes when the file is written.
-
-**Exceptions**
-
-- `ArgumentException` - There is nothing to show, or the canvas is too large for even one cell.
-
-**Remarks**
-
-Takes the first cells in Set (number) order. The cell is the Set's canvas, read from the first asset's header.
