@@ -2505,6 +2505,35 @@ public partial class VisualCapture
         }
     }
 
+    /// <summary>The two-recipe fixture made MIXED: <c>cat</c> follows the 8 x 8 default, <c>dog</c>
+    /// states its own 16 x 16 (and its art matches), with supply and a palette. The book settings
+    /// card shows both a muted and a full-ink size on it.</summary>
+    /// <returns>A valid book the caller disposes.</returns>
+    internal static Nfty.Core.Formats.LoadedCookBook MixedSizeBook()
+    {
+        var plain = ExplorerViewModelTests.TwoRecipeBook();
+        var dog = plain.Recipes.Single(r => r.Manifest.Id == "dog");
+        var big = new Nfty.Core.Formats.LoadedRecipe
+        {
+            Manifest = dog.Manifest with { Canvas = new Nfty.Core.Model.Dimensions(16, 16) },
+            Ingredients = dog.Ingredients.Select(i => new Nfty.Core.Formats.LoadedIngredient
+            {
+                Manifest = i.Manifest,
+                VariantImages = i.Manifest.Variants.ToDictionary(v => v.Id,
+                    _ => new SixLabors.ImageSharp.Image<SixLabors.ImageSharp.PixelFormats.Rgba32>(16, 16)),
+            }).ToArray(),
+        };
+        return new Nfty.Core.Formats.LoadedCookBook
+        {
+            Manifest = plain.Manifest with
+            {
+                TargetSupply = 1200,
+                Palette = ["hex:d6249f", "hex:3d7f8f", "hex:2b2b2b", "hex:e8c547", "hex:7fb0c4"],
+            },
+            Recipes = plain.Recipes.Select(r => r.Manifest.Id == "dog" ? big : r).ToArray(),
+        };
+    }
+
     /// <summary>A book with a layerOrder entry naming no ingredient — reported by Validator, so the
     /// detail card takes its invalid branch.</summary>
     /// <summary>The book settings card over the two-recipe fixture with a palette, a weight edited
@@ -2518,16 +2547,7 @@ public partial class VisualCapture
     internal static BookSettingsDialogViewModel BookSettingsCard(IDialogService dialogs,
         out Nfty.Core.Formats.LoadedCookBook book, bool locked, bool refuse)
     {
-        var plain = ExplorerViewModelTests.TwoRecipeBook();
-        book = new Nfty.Core.Formats.LoadedCookBook
-        {
-            Manifest = plain.Manifest with
-            {
-                TargetSupply = 1200,
-                Palette = ["hex:d6249f", "hex:3d7f8f", "hex:2b2b2b", "hex:e8c547", "hex:7fb0c4"],
-            },
-            Recipes = plain.Recipes,
-        };
+        book = MixedSizeBook();
         var live = book;
         var vm = new BookSettingsDialogViewModel(dialogs, book, null, () => !locked,
             edit => System.Threading.Tasks.Task.FromResult(

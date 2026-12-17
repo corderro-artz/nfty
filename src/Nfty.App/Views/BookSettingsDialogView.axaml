@@ -84,11 +84,15 @@
               <!-- WHAT IT IS MADE OF. -->
               <StackPanel Grid.Column="4" Spacing="12">
                 <StackPanel Spacing="6">
-                  <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Grid.Column="0" Text="RECIPE WEIGHTS" Classes="plabel" Margin="0"
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                    <TextBlock Grid.Column="0" Text="RECIPES" Classes="plabel" Margin="0"
                                VerticalAlignment="Center" />
+                    <!-- Read-only: the default is fixed at creation. A recipe's own size is in its row. -->
+                    <TextBlock Grid.Column="1" Classes="keyhint" Text="{Binding DefaultCanvasText}"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="The CookBook's default canvas. New recipes start at this size; a recipe may state its own." />
                     <!-- Present at one page as well as ten: disabled, never absent. -->
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                       <TextBlock Classes="pglabel" Text="{Binding PageLabel}" VerticalAlignment="Center" />
                       <Button Classes="pgbtn" Command="{Binding PreviousPageCommand}" Content="‹"
                               ToolTip.Tip="Previous page" />
@@ -99,22 +103,26 @@
 
                   <!-- The header and every row state the same pixel columns. -->
                   <Border Classes="thead">
-                    <Grid ColumnDefinitions="*,92,64,54" ColumnSpacing="10">
+                    <Grid ColumnDefinitions="*,92,80,48,54" ColumnSpacing="10">
                       <TextBlock Grid.Column="0" Classes="th" Text="RECIPE" />
                       <TextBlock Grid.Column="1" Classes="th" Text="WEIGHT" />
-                      <TextBlock Grid.Column="2" Grid.ColumnSpan="2" Classes="th" Text="SHARE" />
+                      <TextBlock Grid.Column="2" Classes="th" Text="SIZE" />
+                      <TextBlock Grid.Column="3" Grid.ColumnSpan="2" Classes="th" Text="SHARE" />
                     </Grid>
                   </Border>
 
                   <ItemsControl ItemsSource="{Binding VisibleWeights}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:RecipeWeightRow">
-                        <Grid Classes="wrow" ColumnDefinitions="*,92,64,54" ColumnSpacing="10" Height="36">
+                        <Grid Classes="wrow" ColumnDefinitions="*,92,80,48,54" ColumnSpacing="10" Height="36">
                           <TextBlock Grid.Column="0" Classes="cname" Text="{Binding Name}"
                                      TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                           <NumericUpDown Grid.Column="1" Value="{Binding Weight}" Minimum="0" Increment="1"
                                          FormatString="0.##" VerticalAlignment="Center" />
-                          <Border Grid.Column="2" Classes="cbar" VerticalAlignment="Center">
+                          <!-- Muted when the recipe follows the default, full ink when it states its own. -->
+                          <TextBlock Grid.Column="2" Classes="csize" Classes.own="{Binding !IsDefaultSize}"
+                                     Text="{Binding SizeText}" ToolTip.Tip="{Binding SizeTip}" />
+                          <Border Grid.Column="3" Classes="cbar" VerticalAlignment="Center">
                             <Border HorizontalAlignment="Left" CornerRadius="999" Classes="meterfill">
                               <Border.Width>
                                 <MultiBinding Converter="{x:Static conv:ShareWidthConverter.Instance}">
@@ -124,7 +132,7 @@
                               </Border.Width>
                             </Border>
                           </Border>
-                          <TextBlock Grid.Column="3" Classes="cshare" Text="{Binding ShareText}"
+                          <TextBlock Grid.Column="4" Classes="cshare" Text="{Binding ShareText}"
                                      VerticalAlignment="Center" />
                         </Grid>
                       </DataTemplate>

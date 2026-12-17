@@ -66,8 +66,8 @@ error.
 
 ### Book settings
 
-![The Book settings card: names, symbol, target supply, description, recipe weights and the palette](../images/book-settings-light.png#only-light)
-![The Book settings card: names, symbol, target supply, description, recipe weights and the palette](../images/book-settings-dark.png#only-dark)
+![The Book settings card: names, symbol, target supply, description, recipes (weight and size) and the palette](../images/book-settings-light.png#only-light)
+![The Book settings card: names, symbol, target supply, description, recipes (weight and size) and the palette](../images/book-settings-dark.png#only-dark)
 
 | Field | Means |
 |---|---|
@@ -75,7 +75,7 @@ error.
 | **COLLECTION NAME** | What every asset is published as (`<name> #1`) and what an export is named after. |
 | **SYMBOL**, **DESCRIPTION** | Collection metadata, written into exports and `collection.json`. |
 | **TARGET SUPPLY** | How many you intend to mint: **1–999,999,999**, or **None**. Declarative: it never limits a cook. |
-| **RECIPE WEIGHTS** | Each Recipe's roll weight and resulting share. `0` shelves a Recipe. |
+| **RECIPES** | The book's default canvas (`default 32 × 32`, read-only), then each Recipe's roll weight, **size** and resulting share. A size in muted ink follows the default; full ink means the Recipe states its own. `0` weight shelves a Recipe. |
 | **PALETTE** | Swatches stored in the book, so they travel with it. **Add the editor's saved palette** copies yours in. |
 
 Names, symbol, description and supply do not change rolled selections or DNA; Recipe weights can.

@@ -34,7 +34,7 @@ Set its weight to **0**. It keeps its art and is never picked.
 ## Make a character type rarer
 
 1. Select the CookBook and click the gear on its identity card (**Book settings**).
-2. Change the Recipe's weight under **RECIPE WEIGHTS**. `0` shelves the Recipe.
+2. Change the Recipe's weight under **RECIPES**. `0` shelves the Recipe.
 3. Click **Save settings**.
 
 **MINT DISTRIBUTION** on the CookBook panel shows the resulting shares.

@@ -26,6 +26,15 @@ public sealed partial class RecipeWeightRow : ObservableObject
     /// <summary>The recipe's display name.</summary>
     public string Name { get; }
 
+    /// <summary>The recipe's effective canvas, as <see cref="CanvasWords.Of"/> words it.</summary>
+    public string SizeText { get; }
+
+    /// <summary>Whether the recipe follows the book's default canvas rather than stating its own.</summary>
+    public bool IsDefaultSize { get; }
+
+    /// <summary>The tooltip on the size: which of the two it is.</summary>
+    public string SizeTip => IsDefaultSize ? "default canvas" : "own canvas";
+
     /// <summary>The weight the book holds right now, so "changed" has something to compare with.</summary>
     public double SavedWeight { get; }
 
@@ -58,8 +67,13 @@ public sealed partial class RecipeWeightRow : ObservableObject
     /// <param name="name">The recipe name.</param>
     /// <param name="weight">The saved weight.</param>
     /// <param name="changed">Raised when the edited weight changes, so the card can recompute every share.</param>
-    public RecipeWeightRow(string id, string name, double weight, Action changed)
+    /// <param name="size">The recipe's effective canvas (<c>CookBookCanvas.Of</c>).</param>
+    /// <param name="isDefaultSize">Whether the recipe states no canvas of its own.</param>
+    public RecipeWeightRow(string id, string name, double weight, Action changed, Dimensions size,
+        bool isDefaultSize)
     {
+        SizeText = CanvasWords.Of(size);
+        IsDefaultSize = isDefaultSize;
         Id = id;
         Name = name;
         SavedWeight = weight;
@@ -168,6 +182,9 @@ public sealed partial class BookSettingsDialogViewModel : ViewModelBase, IUnsave
 
     /// <summary>The live "mints as" line, from the same formatter the CookBook card uses.</summary>
     public string MintName => CookBookDetailViewModel.MintNameFor(CollectionName);
+
+    /// <summary>The book's default canvas, read-only: <c>default 32 × 32</c>.</summary>
+    public string DefaultCanvasText { get; }
 
     /// <summary>Every recipe's weight row, in the book's own order.</summary>
     public IReadOnlyList<RecipeWeightRow> Weights { get; }
@@ -413,6 +430,7 @@ public sealed partial class BookSettingsDialogViewModel : ViewModelBase, IUnsave
         _isEditing = isEditing;
         _commit = commit;
         _original = book.Manifest;
+        DefaultCanvasText = "default " + CanvasWords.Of(book.Manifest.Canvas);
         _originalPalette = Palette.FromSpecs(book.Manifest.Palette);
 
         _name = _original.Name;
@@ -426,7 +444,8 @@ public sealed partial class BookSettingsDialogViewModel : ViewModelBase, IUnsave
         _syncing = true;
         Weights = book.Recipes
             .Select(r => new RecipeWeightRow(r.Manifest.Id, r.Manifest.Name,
-                _original.RecipeWeights.GetValueOrDefault(r.Manifest.Id), WeightChanged))
+                _original.RecipeWeights.GetValueOrDefault(r.Manifest.Id), WeightChanged,
+                CookBookCanvas.Of(_original, r.Manifest), r.Manifest.Canvas is null))
             .ToList();
         _syncing = false;
         WeightChanged();
