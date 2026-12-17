@@ -161,13 +161,13 @@
                 <TextBlock Classes="statn" Text="{Binding RuleCount}" />
                 <TextBlock Classes="statw" Text="{Binding RuleCountWord}" />
               </StackPanel>
-              <!-- The recipe's canvas, the size every asset of it is drawn at. "default" when it
-                   states none and follows the book: ink-toggled, so the row is one width whether
-                   the recipe has its own size or not. -->
+              <!-- The recipe's canvas, the size every asset of it is drawn at, labeled like its
+                   neighbors. "default canvas" when it states none and follows the book. It is the
+                   row's last stat, so the word's length moves nothing. -->
               <StackPanel Orientation="Horizontal" Spacing="5"
                           ToolTip.Tip="The canvas every asset of this recipe is drawn at. 'default' means it follows the book's canvas.">
                 <TextBlock Classes="statn" Text="{Binding CanvasSizeText}" />
-                <TextBlock Classes="statw" Text="default" Opacity="{Binding CanvasDefaultOpacity}" />
+                <TextBlock Classes="statw" Text="{Binding CanvasWord}" />
               </StackPanel>
 
             </StackPanel>

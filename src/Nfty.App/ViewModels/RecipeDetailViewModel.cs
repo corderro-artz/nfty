@@ -153,8 +153,9 @@ public partial class RecipeDetailViewModel : ViewModelBase, IDisposable
     /// chip's muted <c>default</c> suffix. Ink-toggled, so the chip is one width either way.</summary>
     public bool CanvasIsDefault { get; }
 
-    /// <summary>The <c>default</c> suffix's ink: 1 when the recipe follows the book, else 0.</summary>
-    public double CanvasDefaultOpacity => CanvasIsDefault ? 1 : 0;
+    /// <summary>The word after the size: <c>default canvas</c> when the recipe follows the book,
+    /// <c>canvas</c> when it states its own. It is the row's last stat, so a longer word moves nothing.</summary>
+    public string CanvasWord => CanvasIsDefault ? "default canvas" : "canvas";
 
     /// <summary>Whether any layer of the recipe holds a picture. nfty never resizes art, so a
     /// recipe with art keeps its size.</summary>

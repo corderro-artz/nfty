@@ -180,7 +180,7 @@ public class RecipeCanvasGuiTests
             var pane = Assert.IsType<RecipeDetailViewModel>(vm.CurrentDetail);
             Assert.Equal("8 × 8", pane.CanvasSizeText);
             Assert.True(pane.CanvasIsDefault);
-            Assert.Equal(1, pane.CanvasDefaultOpacity);
+            Assert.Equal("default canvas", pane.CanvasWord);
         }
         finally { Cleanup(session, path); }
     }
