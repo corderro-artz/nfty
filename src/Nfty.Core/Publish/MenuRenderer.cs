@@ -78,7 +78,7 @@ public static class MenuRenderer
                     if (ownsWhole) whole.Dispose();
                 }
             }
-            return Compositor.Composite(menu.Book.Canvas, layers);
+            return Compositor.Composite(menu.Book.CanvasOf(ticket.RecipeId), layers);
         }
         finally
         {

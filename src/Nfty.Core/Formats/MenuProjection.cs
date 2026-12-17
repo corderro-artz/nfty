@@ -55,7 +55,8 @@ public static class MenuProjection
                 r.Manifest.LayerOrder,
                 layers,
                 r.Manifest.Rules,
-                r.Manifest.AbsentPercent ?? new Dictionary<string, double>(StringComparer.Ordinal));
+                r.Manifest.AbsentPercent ?? new Dictionary<string, double>(StringComparer.Ordinal),
+                r.Manifest.Canvas);
         }).ToList();
 
         return new MenuBook(

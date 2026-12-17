@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Nfty.Core.Model;
+using Nfty.Ticket;
 
 namespace Nfty.Core.Formats;
 
@@ -53,7 +54,7 @@ public static class Json
 
     private static void OmitNullRecipeCanvas(JsonTypeInfo info)
     {
-        if (info.Type != typeof(RecipeManifest)) return;
+        if (info.Type != typeof(RecipeManifest) && info.Type != typeof(MenuRecipe)) return;
         foreach (var property in info.Properties)
             if (property.Name == "canvas")
                 property.ShouldSerialize = static (_, value) => value is not null;

@@ -7,7 +7,7 @@ public static class MenuSchema
 {
     /// <summary>The schema version this build writes. It reads the inclusive range
     /// <see cref="Oldest"/> through this version.</summary>
-    public const int Current = 2;
+    public const int Current = 3;
 
     /// <summary>The oldest schema this build reads. Schema 1 predates depth maps and the
     /// <c>partialAlpha</c> listing cache and is no longer supported. Versions outside the supported

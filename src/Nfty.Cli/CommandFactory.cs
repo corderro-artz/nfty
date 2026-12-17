@@ -220,7 +220,8 @@ public static partial class CommandFactory
                 case ArchiveKind.Recipe:
                 {
                     using var recipe = RecipeArchive.Read(file, threads);
-                    PrintRecipe(recipe, weight: null, indent: "");
+                    PrintRecipe(recipe, weight: null, indent: "", canvas: recipe.Manifest.Canvas is { } own
+                        ? $"{own.Width}x{own.Height}" : "from book");
                     if (wantVoxel) PrintVoxel(recipe.Manifest.Name, VoxelReport.Scan(recipe, threads));
                     break;
                 }
@@ -281,7 +282,13 @@ public static partial class CommandFactory
     /// <summary>Prints a borrowed book's identity, palette and recipe tree.</summary>
     private static void PrintCookBook(LoadedCookBook cb)
     {
-        Console.WriteLine($"CookBook: {cb.Manifest.Name} ({cb.Manifest.Canvas.Width}x{cb.Manifest.Canvas.Height})");
+        // Uniform books print exactly as they always did; a mixed one names the default (what a
+        // recipe stating no canvas takes) and how many sizes there are, then each recipe's own.
+        var sizes = CookBookCanvas.Distinct(cb);
+        var def = cb.Manifest.Canvas;
+        Console.WriteLine(sizes.Count > 1
+            ? $"CookBook: {cb.Manifest.Name} (default {def.Width}x{def.Height}, mixed: {sizes.Count} sizes)"
+            : $"CookBook: {cb.Manifest.Name} ({def.Width}x{def.Height})");
 
         // What the book PUBLISHES under, and the figures an author set on it: the collection name is
         // the "<name> #n" every asset carries, which the line above (the book's own name) is not.
@@ -303,7 +310,11 @@ public static partial class CommandFactory
         }
 
         foreach (var r in cb.Recipes)
-            PrintRecipe(r, cb.Manifest.RecipeWeights.GetValueOrDefault(r.Manifest.Id), "  ");
+        {
+            var size = CookBookCanvas.Of(cb, r.Manifest.Id);
+            PrintRecipe(r, cb.Manifest.RecipeWeights.GetValueOrDefault(r.Manifest.Id), "  ",
+                sizes.Count > 1 ? $"{size.Width}x{size.Height}" : null);
+        }
     }
 
     /// <summary>Prints a cooked Set's report, from a packed <c>.set</c> or from the folder one was
@@ -344,12 +355,15 @@ public static partial class CommandFactory
     }
 
     /// <summary>Prints a borrowed recipe's real layer order and numbered rules, tolerating missing IDs.</summary>
-    private static void PrintRecipe(LoadedRecipe recipe, double? weight, string indent)
+    private static void PrintRecipe(LoadedRecipe recipe, double? weight, string indent, string? canvas = null)
     {
+        // `canvas` is null for a uniform book (nothing to say), "WxH" on a mixed book's row, and for a
+        // loose .rcp either its stated "WxH" or "from book" - printed on its own line there.
         string suffix = weight is double w
-            ? $" (weight={w.ToString(CultureInfo.InvariantCulture)})"
+            ? $" (weight={w.ToString(CultureInfo.InvariantCulture)}{(canvas is null ? "" : ", canvas=" + canvas)})"
             : string.Empty;
         Console.WriteLine($"{indent}Recipe: {recipe.Manifest.Name} [{recipe.Manifest.Id}]{suffix}");
+        if (weight is null && canvas is not null) Console.WriteLine($"{indent}  canvas: {canvas}");
 
         // inspect is a diagnostic run on any file, including a malformed one — the very case a
         // user reaches for it. So resolve tolerantly (last id wins, like Validator) and name a
@@ -407,21 +421,25 @@ public static partial class CommandFactory
     private static void PrintMenu(MenuArchive menu)
     {
         var book = menu.Book;
-        Console.WriteLine($"Menu: {book.CollectionName} ({book.Canvas.Width}x{book.Canvas.Height})");
+        var sizes = book.Recipes.Select(r => book.CanvasOf(r.Id)).Distinct().ToList();
+        Console.WriteLine(sizes.Count > 1
+            ? $"Menu: {book.CollectionName} (default {book.Canvas.Width}x{book.Canvas.Height}, mixed: {sizes.Count} sizes)"
+            : $"Menu: {book.CollectionName} ({book.Canvas.Width}x{book.Canvas.Height})");
         Console.WriteLine("  Source book: " + (book.SourceCookBookSha256 ?? "(unknown — not built from a file)"));
         Console.WriteLine(book.Art.Mode == MenuArtMode.Atlas
             ? $"  Art: atlas {book.Art.AtlasWidth}x{book.Art.AtlasHeight}, "
                 + $"{book.Art.Cells.Count} cell{(book.Art.Cells.Count == 1 ? "" : "s")}"
             : $"  Art: loose, {book.Art.Cells.Count} cell{(book.Art.Cells.Count == 1 ? "" : "s")}");
 
-        foreach (var recipe in book.Recipes) PrintMenuRecipe(recipe, "  ");
+        foreach (var recipe in book.Recipes) PrintMenuRecipe(recipe, "  ", sizes.Count > 1 ? book.CanvasOf(recipe.Id) : null);
     }
 
     /// <summary>Prints one Menu recipe in its recorded layer order.</summary>
-    private static void PrintMenuRecipe(MenuRecipe recipe, string indent)
+    private static void PrintMenuRecipe(MenuRecipe recipe, string indent, Dimensions? canvas = null)
     {
+        string size = canvas is { } c ? $", canvas={c.Width}x{c.Height}" : string.Empty;
         Console.WriteLine(
-            $"{indent}Recipe: {recipe.Name} [{recipe.Id}] (weight={recipe.Weight.ToString(CultureInfo.InvariantCulture)})");
+            $"{indent}Recipe: {recipe.Name} [{recipe.Id}] (weight={recipe.Weight.ToString(CultureInfo.InvariantCulture)}{size})");
 
         var byId = Lookup.ById(recipe.Layers, l => l.Id);
         foreach (string layerId in recipe.LayerOrder)
@@ -827,6 +845,9 @@ public static partial class CommandFactory
     /// </summary>
     private static Dimensions CanvasOf(LoadedRecipe recipe)
     {
+        // A recipe that states its own canvas draws there (Validator.ValidateRecipe has proved every
+        // variant matches it); one that states none keeps the size its art shares.
+        if (recipe.Manifest.Canvas is { } stated) return stated;
         foreach (var ing in recipe.Ingredients)
             foreach (var img in ing.VariantImages.Values)
                 return new Dimensions(img.Width, img.Height);
