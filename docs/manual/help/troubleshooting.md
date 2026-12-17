@@ -25,7 +25,7 @@ those. If the chip reads **needs repair**, the app was moved; press **Repair**. 
 
 ### "This image is 256x256; the canvas is 512x512."
 
-Every drawing in a book shares one canvas size, and nfty never resizes art. Export the picture at the
+Every drawing in a Recipe shares that Recipe's canvas (the book's default unless the Recipe states its own), and nfty never resizes art. Export the picture at the
 right size. See [Why nfty never resizes your art](../concepts/no-resizing.md).
 
 ### "Recipe X has two ingredients named Y."

@@ -1,6 +1,6 @@
 
-*[CookBook]: Your whole project - canvas size, collection details and Recipes. Saved as .cbk
-*[Recipe]: One character type - an ordered stack of layers plus its rules. Saved as .rcp
+*[CookBook]: Your whole project - default canvas size, collection details and Recipes. Saved as .cbk
+*[Recipe]: One character type - an ordered stack of layers plus its rules, and optionally its own canvas. Saved as .rcp
 *[Ingredient]: One layer - its kind, its coloring and its weighted variants. Saved as .igt
 *[Variant]: One option inside a layer - a drawing, a name and a weight
 *[Kitchen]: Your shelf of loose parts - Ingredients and Recipes belonging to no one CookBook. Saved as .ktn

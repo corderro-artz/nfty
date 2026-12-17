@@ -1,6 +1,6 @@
 # Why nfty never resizes your art
 
-Import an image that is not the CookBook's canvas size and nfty refuses it. It does not offer to
+Import an image that is not the Recipe's canvas size and nfty refuses it. It does not offer to
 scale it, and there is no setting to make it.
 
 ## Scaling pixel art destroys it
@@ -16,7 +16,7 @@ exactly what you drew.
 
 ## The rule runs all the way through
 
-nfty keeps authored and cooked pixels at the book's canvas size:
+nfty keeps authored and cooked pixels at the Recipe's canvas size:
 
 - **The editor** draws whole pixels. There is no soft brush.
 - **Every preview and thumbnail** scales with nearest-neighbour, so a 64x64 drawing shown at 400
@@ -30,10 +30,14 @@ nearest-neighbor scaling; it does not change the book or silently resize its art
 If an image looks blurry, check its source pixels, display scale and partial transparency -- see
 [Use soft edges](../app/color-and-transparency.md#use-soft-edges-partial-transparency).
 
-## One canvas size per book
+## One canvas size per recipe
 
-Every drawing in a CookBook shares one size, fixed when you create the book and checked on every
-import. That is what makes compositing exact: layers line up because they cannot do anything else.
+Every drawing in a Recipe shares one size, and every import is checked against it. That is what
+makes compositing exact: layers line up because they cannot do anything else.
 
-It is also why the canvas size is permanent. Changing it after the fact would mean rescaling every
-variant in the project, which is the thing this whole page is about not doing.
+The CookBook holds the default canvas, fixed when you create the book. A Recipe uses it unless it
+states a canvas of its own, so one collection can mix sizes, for example a 32x32 pet beside a 64x64
+boss. Either way the size is fixed while the Recipe holds art. Changing it would mean rescaling
+every variant, which is the thing this whole page is about not doing; nfty lets you change a
+Recipe's canvas only while it holds no art. See
+the [FAQ](../help/faq.md).

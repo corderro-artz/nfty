@@ -7,8 +7,8 @@ every screen, command and file is one of them.
 
 | Word | What it is | File |
 |---|---|---|
-| **CookBook** | Your whole project: the canvas size, the collection's name and symbol, and its Recipes with their weights. | `.cbk` |
-| **Recipe** | One *type* of character: its ordered stack of layers (bottom to top, the paint order) and its rules. A book can hold several. | `.rcp` |
+| **CookBook** | Your whole project: the default canvas size, the collection's name and symbol, and its Recipes with their weights. | `.cbk` |
+| **Recipe** | One *type* of character: its ordered stack of layers (bottom to top, the paint order) and its rules, and optionally a canvas of its own. A book can hold several. | `.rcp` |
 | **Ingredient** | One layer, such as "Background" or "Hat": its kind, its colorization, and its options. | `.igt` |
 | **Variant** | One option inside a layer: a single drawing, with a name and a weight. Never a file of its own. | *inside an `.igt`* |
 
