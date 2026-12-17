@@ -116,6 +116,11 @@ public record RecipeCount(string Recipe, int Count, double Percent);
 /// the file) means the writer's own padded names from 1. Written only by an export, and read by every
 /// reader of per-asset files through <see cref="SetFiles"/>, so an export reopens as a Set whatever it
 /// was named. Additive and optional, no schema bump.</param>
+/// <param name="Canvases">Each recipe's canvas as <c>WxH</c>, keyed by recipe id, written ONLY when the
+/// Set's assets come in more than one size; null (and absent from the file) for a single-size Set, so
+/// its <c>set.json</c> is byte-identical to one written before the field existed. A Set without the
+/// block has every asset at one size, the first image's. Read through <see cref="SetCanvases"/>.
+/// Additive and optional, no schema bump.</param>
 public record SetManifest(
     string Name,
     int Count,
@@ -136,11 +141,84 @@ public record SetManifest(
     int? MetadataShape = null,
     [property: System.Text.Json.Serialization.JsonIgnore(
         Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    SetFiles? Files = null)
+    SetFiles? Files = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(
+        Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyDictionary<string, string>? Canvases = null)
 {
     /// <summary>The naming this Set's per-asset files follow: <see cref="Files"/>, or the writer's own.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public SetFiles FileNaming => Files ?? SetFiles.Default;
+}
+
+/// <summary>
+/// The one reading of <see cref="SetManifest.Canvases"/>: a recipe id to the size every asset of that
+/// recipe has, spelled <c>WxH</c> (<c>32x48</c>) in <c>set.json</c>.
+/// </summary>
+public static class SetCanvases
+{
+    /// <summary>A size as <c>set.json</c> spells it.</summary>
+    /// <param name="size">The size.</param>
+    /// <returns><c>WxH</c>, invariant.</returns>
+    public static string Format(Model.Dimensions size)
+    {
+        ArgumentNullException.ThrowIfNull(size);
+        return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{size.Width}x{size.Height}");
+    }
+
+    /// <summary>Reads one <c>WxH</c> value back.</summary>
+    /// <param name="text">The value.</param>
+    /// <returns>The size, or null when the text is not two positive invariant integers around an <c>x</c>.</returns>
+    public static Model.Dimensions? Parse(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return null;
+        int x = text.IndexOf('x', StringComparison.Ordinal);
+        if (x <= 0) return null;
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        return int.TryParse(text.AsSpan(0, x), System.Globalization.NumberStyles.None, inv, out int w)
+            && int.TryParse(text.AsSpan(x + 1), System.Globalization.NumberStyles.None, inv, out int h)
+            && w > 0 && h > 0
+            ? new Model.Dimensions(w, h) : null;
+    }
+
+    /// <summary>Every readable entry of a recorded block, as sizes; unreadable values are left out.</summary>
+    /// <param name="recorded">The block, or null.</param>
+    /// <returns>Recipe id to size, ordinal; empty when there is no block.</returns>
+    public static IReadOnlyDictionary<string, Model.Dimensions> Read(IReadOnlyDictionary<string, string>? recorded)
+    {
+        var sizes = new SortedDictionary<string, Model.Dimensions>(StringComparer.Ordinal);
+        if (recorded is null) return sizes;
+        foreach (var (recipe, text) in recorded)
+            if (Parse(text) is { } size) sizes[recipe] = size;
+        return sizes;
+    }
+
+    /// <summary>The block to record for a Set whose recipes have these sizes: null when they are all one size.</summary>
+    /// <param name="sizes">Recipe id to size, for every recipe the Set holds.</param>
+    /// <returns>The block, ordinal by recipe id, or null when fewer than two sizes occur.</returns>
+    public static IReadOnlyDictionary<string, string>? Block(IReadOnlyDictionary<string, Model.Dimensions> sizes)
+    {
+        ArgumentNullException.ThrowIfNull(sizes);
+        if (sizes.Values.Distinct().Count() < 2) return null;
+        var block = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (recipe, size) in sizes) block[recipe] = Format(size);
+        return block;
+    }
+
+    /// <summary>The distinct sizes a block records, sorted by width then height; empty for no block.</summary>
+    /// <param name="recorded">The block, or null.</param>
+    /// <returns>The sizes.</returns>
+    public static IReadOnlyList<Model.Dimensions> Distinct(IReadOnlyDictionary<string, string>? recorded) =>
+        Read(recorded).Values.Distinct().OrderBy(d => d.Width).ThenBy(d => d.Height).ToList();
+
+    /// <summary>The largest width and the largest height a block records, or null for no block.</summary>
+    /// <param name="recorded">The block, or null.</param>
+    /// <returns>The cell every recorded size fits in.</returns>
+    public static Model.Dimensions? Largest(IReadOnlyDictionary<string, string>? recorded)
+    {
+        var sizes = Read(recorded).Values.ToList();
+        return sizes.Count == 0 ? null : new Model.Dimensions(sizes.Max(d => d.Width), sizes.Max(d => d.Height));
+    }
 }
 
 /// <summary>

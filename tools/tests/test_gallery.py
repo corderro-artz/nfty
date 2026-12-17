@@ -63,7 +63,7 @@ class Scenario:
         self.open_entries = []
         self.base = []  # (entry, gone)
         self.fetch = None
-        self.facts = {"problems": [], "assets": 600, "width": 32, "height": 32, "models": True,
+        self.facts = {"problems": [], "assets": 600, "canvases": [{"width": 32, "height": 32}], "models": True,
                       "includesCookBook": True, "cookbookSha256": "d" * 64, "collection": "Vapor Chests",
                       "fingerprint": "c" * 64, "fileSha256": hashlib.sha256(self.set_bytes).hexdigest()}
         self.grid = "embedded: cols=8;rows=4;cell=32x32;count=29\ndetected: none\n"
@@ -75,10 +75,10 @@ class Scenario:
     def make_entry(self, slug="vapor-chests", name="Vapor Chests", owner=(1234567, "someone"), **over):
         login = owner[1]
         base = f"https://github.com/{login}/nfty-public/releases/download/{slug}-v1/"
-        e = {"schemaVersion": 1, "slug": slug, "owner": {"id": owner[0], "login": login},
+        e = {"schemaVersion": 2, "slug": slug, "owner": {"id": owner[0], "login": login},
              "repo": f"{login}/nfty-public", "release": f"{slug}-v1", "name": name, "collection": name,
              "description": "Chests and strongboxes.", "tags": ["props", "pixel-art"],
-             "canvas": {"width": 32, "height": 32}, "assets": 600, "models": True, "includesCookBook": True,
+             "canvases": [{"width": 32, "height": 32}], "assets": 600, "models": True, "includesCookBook": True,
              "cookbookSha256": "d" * 64,
              "set": {"url": base + slug + ".set", "size": len(self.set_bytes),
                      "sha256": hashlib.sha256(self.set_bytes).hexdigest()},
@@ -113,7 +113,7 @@ class Scenario:
             p.write_text(json.dumps({**e, **({"status": "gone"} if gone else {})}), encoding="utf-8")
         repo = copy.deepcopy(self.repo)
         if repo is not None and repo.get("manifest") is None and "manifest" not in self.__dict__.get("no_manifest", ()):
-            repo["manifest"] = {"schemaVersion": 1, "shares": [self.entry] + self.manifest_others}
+            repo["manifest"] = {"schemaVersion": 2, "shares": [self.entry] + self.manifest_others}
         inp = {"pr_files": self.pr_files, "pr": self.pr, "author": self.author, "repo": repo, "tree": self.tree,
                "releases": self.releases, "open_entries": self.open_entries, "entries_dir": str(entries_dir),
                "pr_dir": str(pr_dir), "blocked": self.blocked, "tags": self.tags, "fetch": self.fetch,
@@ -241,10 +241,10 @@ class CheckTests(unittest.TestCase):
 
     def test_manifest_must_match_entry(self):
         s = self.sc()
-        s.repo["manifest"] = {"schemaVersion": 1, "shares": [{**s.entry, "name": "Another Name"}]}
+        s.repo["manifest"] = {"schemaVersion": 2, "shares": [{**s.entry, "name": "Another Name"}]}
         self.assertEqual([g.say("ManifestMismatch")], s.run().problems)
         s = self.sc()
-        s.repo["manifest"] = {"schemaVersion": 1, "shares": []}
+        s.repo["manifest"] = {"schemaVersion": 2, "shares": []}
         self.assertRefused(s.run(), g.say("ManifestMismatch"))
 
     def test_manifest_must_keep_the_others_and_not_the_deleted(self):
@@ -469,8 +469,35 @@ class CheckTests(unittest.TestCase):
         s.facts["fingerprint"] = "f" * 64  # what the Set really is
         self.assertEqual([g.say("EntryDetailsMismatch")], s.run().problems)
 
+    def test_a_set_of_several_sizes_lists_each_and_its_preview_cell_is_the_largest(self):
+        sizes = [{"width": 16, "height": 48}, {"width": 32, "height": 32}]
+
+        def mixed(claimed, cell="32x48"):
+            s = self.sc()
+            s.facts["canvases"] = sizes
+            s.preview_bytes = png(256, 192)
+            s.preview_path.write_bytes(s.preview_bytes)
+            s.grid = "embedded: cols=8;rows=4;cell=%s;count=29;anchor=bottom-center\n" % cell
+            s.entry = s.make_entry(canvases=claimed)
+            return s.run().problems
+
+        self.assertEqual([], mixed(sizes))
+        self.assertEqual([], mixed(list(reversed(sizes))))  # the same sizes in another order are the same claim
+        self.assertIn(g.say("CanvasMismatch"), mixed(sizes[:1]))
+        self.assertEqual([g.say("PreviewBad")], mixed(sizes, cell="32x32"))  # the cell is the largest, not the first
+
+    def test_an_entry_without_a_canvas_or_with_one_past_the_limit_is_unreadable(self):
+        e = self.sc().make_entry()
+        for bad in ([], None, [{"width": 513, "height": 8}], [{"width": 0, "height": 8}], [{"width": 8}]):
+            with self.subTest(bad=bad):
+                with self.assertRaises(g.Unreadable):
+                    g.parse_entry({**e, "canvases": bad})
+        old = {k: v for k, v in e.items() if k != "canvases"}
+        with self.assertRaises(g.Unreadable):
+            g.parse_entry({**old, "schemaVersion": 1, "canvas": {"width": 32, "height": 32}})
+
     def test_entry_claims_are_checked_against_the_cli(self):
-        for key, value, sentence in (("assets", 601, "CountMismatch"), ("width", 64, "CanvasMismatch"),
+        for key, value, sentence in (("assets", 601, "CountMismatch"), ("canvases", [{"width": 64, "height": 32}], "CanvasMismatch"),
                                      ("models", False, "EntryDetailsMismatch"),
                                      ("includesCookBook", False, "EntryDetailsMismatch"),
                                      ("cookbookSha256", None, "EntryDetailsMismatch")):
@@ -481,8 +508,8 @@ class CheckTests(unittest.TestCase):
 
     def test_the_cli_problems_are_the_comment(self):
         s = self.sc()
-        s.facts = {"problems": ["Sealed Sets can't be shared or come from the gallery."], "assets": 0, "width": 0,
-                   "height": 0, "models": False, "includesCookBook": False, "cookbookSha256": None,
+        s.facts = {"problems": ["Sealed Sets can't be shared or come from the gallery."], "assets": 0, "canvases": [],
+                   "models": False, "includesCookBook": False, "cookbookSha256": None,
                    "collection": "", "fingerprint": "", "fileSha256": ""}
         self.assertEqual(["Sealed Sets can't be shared or come from the gallery."], s.run().problems)
 
@@ -563,7 +590,7 @@ class CheckTests(unittest.TestCase):
         t = s.tmp
         for name, obj in (("pr-files", s.pr_files), ("pr", s.pr), ("author", s.author), ("tree", s.tree),
                           ("releases", s.releases), ("blocked", s.blocked), ("tags", s.tags),
-                          ("repo", {**s.repo, "manifest": {"schemaVersion": 1, "shares": [s.entry]}})):
+                          ("repo", {**s.repo, "manifest": {"schemaVersion": 2, "shares": [s.entry]}})):
             (t / (name + ".json")).write_text(json.dumps(obj), encoding="utf-8")
         (t / "pr" / "entries" / "1234567").mkdir(parents=True)
         (t / "pr" / "entries" / "1234567" / "vapor-chests.json").write_text(json.dumps(s.entry), encoding="utf-8")
@@ -707,7 +734,7 @@ class TagsFileTests(unittest.TestCase):
 
     def test_the_list_obeys_the_apps_rules(self):
         data = json.loads((self.REPO / "tags.json").read_text(encoding="utf-8"))
-        self.assertEqual(1, data["schemaVersion"])
+        self.assertEqual(g.SCHEMA, data["schemaVersion"])
         tags = data["tags"]
         self.assertLessEqual(len(tags), 32)
         self.assertEqual(len(tags), len(set(tags)))

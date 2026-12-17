@@ -63,7 +63,8 @@ public static partial class CommunityDownload
             var facts = await ShareCheck.CheckAsync(part, ct).ConfigureAwait(false);
             if (facts.Problems.Count > 0) throw new CommunityException(facts.Problems[0]);
             if (facts.Assets != entry.Assets) throw new CommunityException(ShareRules.CountMismatch);
-            if (facts.Width != entry.Canvas.Width || facts.Height != entry.Canvas.Height)
+            // The listed sizes as a SET: a list written in another order (or with a repeat) still names one Set.
+            if (!facts.Canvases.ToHashSet().SetEquals(entry.Canvases))
                 throw new CommunityException(ShareRules.CanvasMismatch);
 
             try

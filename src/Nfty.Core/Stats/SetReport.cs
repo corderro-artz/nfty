@@ -99,6 +99,16 @@ public static class SetReport
                 + (present ? string.Empty : " · recorded, not included in this copy"));
         }
 
+        // Only a mixed-size Set records sizes; a single-size one has no block and no line, so its
+        // report reads exactly as before.
+        if (m.Canvases is { Count: > 0 } canvases)
+        {
+            sb.AppendLine(string.Create(CultureInfo.InvariantCulture,
+                $"Canvases ({SetCanvases.Distinct(canvases).Count} sizes, by recipe id):"));
+            foreach (var (recipe, size) in canvases.OrderBy(c => c.Key, StringComparer.Ordinal))
+                sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"  {recipe,-16} {size}"));
+        }
+
         if (m.Distribution.Count > 0)
         {
             // "by id", stated: the manifest records ids, and a column of lowercase run-together

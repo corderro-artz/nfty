@@ -42,7 +42,7 @@ public static partial class CommandFactory
             else if (facts.Problems.Count > 0)
                 foreach (string problem in facts.Problems) Console.WriteLine(problem);
             else
-                Console.WriteLine($"ok: {facts.Assets} assets · {facts.Width} x {facts.Height}"
+                Console.WriteLine($"ok: {facts.Assets} assets · {ShareRules.CanvasWords(facts.Canvases)}"
                     + (facts.Models ? " · models" : "") + (facts.IncludesCookBook ? " · book" : ""));
             return facts.Problems.Count > 0 ? 1 : 0;
         });

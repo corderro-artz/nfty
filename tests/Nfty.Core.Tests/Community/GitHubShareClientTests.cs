@@ -359,7 +359,7 @@ public class GitHubShareClientTests
     public async Task Index_fetch_sends_no_token()
     {
         var fake = new FakeGitHub().On(HttpMethod.Get, "/nfty-gallery/index.json", HttpStatusCode.OK,
-            "{\"schemaVersion\":1,\"generated\":\"2026-11-09T00:00:00Z\",\"entries\":[]}");
+            "{\"schemaVersion\":2,\"generated\":\"2026-11-09T00:00:00Z\",\"entries\":[]}");
         var index = await Client(fake).GetIndexAsync(default);
         var r = Assert.Single(fake.Requests);
         Assert.Equal("vaporsoft-dev.github.io", r.Url.Host);
@@ -369,8 +369,8 @@ public class GitHubShareClientTests
     }
 
     private static string EntryJson(string slug) => $$"""
-        {"schemaVersion":1,"slug":"{{slug}}","owner":{"id":7,"login":"me"},"repo":"nfty-public","release":"{{slug}}-v1",
-        "name":"N","collection":"C","description":"d","tags":["pets"],"canvas":{"width":64,"height":64},"assets":10,
+        {"schemaVersion":2,"slug":"{{slug}}","owner":{"id":7,"login":"me"},"repo":"nfty-public","release":"{{slug}}-v1",
+        "name":"N","collection":"C","description":"d","tags":["pets"],"canvases":[{"width":64,"height":64}],"assets":10,
         "models":false,"includesCookBook":false,"cookbookSha256":null,
         "set":{"url":"https://github.com/me/nfty-public/releases/download/{{slug}}-v1/{{slug}}.set","size":5,"sha256":"aa"},
         "preview":{"url":"https://github.com/me/nfty-public/releases/download/{{slug}}-v1/preview.png","size":5,"sha256":"bb"},

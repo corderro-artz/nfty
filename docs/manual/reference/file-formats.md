@@ -53,7 +53,17 @@ cols=8;rows=4;cell=64x64;count=29
 ```
 
 `count` is how many cells, in reading order, hold a picture; the rest are empty. Numbers are positive
-integers, written invariant. A reader ignores keys it does not know, but a missing or malformed number,
+integers, written invariant.
+
+A sheet of a Set whose recipes differ in size adds one more key at the end:
+
+```
+cols=8;rows=4;cell=64x96;count=29;anchor=bottom-center
+```
+
+The cell is then the largest width by the largest height, and each picture sits in its cell at the
+bottom, centered across: offset `((cellW - w) / 2, cellH - h)`, halves rounded down. A sheet whose
+pictures are all one size has no `anchor` key, and its pictures fill their cells exactly. A reader ignores keys it does not know, but a missing or malformed number, an empty `anchor`,
 or a count past `cols * rows`, makes the whole record count as absent. Other programs skip an
 ancillary chunk they do not know, so the sheet is an ordinary picture to them. See
 [Rise a spritesheet](../app/spritesheets.md).

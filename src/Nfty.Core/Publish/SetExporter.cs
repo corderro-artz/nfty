@@ -125,7 +125,12 @@ public record ExportPlan(
         // while it is still a plan: once written it is an ordinary entry and is grouped above.
         if (SpriteSheet is { } sheet && !Entries.Any(e => e.Name == SpriteSheetName))
             parts.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                $"{SpriteSheetName}  {sheet.Columns} x {sheet.Rows} cells, {sheet.SizeText()}"));
+                $"{SpriteSheetName}  {sheet.Columns} x {sheet.Rows} cells, {sheet.SizeText()}")
+                // A mixed Set's cell is its largest asset; the smaller ones stand at the anchor.
+                + (sheet.Anchor is { } anchor
+                    ? string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                        $", cell {sheet.CellWidth}x{sheet.CellHeight} (largest), anchor {anchor}")
+                    : ""));
 
         return parts;
     }
@@ -836,7 +841,7 @@ public static class SetExporter
 
         return new ExportPlan(entries, manifest.Name, manifest.Count, name)
         {
-            SpriteSheet = options.SpriteSheet ? SheetLayoutFor(setDir, manifest.Count, options) : null,
+            SpriteSheet = options.SpriteSheet ? SheetLayoutFor(setDir, manifest.Count, options, manifest.Canvases) : null,
             SetHasModels = anyModels,
             RecordedCookBookSha256 = manifest.CookbookSha256,
             Warnings = warnings,
@@ -892,35 +897,49 @@ public static class SetExporter
     /// <param name="setDir">The Set being exported.</param>
     /// <param name="count">How many assets it holds.</param>
     /// <param name="options">The request, for the column and row overrides.</param>
+    /// <param name="canvases">The Set's recorded per-recipe sizes, or null for a single-size Set.</param>
     /// <returns>The layout, or null when the Set has no readable art to measure a cell from.</returns>
     /// <remarks>
-    /// <b>The cell size is IDENTIFIED, not decoded.</b> Every asset is the CookBook's canvas by
-    /// construction, so one header read answers it for the whole collection — the same argument
-    /// <c>ArchivePeek</c> makes about a manifest, and the reason planning a sheet over a ten
+    /// <b>The cell size is READ, not decoded.</b> A mixed-size Set records every recipe's size in
+    /// <c>set.json</c>, so its cell (the largest width by the largest height) costs no image at all,
+    /// and the sheet anchors smaller assets <c>bottom-center</c>. A single-size Set records none,
+    /// and every asset is one size, so one header read answers it for the whole collection: the same
+    /// argument <c>ArchivePeek</c> makes about a manifest, and the reason planning a sheet over a ten
     /// thousand asset Set costs one file open rather than ten thousand.
     /// </remarks>
-    private static SpriteSheetLayout? SheetLayoutFor(string setDir, int count, ExportOptions options)
+    private static SpriteSheetLayout? SheetLayoutFor(string setDir, int count, ExportOptions options,
+        IReadOnlyDictionary<string, string>? canvases)
     {
         if (count <= 0) return null;
 
-        string imagesDir = Path.Combine(setDir, SetLayout.ImagesDir);
-        if (!Directory.Exists(imagesDir)) return null;
-        string? first = Directory.EnumerateFiles(imagesDir, "*.png")
-            .OrderBy(f => f, StringComparer.Ordinal).FirstOrDefault();
-        if (first is null) return null;
-
         int cellW, cellH;
-        try
+        string? anchor = null;
+        if (SetCanvases.Distinct(canvases).Count > 1 && SetCanvases.Largest(canvases) is { } largest)
         {
-            var info = ImageFormats.Identify(first);
-            cellW = info.Width;
-            cellH = info.Height;
+            cellW = largest.Width;
+            cellH = largest.Height;
+            anchor = SheetGrid.BottomCenter;
         }
-        catch (Exception ex) when (ex is UnknownImageFormatException
-                                       or InvalidImageContentException
-                                       or IOException)
+        else
         {
-            return null;
+            string imagesDir = Path.Combine(setDir, SetLayout.ImagesDir);
+            if (!Directory.Exists(imagesDir)) return null;
+            string? first = Directory.EnumerateFiles(imagesDir, "*.png")
+                .OrderBy(f => f, StringComparer.Ordinal).FirstOrDefault();
+            if (first is null) return null;
+
+            try
+            {
+                var info = ImageFormats.Identify(first);
+                cellW = info.Width;
+                cellH = info.Height;
+            }
+            catch (Exception ex) when (ex is UnknownImageFormatException
+                                           or InvalidImageContentException
+                                           or IOException)
+            {
+                return null;
+            }
         }
 
         if (cellW <= 0 || cellH <= 0) return null;
@@ -934,7 +953,7 @@ public static class SetExporter
             ? options.SpriteSheetRows.Value
             : (count + columns - 1) / columns;
 
-        return new SpriteSheetLayout(columns, rows, cellW, cellH);
+        return new SpriteSheetLayout(columns, rows, cellW, cellH, anchor);
     }
 
     private static ExportEntry Entry(string source, string name) =>

@@ -102,7 +102,7 @@ public class ShareRunTests
     private static ShareRequest Request(string name = "New Pets", bool replace = false) =>
         new("set", false, null, false, name, "", [], null, replace);
 
-    private static ShareRunInfo Info(string name = "New Pets", bool listed = false) => new(name, 40, 16, 16, false, false, 1_000_000, listed);
+    private static ShareRunInfo Info(string name = "New Pets", bool listed = false) => new(name, 40, [new CommunityCanvas(16, 16)], false, false, 1_000_000, listed);
 
     private static CommunityEntry Mine(string slug, string name = "Mine") => CommunityFixtures.Entry(slug, name, "me", ownerId: Me);
 

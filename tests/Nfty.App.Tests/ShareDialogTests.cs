@@ -99,7 +99,8 @@ internal static class ShareFixtures
 
     public static ShareCheckResult Ok(int width = 16, int height = 16, long bytes = 4_194_304, string fingerprint = "fp-mine",
         string collection = Collection, params string[] problems) =>
-        new(new ShareFacts(problems, 2, width, height, false, false, null, collection, fingerprint, "sha-mine"), width, height, bytes);
+        new(new ShareFacts(problems, 2, problems.Length > 0 ? [] : [new CommunityCanvas(width, height)], false, false, null, collection,
+            fingerprint, "sha-mine"), [new CommunityCanvas(width, height)], bytes);
 
     public static ShareSource Source(out string dir, string? book = null, Func<SetManifest, SetManifest>? edit = null)
     {
@@ -134,7 +135,7 @@ internal static class ShareFixtures
         var tags = list.Select(e => e.Release).ToList();
         edit?.Invoke(tree, branches, releases, tags);
         return new RepoSnapshot(new GitHubRepo("me/nfty-public", false, "main", 40), tree, branches, releases, tags,
-            new PublicRepoManifest(1, list), []);
+            new PublicRepoManifest(CommunitySchema.Current, list), []);
     }
 
     public static string Slug => ShareSlug.Of(Collection);
@@ -198,6 +199,32 @@ public class ShareDialogTests
         Assert.Equal("0 of 3 shared", vm.LimitRows[3].Text);
         Assert.Equal(ShareRules.TooManyAssets(1200), vm.ShareReason);
         Assert.False(vm.CanShare);
+    }
+
+    [Fact]
+    public async Task A_set_of_several_sizes_checks_each_and_names_the_first_too_large()
+    {
+        using var rig = new Rig();
+        var fine = new[] { new CommunityCanvas(16, 16), new CommunityCanvas(32, 48) };
+        rig.Checker.Result = () => new ShareCheckResult(
+            new ShareFacts([], 2, fine, false, false, null, ShareFixtures.Collection, "fp-mine", "sha-mine"), fine, 4096);
+        using (var vm = await rig.OpenAsync())
+        {
+            Assert.False(vm.LimitRows[0].IsOver);
+            Assert.Equal("Canvas 2 sizes, up to 32 x 48 of 512 x 512", vm.LimitRows[0].Text);
+            Assert.Equal(ShareRules.CanvasWords(fine), vm.LimitRows[0].Tip);
+        }
+
+        var over = new[] { new CommunityCanvas(16, 16), new CommunityCanvas(600, 32), new CommunityCanvas(700, 700) };
+        rig.Checker.Result = () => new ShareCheckResult(
+            new ShareFacts([ShareRules.CanvasTooLarge(600, 32)], 2, [], false, false, null, ShareFixtures.Collection,
+                "fp-mine", "sha-mine"), over, 4096);
+        using (var vm = await rig.OpenAsync())
+        {
+            Assert.True(vm.LimitRows[0].IsOver);
+            Assert.Contains("600 x 32 of 512 x 512", vm.LimitRows[0].Text);
+            Assert.Equal(ShareRules.CanvasTooLarge(600, 32), vm.LimitRows[0].Tip);
+        }
     }
 
     [Fact]

@@ -1,9 +1,9 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "generated": "2026-11-09T14:10:00+00:00",
   "entries": [
     {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "slug": "cafe-cats",
       "owner": {
         "id": 42,
@@ -17,10 +17,12 @@
       "tags": [
         "animals"
       ],
-      "canvas": {
-        "width": 32,
-        "height": 32
-      },
+      "canvases": [
+        {
+          "width": 32,
+          "height": 32
+        }
+      ],
       "assets": 600,
       "models": false,
       "includesCookBook": false,
@@ -41,7 +43,7 @@
       "updated": "2026-11-09T21:02:00.123+02:00"
     },
     {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "slug": "bones",
       "owner": {
         "id": 1234567,
@@ -53,10 +55,20 @@
       "collection": "Bones",
       "description": "",
       "tags": [],
-      "canvas": {
-        "width": 32,
-        "height": 32
-      },
+      "canvases": [
+        {
+          "width": 16,
+          "height": 16
+        },
+        {
+          "width": 32,
+          "height": 32
+        },
+        {
+          "width": 32,
+          "height": 48
+        }
+      ],
       "assets": 600,
       "models": false,
       "includesCookBook": false,
@@ -77,7 +89,7 @@
       "updated": "2026-11-09T14:02:00+00:00"
     },
     {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "slug": "vapor-chests",
       "owner": {
         "id": 1234567,
@@ -92,10 +104,12 @@
         "props",
         "pixel-art"
       ],
-      "canvas": {
-        "width": 32,
-        "height": 32
-      },
+      "canvases": [
+        {
+          "width": 32,
+          "height": 32
+        }
+      ],
       "assets": 600,
       "models": true,
       "includesCookBook": true,

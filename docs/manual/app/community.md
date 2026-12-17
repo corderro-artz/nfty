@@ -50,7 +50,8 @@ allowance, which is why the limits below exist. They keep nfty a polite user of 
     Clicking a tag chip, a tag, or an owner's name on a tile just edits the same text. **Clear search**
     empties it.
 5. Click a tile to see its details on the right: preview, owner, dates, assets, canvas, tags, description,
-   and whether a CookBook or 3D models are included. **Refresh**, at the top right, fetches the list again.
+   and whether a CookBook or 3D models are included. A Set whose recipes differ in size shows the
+   count (`3 sizes`) where the canvas goes; hover it for every size. **Refresh**, at the top right, fetches the list again.
 
 **Back**, at the top left, returns to the opening screen, and so do the **nfty** mark in the title bar
 and ++ctrl+w++. Leaving stops a download that is still running.
@@ -117,7 +118,8 @@ gray dot and `Not connected`). The left column, **WHAT LEAVES THIS MACHINE**, ha
 folders it carries. Under it, **GALLERY LIMITS** is a small table, one row each for **CANVAS**,
 **ASSETS**, **PACKED SIZE** and **YOUR SHARES**: a check mark when the figure is within the limit, a
 warning triangle and the fix when it is past it (`cook at a smaller canvas`), and a gray dot while it is
-still being checked. **YOUR SHARES** reads `connect GitHub to see` until an account is connected, since
+still being checked. For a Set whose recipes differ in size, **CANVAS** checks every size, reads
+`Canvas 2 sizes, up to 32 x 64 of 512 x 512` and names the first one past the limit. **YOUR SHARES** reads `connect GitHub to see` until an account is connected, since
 the count lives on GitHub. The right column is the listing: **NAME**, **DESCRIPTION** and **TAGS** (the
 gallery's tag list, fetched when the card opens if it has not been already). Below them, one reserved
 block shows whichever of these applies:
@@ -165,7 +167,7 @@ that nfty didn't make, or a private one, is refused rather than adopted; see
 
 | Limit | Value |
 |---|---|
-| Canvas | up to 512 × 512 pixels |
+| Canvas | up to 512 × 512 pixels, each size of a Set whose recipes differ |
 | Assets in one Set | up to 1,000 |
 | Packed `.set` | up to 200 MB |
 | Shares per account | 3 |
