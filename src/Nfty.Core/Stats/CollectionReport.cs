@@ -31,6 +31,19 @@ public static class CollectionReport
             sb.AppendLine(string.Create(CultureInfo.InvariantCulture,
                 $"  {r.RecipeName,-16} {Pct(r.Percent)}"));
 
+        // Printed only for a mixed book, so a uniform one renders byte-identically to before
+        // recipes could state a canvas (these reports are diffed between machines).
+        if (CookBookCanvas.IsMixed(book))
+        {
+            sb.AppendLine("Canvas sizes:");
+            foreach (var r in report.Recipes)
+            {
+                var size = CookBookCanvas.Of(book, r.RecipeId);
+                sb.AppendLine(string.Create(CultureInfo.InvariantCulture,
+                    $"  {r.RecipeName,-16} {size.Width}x{size.Height}"));
+            }
+        }
+
         sb.AppendLine("Traits (overall):");
         foreach (var t in report.Traits)
             sb.AppendLine(string.Create(CultureInfo.InvariantCulture,

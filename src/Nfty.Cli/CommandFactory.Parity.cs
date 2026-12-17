@@ -300,30 +300,81 @@ public static partial class CommandFactory
         var file = new Argument<string>("cbk") { Description = "Path to the .cbk to modify in place." };
         var id = new Option<string>("--id") { Description = "Recipe id.", Required = true };
         var weight = WeightOption("New roll weight. Zero shelves the recipe without deleting it.", allowZero: true);
-        var cmd = new Command("recipe", "Change a recipe's roll weight in a .cbk.") { file, id, weight };
+        weight.Required = false;
+        var canvas = new Option<string?>("--canvas")
+        {
+            Description = "The recipe's own canvas as WxH (e.g. 32x48), or 'default' to take the book's. "
+                + "Refused while the recipe holds art of another size: nfty never resizes art.",
+            CustomParser = result =>
+            {
+                string token = result.Tokens.Count == 1 ? result.Tokens[0].Value : string.Empty;
+                if (!string.Equals(token, "default", StringComparison.OrdinalIgnoreCase) && !TryParseCanvas(token, out _))
+                    result.AddError($"--canvas must be WxH (like 32x48) or 'default'; got '{token}'.");
+                return token;
+            },
+        };
+        var cmd = new Command("recipe", "Change a recipe's roll weight and/or canvas in a .cbk.")
+            { file, id, weight, canvas };
         cmd.SetAction(parse =>
         {
             string path = parse.GetValue(file)!;
             string recipeId = parse.GetValue(id)!;
-            double w = parse.GetValue(weight);
+            double? w = parse.GetResult(weight) is null ? null : parse.GetValue(weight);
+            string? canvasText = parse.GetValue(canvas);
+            if (w is null && canvasText is null)
+                throw new InvalidOperationException("Give --weight, --canvas, or both: there is nothing to change.");
             ExpectKind(path, ArchiveKind.CookBook);
             return EditBook(path, b =>
             {
                 var rcp = b.Recipes.FirstOrDefault(r => r.Manifest.Id == recipeId)
                     ?? throw new KeyNotFoundException($"No recipe '{recipeId}' in cookbook '{b.Manifest.Id}'.");
+                var edited = b;
                 // Keep Upsert's historical weight-key order in the saved manifest. Only the weight
                 // changes, so the original recipe list already restores the author's listing.
-                var edited = CookBookEdits.UpsertRecipe(b, rcp, w);
-                return new LoadedCookBook
+                if (w is double weightValue)
                 {
-                    Manifest = edited.Manifest,
-                    Recipes = b.Recipes,
-                    SourceSha256 = b.SourceSha256,
-                };
-            }, _ => $"Recipe '{recipeId}' now has weight {w.ToString(CultureInfo.InvariantCulture)}"
-                + (w == 0 ? " (shelved)" : string.Empty) + $" in {path}");
+                    var withWeight = CookBookEdits.UpsertRecipe(b, rcp, weightValue);
+                    edited = new LoadedCookBook
+                    {
+                        Manifest = withWeight.Manifest,
+                        Recipes = b.Recipes,
+                        SourceSha256 = b.SourceSha256,
+                    };
+                }
+                if (canvasText is not null)
+                {
+                    Dimensions? target = string.Equals(canvasText, "default", StringComparison.OrdinalIgnoreCase)
+                        ? null
+                        : TryParseCanvas(canvasText, out var d) ? d : null;
+                    edited = CookBookEdits.SetRecipeCanvas(edited, recipeId, target);
+                }
+                return edited;
+            }, _ =>
+            {
+                var parts = new List<string>();
+                if (w is double wv)
+                    parts.Add($"weight {wv.ToString(CultureInfo.InvariantCulture)}" + (wv == 0 ? " (shelved)" : string.Empty));
+                if (canvasText is not null)
+                    parts.Add(string.Equals(canvasText, "default", StringComparison.OrdinalIgnoreCase)
+                        ? "the book's default canvas" : $"canvas {canvasText.ToLowerInvariant()}");
+                return $"Recipe '{recipeId}' now has {string.Join(" and ", parts)} in {path}";
+            });
         });
         return cmd;
+    }
+
+    /// <summary>Reads <c>WxH</c> (case-insensitive x, invariant digits); false for anything else.</summary>
+    private static bool TryParseCanvas(string text, out Dimensions canvas)
+    {
+        canvas = new Dimensions(0, 0);
+        string[] parts = text.Split('x', 'X');
+        if (parts.Length != 2
+            || !int.TryParse(parts[0], System.Globalization.NumberStyles.None, CultureInfo.InvariantCulture, out int w)
+            || !int.TryParse(parts[1], System.Globalization.NumberStyles.None, CultureInfo.InvariantCulture, out int h)
+            || w <= 0 || h <= 0)
+            return false;
+        canvas = new Dimensions(w, h);
+        return true;
     }
 
     /// <summary>Edits cookbook identity fields and the optional intended supply.</summary>

@@ -71,7 +71,9 @@ nfty inspect <file> [--voxel] [--key <source>]
 
 `<file>`: a `.cbk`, `.rcp`, `.igt`, `.ktn`, `.mnu`, `.set` or `.tin`, a cooked Set folder, or an upload
 bundle folder. Prints the tree with every part's `[id]`, rules with their positions, absent chances and
-the book's palette; for a Set, what the run produced (seed, CookBook hash, uniqueness mode, models,
+the book's palette; a CookBook whose Recipes differ in size prints `(default WxH, mixed: N sizes)` and
+each Recipe's own size (`canvas=WxH`), a loose `.rcp` prints its stated `canvas:` or `canvas: from book`,
+and a `.mnu` follows the same rule per Recipe; for a Set, what the run produced (seed, CookBook hash, uniqueness mode, models,
 observed trait shares); for a `.tin`, its header, and with a key, its contents.
 
 | Option | Does |
@@ -113,6 +115,9 @@ nfty preview <file.rcp> [--seed <text>] [--only a,b] [--with <igt>] [--with-vari
 | `--seed <text>` | `.rcp` | The roll. Default `nfty`. |
 | `--only <ids>` | `.rcp` | Draw only these layers, at their real depths. The whole Recipe is still rolled. |
 | `--with <igt>` | `.rcp` | Composite a loose layer on top. Must match the canvas. |
+
+A `.rcp` that states its own canvas previews at it; one that states none previews at the size its art
+shares. There is no `--canvas` option on `preview`.
 | `--with-variant <id>` | `.rcp` | Which variant of `--with`. Default: its highest-weight one. |
 
 ### model
@@ -326,7 +331,7 @@ variant `glow` is `glow.png`, layer `aura` is `aura.igt`, Recipe `cat` is `cat.r
 | Command | Options |
 |---|---|
 | `nfty new ingredient <out.igt>` | `--manifest <json>` and `--images <dir>` (required); `--keep-profile` keeps a picture's non-sRGB color profile instead of converting. |
-| `nfty new recipe <out.rcp>` | `--manifest <json>` and `--ingredients <dir>` (required). |
+| `nfty new recipe <out.rcp>` | `--manifest <json>` and `--ingredients <dir>` (required). The manifest may carry a `canvas` (`{"width":32,"height":48}`); every variant must then match it. |
 | `nfty new cookbook <out.cbk>` | `--manifest <json>` and `--recipes <dir>` (required); `--force` writes despite validation problems. |
 | `nfty new kitchen <out.ktn>` | `--name <text>` (default: the file name). Its folder becomes the workspace. |
 
@@ -336,7 +341,7 @@ variant `glow` is `glow.png`, layer `aura` is `aura.igt`, Recipe `cat` is `cat.r
 |---|---|
 | `nfty add variant <igt>` | `--id`, `--weight` (0 or more) and `--image <png>` (required); `--name`; `--keep-profile`. |
 | `nfty add ingredient <rcp>` | `--igt <file>` (required); `--index <n>`, the 0-based position (default: the top). |
-| `nfty add recipe <cbk>` | `--rcp <file>` and `--weight` (required); `--force`. |
+| `nfty add recipe <cbk>` | `--rcp <file>` and `--weight` (required); `--force`. A Recipe that states no canvas and whose art is not the book's size joins at its art's size, and the command prints `adopted at WxH`. |
 | `nfty add rule <rcp>` | `--type exclude\|require`, `--when layer:variant`, `--then layer:variant` (repeat for more targets). *Exclude*: none of the targets with the trigger. *Require*: all of them. |
 
 ### move
@@ -360,7 +365,7 @@ variant `glow` is `glow.png`, layer `aura` is `aura.igt`, Recipe `cat` is `cat.r
 | Command | Options |
 |---|---|
 | `nfty set variant <igt\|cbk>` | `--id`, `--weight` (above zero); `--recipe` and `--ingredient` on a `.cbk`. |
-| `nfty set recipe <cbk>` | `--id`, `--weight`. `0` shelves the Recipe. |
+| `nfty set recipe <cbk>` | `--id`, and at least one of `--weight` (`0` shelves the Recipe) and `--canvas <WxH\|default>`. `--canvas` is refused while the Recipe holds art of another size: nfty never resizes art. `default` returns it to the book's canvas, and is allowed only when its art already is that size. |
 | `nfty set chance <rcp>` | `--id`, `--absent <percent>`. `0` always present, `100` never. |
 | `nfty set cookbook <cbk>` | At least one of `--name`, `--collection-name`, `--symbol`, `--description`, `--target-supply <n\|none>`. |
 | `nfty set depth <igt>` | `--variant`, `--map <png>`: red front, green back, 0 to 255; same size as the variant; all zero clears. |
