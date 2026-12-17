@@ -937,7 +937,8 @@ public partial class VisualCapture
             var key = variant.Key.ToString()!.ToLowerInvariant();
             var (kitchen, kitchenDir) = IngredientEditorReferencesTests.TempKitchen(
                 ("shades", IngredientEditorReferencesTests.Canvas),
-                ("visor", IngredientEditorReferencesTests.Canvas));
+                ("visor", IngredientEditorReferencesTests.Canvas),
+                ("zbig", 32));   // another size: the unavailable row
             var (book, recipe, eyes) = IngredientEditorReferencesTests.FourLayerStack();
             try
             {

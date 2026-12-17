@@ -334,23 +334,57 @@ public class IngredientEditorReferencesTests
     }
 
     [AvaloniaFact]
-    public async Task A_canvas_mismatched_kitchen_file_is_refused_with_both_sizes_named()
+    public async Task A_kitchen_file_of_another_size_is_listed_unavailable_and_toggles_nothing()
     {
         var (book, recipe, eyes) = FourLayerStack();
-        var (kitchen, dir) = TempKitchen(("toobig", 32));
+        var (kitchen, dir) = TempKitchen(("fits", Canvas), ("toobig", 32));
         var dialogs = new FakeDialogs();
         try
         {
             using var vm = Editor(eyes, recipe, book, kitchen, dialogs);
-            var row = vm.KitchenLayers[0];
-            await vm.ToggleReferenceCommand.ExecuteAsync(row);
+            var fits = vm.KitchenLayers.Single(r => r.Name == "fits");
+            var big = vm.KitchenLayers.Single(r => r.Name == "toobig");
 
-            Assert.False(row.IsOn);                     // refused, not scaled
-            var error = Assert.IsType<ErrorDialogViewModel>(dialogs.Active);
-            Assert.Contains("32x32", error.Message, StringComparison.Ordinal);
-            Assert.Contains("16x16", error.Message, StringComparison.Ordinal);
-            Assert.Contains("never scales", error.Message, StringComparison.Ordinal);
-            Assert.Equal("0 / 4 on", vm.ReferenceCountText);
+            Assert.False(fits.IsUnavailable);
+            Assert.True(big.IsUnavailable);
+            Assert.Equal("32 × 32", big.DetailText);
+            Assert.Equal("32 × 32: this recipe is 16 × 16. nfty never resizes art.", big.Tip);
+
+            await vm.ToggleReferenceCommand.ExecuteAsync(big);
+            Assert.False(big.IsOn);
+            Assert.Null(dialogs.Active);                // refused silently, no card
+            Assert.Equal("0 / 5 on", vm.ReferenceCountText);
+
+            await vm.ToggleReferenceCommand.ExecuteAsync(fits);
+            Assert.True(fits.IsOn);
+        }
+        finally { book.Dispose(); Directory.Delete(dir, recursive: true); }
+    }
+
+    [AvaloniaFact]
+    public void An_unavailable_row_is_the_same_size_as_an_available_one()
+    {
+        var (book, recipe, eyes) = FourLayerStack();
+        var (kitchen, dir) = TempKitchen(("fits", Canvas), ("toobig", 32));
+        try
+        {
+            using var vm = Editor(eyes, recipe, book, kitchen);
+            var view = new Views.IngredientEditorView { DataContext = vm };
+            var win = new Avalonia.Controls.Window { Width = 1280, Height = 900, Content = view };
+            win.Show();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            vm.ShowReferencesTabCommand.Execute(null);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+            var rows = view.GetVisualDescendants().OfType<Avalonia.Controls.Border>()
+                .Where(b => b.Classes.Contains("refrow") && b.DataContext is ReferenceLayer { IsKitchen: true })
+                .ToList();
+            var ok = rows.Single(r => ((ReferenceLayer)r.DataContext!).Name == "fits");
+            var no = rows.Single(r => ((ReferenceLayer)r.DataContext!).Name == "toobig");
+            Assert.True(ok.Bounds.Height > 0);
+            Assert.Equal(ok.Bounds.Height, no.Bounds.Height);
+            Assert.Equal(ok.Bounds.Width, no.Bounds.Width);
+            win.Close();
         }
         finally { book.Dispose(); Directory.Delete(dir, recursive: true); }
     }

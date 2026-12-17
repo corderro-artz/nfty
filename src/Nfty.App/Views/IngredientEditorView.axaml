@@ -808,6 +808,7 @@
                       <DataTemplate x:DataType="vm:ReferenceLayer">
                         <Border Classes="refrow" Margin="0,0,0,7"
                                 Classes.sel="{Binding IsOn}" Classes.off="{Binding !IsOn}"
+                                Opacity="{Binding RowOpacity}"
                                 ToolTip.Tip="{Binding Tip}">
                           <!-- Two rows, both always present. The second is a FIXED 19px: it holds the
                                file name at rest and the placement stepper once switched on, and a row
@@ -817,7 +818,8 @@
                             <Button Grid.Row="0" Classes="bare" HorizontalAlignment="Stretch"
                                     HorizontalContentAlignment="Stretch"
                                     Command="{Binding $parent[ItemsControl].((vm:IngredientEditorViewModel)DataContext).ToggleReferenceCommand}"
-                                    CommandParameter="{Binding}">
+                                    CommandParameter="{Binding}"
+                                    IsHitTestVisible="{Binding !IsUnavailable}">
                               <Grid ColumnDefinitions="15,15,13,*,Auto" ColumnSpacing="8">
                                 <Border Grid.Column="0" Classes="cbx" Classes.on="{Binding IsOn}">
                                   <Path Classes="ico xs" Data="{StaticResource IconCheck}" />
