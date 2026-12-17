@@ -395,12 +395,19 @@ public class PublicRepoScanTests
     // ---- the manifest's schema -----------------------------------------------------------------------------------
 
     [Theory]
-    [InlineData(3, true)]
-    [InlineData(0, false)]
-    public async Task Fetch_turns_a_schema_it_cannot_read_into_a_house_sentence(int version, bool newer)
+    [InlineData(3, "newer")]
+    [InlineData(1, "older")]   // the dropped v1: nfty's own file, so it is never called someone else's
+    [InlineData(0, "not ours")]
+    public async Task Fetch_turns_a_schema_it_cannot_read_into_a_house_sentence(int version, string kind)
     {
         var fake = Script("{\"tree\":[]}", "[{\"name\":\"main\"}]", "[]", "[]", $"{{\"schemaVersion\":{version},\"shares\":[]}}");
         var ex = await Assert.ThrowsAsync<CommunityException>(() => PublicRepoScan.FetchAsync(Client(fake), "me", [], default));
-        Assert.Equal(newer ? ShareRules.RepoNewerNfty : ShareRules.RepoNotOurs, ex.Message);
+        string expected = kind switch
+        {
+            "newer" => ShareRules.RepoNewerNfty,
+            "older" => ShareRules.RepoOlderNfty,
+            _ => ShareRules.RepoNotOurs,
+        };
+        Assert.Equal(expected, ex.Message);
     }
 }

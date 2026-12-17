@@ -95,6 +95,12 @@ def _manifest_shares(doc):
         return None
 
 
+def _older_manifest(doc):
+    """Whether a nfty-public.json is nfty's own, from a schema older than the gallery reads."""
+    v = doc.get("schemaVersion") if isinstance(doc, dict) else None
+    return isinstance(v, int) and not isinstance(v, bool) and 1 <= v < g.SCHEMA
+
+
 def png_size(path):
     with open(path, "rb") as f:
         head = f.read(24)
@@ -229,6 +235,8 @@ def evaluate(inp, cli):
             "repo": {"default_branch": repo["default_branch"], "private": repo["private"], "size": repo["size"]},
             "tree": inp["tree"], "branches": repo.get("branches", []), "releases": inp["releases"],
             "tags": repo.get("tags", []), "manifest": manifest, "pending": pending})
+        if manifest is None and _older_manifest(repo.get("manifest")):
+            blocker = g.say("RepoOlderNfty")   # nfty's own file, from a schema the gallery dropped
         if blocker:
             v.add(blocker)
         if extras:

@@ -238,6 +238,13 @@ public class RecipeCanvasGuiTests
             await rebuilt.ChangeSizeCommand.ExecuteAsync(null);
             using (var reread = CookBookArchive.Read(path))
                 Assert.Null(reread.Recipes.Single(r => r.Manifest.Id == "bird").Manifest.Canvas);
+
+            // Locking again closes the card's door rather than letting it open onto a refusal.
+            var pane2 = Assert.IsType<RecipeDetailViewModel>(vm.CurrentDetail);
+            Assert.True(pane2.ChangeSizeCommand.CanExecute(null));
+            vm.ToggleLockCommand.Execute(null);
+            Assert.False(pane2.ChangeSizeCommand.CanExecute(null));
+            Assert.Contains("locked", pane2.ChangeSizeTip);
         }
         finally { Cleanup(session, path); }
     }

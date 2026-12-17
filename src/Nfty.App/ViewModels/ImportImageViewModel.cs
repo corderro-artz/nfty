@@ -26,8 +26,8 @@ namespace Nfty.App.ViewModels;
 /// thousands of colorways — and it is worth saying out loud first, which is why the form previews
 /// both and says which one it is showing.</para>
 ///
-/// <para><b>The image is not resampled and a wrong size is refused.</b> Every variant in a book
-/// shares the CookBook canvas, and scaling a value-map would soften the art the DNA was built on —
+/// <para><b>The image is not resampled and a wrong size is refused.</b> Every variant in a Recipe
+/// shares that Recipe's canvas (its own, or the book's default), and scaling a value-map would soften the art the DNA was built on —
 /// the rule the whole product already keeps (<c>Validator</c> checks it, the editor's own variant
 /// import refuses it, and nothing in Core resamples anything).</para>
 ///
@@ -233,8 +233,8 @@ public partial class ImportImageViewModel : WizardViewModelBase, IDisposable
             var (w, h) = (_source.Width, _source.Height);
             _source.Dispose();
             _source = null;
-            return $"“{SourceLeaf}” is {w}×{h}; this CookBook's canvas is {_canvas.Width}×{_canvas.Height}. "
-                + "Every variant in a book is the same size, and nfty does not resample - resizing a "
+            return $"“{SourceLeaf}” is {w}×{h}; this Recipe's canvas is {_canvas.Width}×{_canvas.Height}. "
+                + "Every variant in a Recipe is the same size, and nfty does not resample - resizing a "
                 + "value-map would soften the art the DNA was built on. Resize the picture first.";
         }
 

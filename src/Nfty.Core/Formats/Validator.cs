@@ -24,7 +24,9 @@ public static class Validator
         if (problems.Count > 0) return problems;
         CheckCookBook(problems, cb);
         foreach (var r in cb.Recipes)
-            CheckRecipe(problems, r, CookBookCanvas.Of(cb.Manifest, r.Manifest));
+            // A recipe canvas already refused above is not measured against: every variant would
+            // add an "expected 0x0" line restating the one problem (ValidateRecipe does the same).
+            CheckRecipe(problems, r, CookBookCanvas.Of(cb.Manifest, r.Manifest), LegalStated(r.Manifest));
         return problems;
     }
 
@@ -133,37 +135,42 @@ public static class Validator
     }
 
     /// <summary>A canvas a recipe STATES must be one an image can have: positive on both sides and
-    /// no more than <see cref="Dimensions.MaxPixels"/> in area. The same rule as the book's canvas,
-    /// worded with the recipe's name. A recipe stating none is fine: it uses the book's.</summary>
+    /// no more than <see cref="Dimensions.MaxPixels"/> in area, the cap a recipe canvas is written
+    /// under (<c>CookBookEdits.SetRecipeCanvas</c>). The book's default is checked for positive sides
+    /// only, as it always was. A recipe stating none is fine: it uses the book's.</summary>
     /// <returns>True when the recipe states no canvas or a legal one.</returns>
     private static bool CheckRecipeCanvas(List<string> problems, RecipeManifest r)
     {
         if (r.Canvas is not { } c) return true;
         if (c.Width <= 0 || c.Height <= 0)
         {
-            problems.Add($"Recipe '{r.Name}' has canvas {c.Width}x{c.Height}; "
+            problems.Add($"Recipe '{r.Id}' has canvas {c.Width}x{c.Height}; "
                 + "both canvas dimensions must be positive.");
             return false;
         }
         if ((long)c.Width * c.Height > Dimensions.MaxPixels)
         {
-            problems.Add($"Recipe '{r.Name}' has canvas {c.Width}x{c.Height}; a canvas may have at most "
+            problems.Add($"Recipe '{r.Id}' has canvas {c.Width}x{c.Height}; a canvas may have at most "
                 + $"{Dimensions.MaxPixels.ToString("N0", CultureInfo.InvariantCulture)} pixels.");
             return false;
         }
         return true;
     }
 
-    private static void CheckRecipe(List<string> problems, LoadedRecipe r, Dimensions canvas)
+    private static void CheckRecipe(List<string> problems, LoadedRecipe r, Dimensions canvas, bool measure)
     {
         CheckRecipeStructure(problems, r);
         foreach (var ing in r.Ingredients)
         {
             string where = $"Ingredient '{ing.Manifest.Id}' in '{r.Manifest.Id}'";
             CheckIngredient(problems, where, ing);
-            CheckVariantImagesCanvas(problems, where, ing, canvas, "canvas");
+            if (measure) CheckVariantImagesCanvas(problems, where, ing, canvas, "canvas");
         }
     }
+
+    /// <summary>Whether a recipe states no canvas or a legal one (the test <see cref="CheckRecipeCanvas"/>
+    /// reports on, asked without reporting).</summary>
+    private static bool LegalStated(RecipeManifest r) => CheckRecipeCanvas([], r);
 
     /// <summary>Recipe checks that need no canvas: id uniqueness, layerOrder, and rule references.</summary>
     private static void CheckRecipeStructure(List<string> problems, LoadedRecipe r)

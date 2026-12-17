@@ -38,8 +38,11 @@ internal static class MenuValidation
             Id(recipe.Id, where);
             if (!recipeIds.Add(recipe.Id)) Fail(where, "has a duplicate recipe id");
             Weight(recipe.Weight, where);
-            var canvas = recipe.Canvas ?? book.Canvas;
+            // Duplicate ids threw above, so the lookup names this recipe and no other.
+            var canvas = book.CanvasOf(recipe.Id);
             if (canvas.Width <= 0 || canvas.Height <= 0) Fail(where + " canvas", "dimensions must be positive");
+            if (recipe.Canvas is { } own && (long)own.Width * own.Height > Dimensions.MaxPixels)
+                Fail(where + " canvas", "is larger than a canvas may be");
             var layers = new Dictionary<string, MenuLayer>(StringComparer.Ordinal);
             foreach (var layer in recipe.Layers)
             {

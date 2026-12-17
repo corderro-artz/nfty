@@ -49,6 +49,8 @@ SENTENCES = {
     "AtShareLimit": "You share 3 collections, the most the gallery takes. Pick one to replace.",
     "RepoNotOurs": "You already have a repository called nfty-public that nfty didn't make. "
                    "Rename or remove it on GitHub, then share again.",
+    "RepoOlderNfty": "Your nfty-public was made by an older nfty the gallery no longer reads. "
+                     "Delete the repository on GitHub and share again; nfty will make a fresh one.",
     "RepoPrivate": "Your nfty-public repository is private; the gallery reads only public ones.",
     "RepoExtras": "Your nfty-public holds things the gallery doesn't allow. Remove them to share.",
     "RepoSubmodule": "'{}' is a submodule; remove it on GitHub, then share again.",

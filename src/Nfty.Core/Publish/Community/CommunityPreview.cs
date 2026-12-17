@@ -40,8 +40,10 @@ public static class CommunityPreview
     /// <param name="ct">Stops between assets.</param>
     /// <returns>A task that completes when the file is written.</returns>
     /// <exception cref="ArgumentException">There is nothing to show, or the canvas is too large for even one cell.</exception>
-    /// <remarks>Takes the first cells in Set (number) order. The cell is the Set's canvas, read from the first asset's header.</remarks>
-    public static Task WriteAsync(IReadOnlyList<SetItem> items, string destination, CancellationToken ct)
+    /// <remarks>Takes the first cells in Set (number) order. The cell is the Set's canvas, read from the first asset's header.
+    /// <b>Single-size Sets only</b>, so internal: on a mixed Set a larger asset than the first would spill
+    /// into its neighbours. Product code passes the Set's canvases to the other overload.</remarks>
+    internal static Task WriteAsync(IReadOnlyList<SetItem> items, string destination, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(items);
         var ordered = items.OrderBy(i => i.Number).ToList();

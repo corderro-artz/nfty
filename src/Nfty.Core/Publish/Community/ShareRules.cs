@@ -234,6 +234,11 @@ public static class ShareRules
     /// <summary>The repository changed between the scan and the removal.</summary>
     public static string RepoChanged => "Your nfty-public changed. Check it again.";
 
+    /// <summary>nfty-public.json is nfty's own, from a schema older than the gallery reads (the
+    /// gallery dropped v1 outright, no migration): the way out is a fresh repository.</summary>
+    public static string RepoOlderNfty =>
+        "Your nfty-public was made by an older nfty the gallery no longer reads. Delete the repository on GitHub and share again; nfty will make a fresh one.";
+
     /// <summary>nfty-public.json was written by a newer nfty.</summary>
     public static string RepoNewerNfty => "Your nfty-public was written by a newer nfty. Update nfty to share.";
 

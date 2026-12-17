@@ -374,7 +374,7 @@ public static class CommunityShare
             catch (InvalidDataException) { throw new CommunityException(ShareRules.RepoNotOurs); }
             catch (UnsupportedSchemaVersionException ex)
             {
-                throw new CommunityException(ex.Found > ex.Supported ? ShareRules.RepoNewerNfty : ShareRules.RepoNotOurs);
+                throw new CommunityException(ex.Found > ex.Supported ? ShareRules.RepoNewerNfty : ex.Found >= 1 ? ShareRules.RepoOlderNfty : ShareRules.RepoNotOurs);
             }
             var share = manifest.Shares.FirstOrDefault(s => s.Slug == slug) ?? throw new CommunityException(ShareRules.RepoChanged);
 

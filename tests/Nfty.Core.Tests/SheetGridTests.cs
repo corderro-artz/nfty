@@ -189,6 +189,27 @@ public class SheetGridTests
     }
 
     [Fact]
+    public void A_rewrite_at_the_same_cell_size_keeps_the_recorded_anchor_and_another_size_drops_it()
+    {
+        string dir = Temp();
+        try
+        {
+            string path = Path.Combine(dir, "s.png");
+            using (var src = Foreign()) src.SaveAsPng(path);
+            SheetGrid.WriteInto(path, new SheetGrid(2, 1, 8, 8, 2, SheetGrid.BottomCenter));
+
+            // A grid the builders make knows no anchor; the cells are the same, so the file's stays.
+            SheetGrid.WriteInto(path, new SheetGrid(2, 1, 8, 8, 1));
+            Assert.Equal(new SheetGrid(2, 1, 8, 8, 1, SheetGrid.BottomCenter), SheetGrid.Read(path));
+
+            // Other cells: the old anchor described cells that are gone.
+            SheetGrid.WriteInto(path, new SheetGrid(4, 1, 4, 8, 3));
+            Assert.Null(SheetGrid.Read(path)!.Anchor);
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    [Fact]
     public void Rewriting_replaces_an_existing_grid_rather_than_adding_a_second()
     {
         string dir = Temp();

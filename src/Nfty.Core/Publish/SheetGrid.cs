@@ -303,10 +303,19 @@ public sealed record SheetGrid(int Columns, int Rows, int CellWidth, int CellHei
     /// instead of being rounded to 8-bit. Saves beside the file and moves over it, so a failure
     /// leaves the original untouched; the temp is removed either way. I/O errors propagate: the
     /// caller decides whether "could not write" means "keep the grid for the session".
+    /// <para><b>An anchor already recorded survives a rewrite at the same cell size.</b> The grid
+    /// builders (<see cref="Detect"/>, <see cref="TryFromColumnsRows"/>, <see cref="TryFromCellSize"/>)
+    /// see pixels, not how a mixed-size Set was packed, so a grid they make carries none; the file's
+    /// own <c>anchor=</c> still describes those cells, and dropping it would lose the one fact that
+    /// says where each smaller asset sits. A grid that states an anchor, or changes the cell size,
+    /// is written as given.</para>
     /// </remarks>
     public static long WriteInto(string pngPath, SheetGrid grid)
     {
         ArgumentNullException.ThrowIfNull(grid);
+        if (grid.Anchor is null && Read(pngPath) is { Anchor: { } kept } old
+            && old.CellWidth == grid.CellWidth && old.CellHeight == grid.CellHeight)
+            grid = grid with { Anchor = kept };
         return Rewrite(pngPath, grid);
     }
 

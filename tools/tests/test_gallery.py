@@ -288,6 +288,9 @@ class CheckTests(unittest.TestCase):
         s = self.sc()
         s.repo["manifest"] = "not a manifest"
         self.assertRefused(s.run(), g.say("RepoNotOurs"))
+        s = self.sc()
+        s.repo["manifest"] = {"schemaVersion": 1, "shares": []}   # nfty's own, from the dropped v1
+        self.assertRefused(s.run(), g.say("RepoOlderNfty"))
 
     def test_scan_allows_one_superseded_release_while_the_pr_is_open(self):
         s = self.sc()

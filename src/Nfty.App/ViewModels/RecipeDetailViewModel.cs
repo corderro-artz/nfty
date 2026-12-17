@@ -167,9 +167,13 @@ public partial class RecipeDetailViewModel : ViewModelBase, IDisposable
         ? "Remove the layers first: nfty never resizes art, so a recipe holding pictures keeps its size."
         : _changeCanvas is null
             ? "This recipe is not saved anywhere, so its size cannot change here."
-            : "Set the size every asset of this recipe is drawn at. It may differ from the book's default.";
+            : !CanReorder
+                ? "Editing is locked. Unlock to make changes."
+                : "Set the size every asset of this recipe is drawn at. It may differ from the book's default.";
 
-    private bool CanChangeSize() => _changeCanvas is not null && _dialogs is not null && !HasArt;
+    // The size is STRUCTURE, so it takes the edit lock like rules and layer order: a card the lock
+    // would refuse on Apply must not open at all (a form greeting with a refusal teaches ignoring it).
+    private bool CanChangeSize() => _changeCanvas is not null && _dialogs is not null && !HasArt && CanReorder;
 
     /// <summary>Opens the Change size card and saves what it returns.</summary>
     [RelayCommand(CanExecute = nameof(CanChangeSize))]
@@ -677,6 +681,8 @@ public partial class RecipeDetailViewModel : ViewModelBase, IDisposable
         AddRuleCommand.NotifyCanExecuteChanged();
         EditRuleCommand.NotifyCanExecuteChanged();
         DeleteRuleCommand.NotifyCanExecuteChanged();
+        ChangeSizeCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(ChangeSizeTip));
     }
 
     /// <summary>Finds the row in authored order; filtering and sorting only affect display.</summary>
