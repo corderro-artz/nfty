@@ -819,7 +819,8 @@
                                     HorizontalContentAlignment="Stretch"
                                     Command="{Binding $parent[ItemsControl].((vm:IngredientEditorViewModel)DataContext).ToggleReferenceCommand}"
                                     CommandParameter="{Binding}"
-                                    IsHitTestVisible="{Binding !IsUnavailable}">
+                                    IsHitTestVisible="{Binding !IsUnavailable}"
+                                    Focusable="{Binding !IsUnavailable}">
                               <Grid ColumnDefinitions="15,15,13,*,Auto" ColumnSpacing="8">
                                 <Border Grid.Column="0" Classes="cbx" Classes.on="{Binding IsOn}">
                                   <Path Classes="ico xs" Data="{StaticResource IconCheck}" />

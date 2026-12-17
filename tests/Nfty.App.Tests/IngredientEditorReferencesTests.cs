@@ -384,6 +384,12 @@ public class IngredientEditorReferencesTests
             Assert.True(ok.Bounds.Height > 0);
             Assert.Equal(ok.Bounds.Height, no.Bounds.Height);
             Assert.Equal(ok.Bounds.Width, no.Bounds.Width);
+
+            // Unreachable by keyboard as well as by pointer: Tab must not stop on a row Enter can't use.
+            static Avalonia.Controls.Button Toggle(Avalonia.Controls.Border row) =>
+                row.GetVisualDescendants().OfType<Avalonia.Controls.Button>().First();
+            Assert.True(Toggle(ok).Focusable);
+            Assert.False(Toggle(no).Focusable);
             win.Close();
         }
         finally { book.Dispose(); Directory.Delete(dir, recursive: true); }
