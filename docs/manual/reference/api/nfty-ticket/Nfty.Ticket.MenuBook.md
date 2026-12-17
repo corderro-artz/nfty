@@ -26,7 +26,7 @@ public MenuBook(int MenuSchemaVersion, string? SourceCookBookSha256, Dimensions 
 
 - `MenuSchemaVersion` (`int`) - The Menu schema this was written against.
 - `SourceCookBookSha256` (`string?`) - The hash of the `.cbk` this came from, or null when it was built from a book that never came from a file. Null means "cannot tell", never "differs".
-- `Canvas` (`Dimensions`) - The canvas every variant shares.
+- `Canvas` (`Dimensions`) - The default canvas: the size of every recipe that states none. A recipe may state its own ([`MenuRecipe.Canvas`](Nfty.Ticket.MenuRecipe.md#p-canvas)); ask [`MenuBook.CanvasOf()`](Nfty.Ticket.MenuBook.md#m-canvasof-system-string).
 - `CollectionName` (`string`) - What assets are published as — `"{name} #{n}"`.
 - `CollectionSymbol` (`string`) - The collection's symbol.
 - `Recipes` (`IReadOnlyList<MenuRecipe>`) - Its recipes.
@@ -53,7 +53,7 @@ Where the art is.
 public Dimensions Canvas { get; init; }
 ```
 
-The canvas every variant shares.
+The default canvas: the size of every recipe that states none. A recipe may state its own ([`MenuRecipe.Canvas`](Nfty.Ticket.MenuRecipe.md#p-canvas)); ask [`MenuBook.CanvasOf()`](Nfty.Ticket.MenuBook.md#m-canvasof-system-string).
 
 ### CollectionName { #p-collectionname }
 
@@ -104,6 +104,24 @@ public string? SourceCookBookSha256 { get; init; }
 The hash of the `.cbk` this came from, or null when it was built from a book that never came from a file. Null means "cannot tell", never "differs".
 
 ## Methods
+
+### CanvasOf(string) { #m-canvasof-system-string }
+
+```csharp
+public Dimensions CanvasOf(string recipeId);
+```
+
+The size a recipe's assets are drawn at: its own canvas when it states one, else [`MenuBook.Canvas`](Nfty.Ticket.MenuBook.md#p-canvas).
+
+**Parameters**
+
+- `recipeId` (`string`) - The recipe to ask about.
+
+**Returns.** The effective canvas.
+
+**Exceptions**
+
+- `KeyNotFoundException` - No recipe has that id.
 
 ### CellKey(string, string, string) { #m-cellkey-system-string-system-string-system-string }
 

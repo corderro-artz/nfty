@@ -8,7 +8,7 @@ Namespace `Nfty.Core.Model` in assembly `Nfty.Ticket`.
 public record Dimensions
 ```
 
-Canvas size in pixels. Held by the CookBook and the single source of truth for the whole book: every variant image in every nested Recipe is validated against it, so a Set cannot contain two assets of different sizes.
+Canvas size in pixels. The CookBook holds the default; a Recipe may state its own. Every asset of one recipe has one size: every variant image in a recipe is validated against that recipe's effective canvas (`CookBookCanvas.Of`), so recipes of one book may differ but layers of one recipe never do.
 
 ## Constructors
 

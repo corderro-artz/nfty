@@ -12,10 +12,10 @@ The Set's own record, written to `set.json`: its name, size, seed, the hash of t
 
 ## Constructors
 
-### SetManifest(string, int, string, string?, string, IReadOnlyList&lt;RecipeCount&gt;, IReadOnlyList&lt;RarityAttribute&gt;, bool?, SetModels?, string?, int?, SetFiles?) { #m-ctor-system-string-system-int32-system-string-system-s-6043a8 }
+### SetManifest(string, int, string, string?, string, IReadOnlyList&lt;RecipeCount&gt;, IReadOnlyList&lt;RarityAttribute&gt;, bool?, SetModels?, string?, int?, SetFiles?, IReadOnlyDictionary&lt;string, string&gt;?) { #m-ctor-system-string-system-int32-system-string-system-s-b68b77 }
 
 ```csharp
-public SetManifest(string Name, int Count, string Seed, string? CookbookSha256, string GeneratorVersion, IReadOnlyList<RecipeCount> Distribution, IReadOnlyList<RarityAttribute> Rarity, bool? UniqueDna = null, SetModels? Models = null, string? Symbol = null, int? MetadataShape = null, SetFiles? Files = null);
+public SetManifest(string Name, int Count, string Seed, string? CookbookSha256, string GeneratorVersion, IReadOnlyList<RecipeCount> Distribution, IReadOnlyList<RarityAttribute> Rarity, bool? UniqueDna = null, SetModels? Models = null, string? Symbol = null, int? MetadataShape = null, SetFiles? Files = null, IReadOnlyDictionary<string, string>? Canvases = null);
 ```
 
 **Parameters**
@@ -32,8 +32,17 @@ public SetManifest(string Name, int Count, string Seed, string? CookbookSha256, 
 - `Symbol` (`string?`) - The collection's ticker-style symbol, so an export can write `collection.json` without the source book. Additive and optional, no schema bump; null in a Set cooked before it existed.
 - `MetadataShape` (`int?`) - Which shape of per-item metadata the Set carries ([`MetadataTraits`](Nfty.Core.Output.MetadataTraits.md)): absent means 1, the shape before color traits and explicit `None`; new cooks write 2. `extend` keeps writing the recorded shape. Additive and optional, no schema bump.
 - `Files` (`SetFiles?`) - How the Set's per-asset files are NAMED when an export renamed them (token ids, a different start id), or marks an export whose metadata links were rewritten; null (and absent from the file) means the writer's own padded names from 1. Written only by an export, and read by every reader of per-asset files through [`SetFiles`](Nfty.Core.Output.SetFiles.md), so an export reopens as a Set whatever it was named. Additive and optional, no schema bump.
+- `Canvases` (`IReadOnlyDictionary<string, string>?`) - Each recipe's canvas as `WxH`, keyed by recipe id, written ONLY when the Set's assets come in more than one size; null (and absent from the file) for a single-size Set, so its `set.json` is byte-identical to one written before the field existed. A Set without the block has every asset at one size, the first image's. Read through [`SetCanvases`](Nfty.Core.Output.SetCanvases.md). Additive and optional, no schema bump.
 
 ## Properties
+
+### Canvases { #p-canvases }
+
+```csharp
+public IReadOnlyDictionary<string, string>? Canvases { get; init; }
+```
+
+Each recipe's canvas as `WxH`, keyed by recipe id, written ONLY when the Set's assets come in more than one size; null (and absent from the file) for a single-size Set, so its `set.json` is byte-identical to one written before the field existed. A Set without the block has every asset at one size, the first image's. Read through [`SetCanvases`](Nfty.Core.Output.SetCanvases.md). Additive and optional, no schema bump.
 
 ### CookbookSha256 { #p-cookbooksha256 }
 

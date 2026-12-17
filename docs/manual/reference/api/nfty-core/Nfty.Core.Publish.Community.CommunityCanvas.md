@@ -8,7 +8,7 @@ Namespace `Nfty.Core.Publish.Community` in assembly `Nfty.Core`.
 public sealed record CommunityCanvas
 ```
 
-A shared Set's canvas.
+One canvas size a shared Set holds.
 
 ## Constructors
 
@@ -40,3 +40,33 @@ public int Width { get; init; }
 ```
 
 Width in pixels.
+
+## Methods
+
+### Largest(IReadOnlyList&lt;CommunityCanvas&gt;) { #m-largest-system-collections-generic-ireadonlylist-nfty-b9c167 }
+
+```csharp
+public static CommunityCanvas Largest(IReadOnlyList<CommunityCanvas> sizes);
+```
+
+The largest width and the largest height across `sizes`: the cell a sheet of them takes.
+
+**Parameters**
+
+- `sizes` (`IReadOnlyList<CommunityCanvas>`) - At least one size.
+
+**Returns.** The bounding size.
+
+### ListOf(IEnumerable&lt;CommunityCanvas&gt;) { #m-listof-system-collections-generic-ienumerable-nfty-cor-8bdea3 }
+
+```csharp
+public static IReadOnlyList<CommunityCanvas> ListOf(IEnumerable<CommunityCanvas> sizes);
+```
+
+The canonical list an entry carries: distinct, sorted by width then height.
+
+**Parameters**
+
+- `sizes` (`IEnumerable<CommunityCanvas>`) - The sizes, in any order, repeats allowed.
+
+**Returns.** The distinct sizes, sorted.

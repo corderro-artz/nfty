@@ -19,7 +19,7 @@ This manifest deliberately does NOT list what the Kitchen contains. Membership i
 ### KitchenManifest(string, string, string, int) { #m-ctor-system-string-system-string-system-string-system-int32 }
 
 ```csharp
-public KitchenManifest(string Id, string Name, string Description = "", int SchemaVersion = 2);
+public KitchenManifest(string Id, string Name, string Description = "", int SchemaVersion = 3);
 ```
 
 **Parameters**

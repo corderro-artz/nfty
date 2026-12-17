@@ -4,7 +4,7 @@
 
 The whole engine: archives, validation, generation, rendering, Sets, export, sealing, statistics. Depends on Nfty.Ticket and ImageSharp.
 
-226 public types. Each page lists the public and protected members with their signatures and the documentation written beside the code.
+228 public types. Each page lists the public and protected members with their signatures and the documentation written beside the code.
 
 ## Nfty.Core
 
@@ -81,6 +81,7 @@ The whole engine: archives, validation, generation, rendering, Sets, export, sea
 | [`Archives`](Nfty.Core.Formats.Archives.md) | class | Dispatch over the archive types by extension, so callers that accept "any nfty file" (the CLI's `inspect`, a GUI open dialog) resolve the kind in one place. |
 | [`AtomicFile`](Nfty.Core.Formats.AtomicFile.md) | class | Replaces a file as one step: the new contents are written to a temp file beside it, then moved over the original, so a failure or a crash leaves either the old file or the new one, never half of one. |
 | [`CookBookArchive`](Nfty.Core.Formats.CookBookArchive.md) | class | Reads and writes `.cbk` archives — a manifest plus one nested `.rcp` per recipe. |
+| [`CookBookCanvas`](Nfty.Core.Formats.CookBookCanvas.md) | class | The one rule for how big an asset is: `recipe.Canvas ?? book.Canvas`. |
 | [`IngredientArchive`](Nfty.Core.Formats.IngredientArchive.md) | class | Reads and writes `.igt` archives — a manifest plus one PNG per variant, plus an optional depth map per variant. |
 | [`Json`](Nfty.Core.Formats.Json.md) | class | The one `JsonSerializerOptions` every manifest is read and written with. |
 | [`Kitchen`](Nfty.Core.Formats.Kitchen.md) | class | The Kitchen workspace: a `.ktn` file that names the folder it sits in. |
@@ -155,6 +156,7 @@ The whole engine: archives, validation, generation, rendering, Sets, export, sea
 | [`OpenSeaMetadata`](Nfty.Core.Output.OpenSeaMetadata.md) | record | Standard ERC-721 / OpenSea per-item metadata. |
 | [`RarityAttribute`](Nfty.Core.Output.RarityAttribute.md) | record | One trait with how common it is across the whole collection. |
 | [`RecipeCount`](Nfty.Core.Output.RecipeCount.md) | record | How many assets one recipe produced. |
+| [`SetCanvases`](Nfty.Core.Output.SetCanvases.md) | class | The one reading of [`SetManifest.Canvases`](Nfty.Core.Output.SetManifest.md#p-canvases): a recipe id to the size every asset of that recipe has, spelled `WxH` (`32x48`) in `set.json`. |
 | [`SetFile`](Nfty.Core.Output.SetFile.md) | record | One file a modeler produced for an asset. |
 | [`SetFiles`](Nfty.Core.Output.SetFiles.md) | record | ONE mapping between a set number and the name its files carry: `images/`, `metadata/` and `models/`. |
 | [`SetItem`](Nfty.Core.Output.SetItem.md) | record | One asset in a Set already on disk. |
@@ -204,7 +206,7 @@ The whole engine: archives, validation, generation, rendering, Sets, export, sea
 | [`SheetGrid`](Nfty.Core.Publish.SheetGrid.md) | record | The grid a spritesheet is made of, as a sheet carries it: written into the PNG itself. |
 | [`SizeText`](Nfty.Core.Publish.SizeText.md) | class | One wording for a byte count, so every surface that prints a file size prints it alike. |
 | [`SpriteSheet`](Nfty.Core.Publish.SpriteSheet.md) | class | Stitches a cooked Set's assets into one image, left to right and top to bottom. |
-| [`SpriteSheetLayout`](Nfty.Core.Publish.SpriteSheetLayout.md) | record | How a sheet is laid out: a grid of cells, in the Set's own canvas size. |
+| [`SpriteSheetLayout`](Nfty.Core.Publish.SpriteSheetLayout.md) | record | How a sheet is laid out: a grid of cells, each the size of the Set's largest asset. |
 | [`SpriteSheetProgress`](Nfty.Core.Publish.SpriteSheetProgress.md) | record | How far a sheet has got. |
 | [`TokenNaming`](Nfty.Core.Publish.TokenNaming.md) | enum | How an export names the files that go to a marketplace. |
 | [`TokenNamingTokens`](Nfty.Core.Publish.TokenNamingTokens.md) | class | The one mapping between [`TokenNaming`](Nfty.Core.Publish.TokenNaming.md) and the words the CLI, the export dialog and the manual spell it with, so none of them can name a choice two ways. |
@@ -213,7 +215,7 @@ The whole engine: archives, validation, generation, rendering, Sets, export, sea
 
 | Type | Kind | Summary |
 |---|---|---|
-| [`CommunityCanvas`](Nfty.Core.Publish.Community.CommunityCanvas.md) | record | A shared Set's canvas. |
+| [`CommunityCanvas`](Nfty.Core.Publish.Community.CommunityCanvas.md) | record | One canvas size a shared Set holds. |
 | [`CommunityDates`](Nfty.Core.Publish.Community.CommunityDates.md) | class | Date rules for a share arriving as a pull request. |
 | [`CommunityDownload`](Nfty.Core.Publish.Community.CommunityDownload.md) | class | Fetches a listed Set into a cache folder and proves it is what the gallery lists before anything opens it. |
 | [`CommunityDuplicates`](Nfty.Core.Publish.Community.CommunityDuplicates.md) | class | Duplicate rules for a new share (spec 4.4a). |

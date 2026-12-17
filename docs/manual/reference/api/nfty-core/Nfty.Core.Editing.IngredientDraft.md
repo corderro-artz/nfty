@@ -8,7 +8,7 @@ Namespace `Nfty.Core.Editing` in assembly `Nfty.Core`.
 public sealed class IngredientDraft
 ```
 
-The whole ingredient being edited: identity, layer kind, colorization, the fixed canvas size, and its variants. Every variant's raster is created at [`IngredientDraft.Canvas`](Nfty.Core.Editing.IngredientDraft.md#p-canvas) — the single source of truth.
+The whole ingredient being edited: identity, layer kind, colorization, the fixed canvas size, and its variants. Every variant's raster is created at [`IngredientDraft.Canvas`](Nfty.Core.Editing.IngredientDraft.md#p-canvas) — the recipe's canvas, the single source of truth for the ingredient's size.
 
 ## Constructors
 
@@ -26,7 +26,7 @@ Creates a draft ingredient.
 - `name` (`string`) - Display name.
 - `kind` (`LayerKind`) - Layer kind.
 - `colorization` (`Colorization?`) - Color configuration, or null for Custom.
-- `canvas` (`Dimensions`) - Canvas size every variant must match.
+- `canvas` (`Dimensions`) - The recipe's canvas (`CookBookCanvas.Of`), which every variant must match.
 - `variants` (`IEnumerable<VariantDraft>`) - Initial variants.
 
 ## Properties
@@ -37,7 +37,7 @@ Creates a draft ingredient.
 public Dimensions Canvas { get; }
 ```
 
-The canvas every variant must match.
+The recipe's canvas, which every variant must match.
 
 ### Colorization { #p-colorization }
 

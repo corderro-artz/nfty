@@ -604,6 +604,21 @@ The user already shares this Set.
 
 **Returns.** The sentence shown to the person, naming that name.
 
+### AssetsAndCanvases(int, IReadOnlyList&lt;CommunityCanvas&gt;) { #m-assetsandcanvases-system-int32-system-collections-gene-458197 }
+
+```csharp
+public static string AssetsAndCanvases(int assets, IReadOnlyList<CommunityCanvas> canvases);
+```
+
+The README and pull-request line: `600 assets, 32 x 32` or `600 assets, 3 sizes (16 x 16 to 64 x 64)`.
+
+**Parameters**
+
+- `assets` (`int`) - How many assets.
+- `canvases` (`IReadOnlyList<CommunityCanvas>`) - The sizes, distinct and sorted.
+
+**Returns.** The line, invariant.
+
 ### CanvasTooLarge(int, int) { #m-canvastoolarge-system-int32-system-int32 }
 
 ```csharp
@@ -618,6 +633,20 @@ The canvas is past the limit.
 - `height` (`int`) - The canvas height in pixels.
 
 **Returns.** The sentence shown to the person, naming both canvas sizes and the limit.
+
+### CanvasWords(IReadOnlyList&lt;CommunityCanvas&gt;) { #m-canvaswords-system-collections-generic-ireadonlylist-n-b6c5ca }
+
+```csharp
+public static string CanvasWords(IReadOnlyList<CommunityCanvas> canvases);
+```
+
+A Set's canvas sizes in a few words: `32 x 32`, or `3 sizes (16 x 16 to 64 x 64)` when its recipes differ.
+
+**Parameters**
+
+- `canvases` (`IReadOnlyList<CommunityCanvas>`) - The sizes, distinct and sorted ([`CommunityCanvas.ListOf()`](Nfty.Core.Publish.Community.CommunityCanvas.md#m-listof-system-collections-generic-ienumerable-nfty-cor-8bdea3)); at least one.
+
+**Returns.** The words, invariant; the range runs from the first size to the last.
 
 ### HistoryTooLarge(long) { #m-historytoolarge-system-int64 }
 
@@ -653,7 +682,7 @@ An asset picture can't be read.
 public static string ImageWrongSize(string file);
 ```
 
-An asset picture is not the canvas size.
+An asset picture is not the size its recipe was cooked at (`set.json`'s `canvases`, else the first picture's).
 
 **Parameters**
 

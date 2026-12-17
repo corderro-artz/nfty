@@ -48,7 +48,7 @@ Validates a standalone ingredient — every check that does NOT need a canvas. T
 public static IReadOnlyList<string> ValidateRecipe(LoadedRecipe r);
 ```
 
-Validates a standalone recipe — every canvas-independent check, plus that all variant images across all its ingredients share one size, so they could match some future canvas. Used by the CLI's `new recipe` / `add ingredient`.
+Validates a standalone recipe — every canvas-independent check, plus the size of its art. A recipe that states its own canvas validates every variant against it; one that states none has no book to ask, so its variant images must merely match each other. Used by the CLI's `new recipe` / `add ingredient`.
 
 **Parameters**
 

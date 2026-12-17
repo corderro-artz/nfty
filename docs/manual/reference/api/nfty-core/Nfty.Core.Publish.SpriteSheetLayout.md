@@ -8,32 +8,41 @@ Namespace `Nfty.Core.Publish` in assembly `Nfty.Core`.
 public record SpriteSheetLayout
 ```
 
-How a sheet is laid out: a grid of cells, in the Set's own canvas size.
+How a sheet is laid out: a grid of cells, each the size of the Set's largest asset.
 
 ## Remarks
 
-**The cell is the CANVAS, never a size the caller picks.** Every asset in a Set is the canvas size by construction — the CookBook fixes it and `Validator` checks every variant against it — so a cell that disagreed would mean either scaling the art or cropping it, and this project resamples nothing anywhere. A sheet is a stitch, not a render.
+**The cell is the LARGEST canvas, never a size the caller picks.** Every asset of one recipe is that recipe's canvas by construction, so a cell the size of the largest holds every asset whole: smaller ones are placed at the anchor and the rest of their cell stays transparent. A cell that disagreed would mean scaling the art or cropping it, and this project resamples nothing anywhere. A sheet is a stitch, not a render.
 
 ## Constructors
 
-### SpriteSheetLayout(int, int, int, int) { #m-ctor-system-int32-system-int32-system-int32-system-int32 }
+### SpriteSheetLayout(int, int, int, int, string?) { #m-ctor-system-int32-system-int32-system-int32-system-int-dde2fd }
 
 ```csharp
-public SpriteSheetLayout(int Columns, int Rows, int CellWidth, int CellHeight);
+public SpriteSheetLayout(int Columns, int Rows, int CellWidth, int CellHeight, string? Anchor = null);
 ```
 
 **Parameters**
 
 - `Columns` (`int`) - Cells across.
 - `Rows` (`int`) - Cells down.
-- `CellWidth` (`int`) - One cell's width — the Set's canvas width.
-- `CellHeight` (`int`) - One cell's height — the Set's canvas height.
+- `CellWidth` (`int`) - One cell's width: the widest asset's width.
+- `CellHeight` (`int`) - One cell's height: the tallest asset's height.
+- `Anchor` (`string?`) - Where an asset smaller than its cell is drawn, or null when every asset is the cell's size. A Set whose recipes come in several sizes states [`SheetGrid.BottomCenter`](Nfty.Core.Publish.SheetGrid.md#f-bottomcenter); see [`SpriteSheet.CellOffset()`](Nfty.Core.Publish.SpriteSheet.md#m-celloffset-system-int32-system-int32-system-int32-system-int32).
 
 **Remarks**
 
-**The cell is the CANVAS, never a size the caller picks.** Every asset in a Set is the canvas size by construction — the CookBook fixes it and `Validator` checks every variant against it — so a cell that disagreed would mean either scaling the art or cropping it, and this project resamples nothing anywhere. A sheet is a stitch, not a render.
+**The cell is the LARGEST canvas, never a size the caller picks.** Every asset of one recipe is that recipe's canvas by construction, so a cell the size of the largest holds every asset whole: smaller ones are placed at the anchor and the rest of their cell stays transparent. A cell that disagreed would mean scaling the art or cropping it, and this project resamples nothing anywhere. A sheet is a stitch, not a render.
 
 ## Properties
+
+### Anchor { #p-anchor }
+
+```csharp
+public string? Anchor { get; init; }
+```
+
+Where an asset smaller than its cell is drawn, or null when every asset is the cell's size. A Set whose recipes come in several sizes states [`SheetGrid.BottomCenter`](Nfty.Core.Publish.SheetGrid.md#f-bottomcenter); see [`SpriteSheet.CellOffset()`](Nfty.Core.Publish.SpriteSheet.md#m-celloffset-system-int32-system-int32-system-int32-system-int32).
 
 ### Capacity { #p-capacity }
 
@@ -49,7 +58,7 @@ How many assets the grid holds.
 public int CellHeight { get; init; }
 ```
 
-One cell's height — the Set's canvas height.
+One cell's height: the tallest asset's height.
 
 ### CellWidth { #p-cellwidth }
 
@@ -57,7 +66,7 @@ One cell's height — the Set's canvas height.
 public int CellWidth { get; init; }
 ```
 
-One cell's width — the Set's canvas width.
+One cell's width: the widest asset's width.
 
 ### Columns { #p-columns }
 

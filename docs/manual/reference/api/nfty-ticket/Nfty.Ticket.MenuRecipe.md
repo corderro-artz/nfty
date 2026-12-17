@@ -12,10 +12,10 @@ One recipe, as a Menu records it.
 
 ## Constructors
 
-### MenuRecipe(string, string, double, IReadOnlyList&lt;string&gt;, IReadOnlyList&lt;MenuLayer&gt;, IReadOnlyList&lt;IncompatibilityRule&gt;, IReadOnlyDictionary&lt;string, double&gt;) { #m-ctor-system-string-system-string-system-double-system-413445 }
+### MenuRecipe(string, string, double, IReadOnlyList&lt;string&gt;, IReadOnlyList&lt;MenuLayer&gt;, IReadOnlyList&lt;IncompatibilityRule&gt;, IReadOnlyDictionary&lt;string, double&gt;, Dimensions?) { #m-ctor-system-string-system-string-system-double-system-39a84e }
 
 ```csharp
-public MenuRecipe(string Id, string Name, double Weight, IReadOnlyList<string> LayerOrder, IReadOnlyList<MenuLayer> Layers, IReadOnlyList<IncompatibilityRule> Rules, IReadOnlyDictionary<string, double> AbsentPercent);
+public MenuRecipe(string Id, string Name, double Weight, IReadOnlyList<string> LayerOrder, IReadOnlyList<MenuLayer> Layers, IReadOnlyList<IncompatibilityRule> Rules, IReadOnlyDictionary<string, double> AbsentPercent, Dimensions? Canvas = null);
 ```
 
 **Parameters**
@@ -27,6 +27,7 @@ public MenuRecipe(string Id, string Name, double Weight, IReadOnlyList<string> L
 - `Layers` (`IReadOnlyList<MenuLayer>`) - Its layers, keyed by the ids in `LayerOrder`.
 - `Rules` (`IReadOnlyList<IncompatibilityRule>`) - Its incompatibility rules.
 - `AbsentPercent` (`IReadOnlyDictionary<string, double>`) - How often each layer is left out, keyed by ingredient id. A layer absent from this map always appears.
+- `Canvas` (`Dimensions?`) - The size this recipe's assets are drawn at, or null when it states none and takes [`MenuBook.Canvas`](Nfty.Ticket.MenuBook.md#p-canvas). Read it through [`MenuBook.CanvasOf()`](Nfty.Ticket.MenuBook.md#m-canvasof-system-string).
 
 ## Properties
 
@@ -37,6 +38,14 @@ public IReadOnlyDictionary<string, double> AbsentPercent { get; init; }
 ```
 
 How often each layer is left out, keyed by ingredient id. A layer absent from this map always appears.
+
+### Canvas { #p-canvas }
+
+```csharp
+public Dimensions? Canvas { get; init; }
+```
+
+The size this recipe's assets are drawn at, or null when it states none and takes [`MenuBook.Canvas`](Nfty.Ticket.MenuBook.md#p-canvas). Read it through [`MenuBook.CanvasOf()`](Nfty.Ticket.MenuBook.md#m-canvasof-system-string).
 
 ### Id { #p-id }
 

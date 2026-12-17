@@ -18,10 +18,10 @@ The grid a spritesheet is made of, as a sheet carries it: written into the PNG i
 
 ## Constructors
 
-### SheetGrid(int, int, int, int, int) { #m-ctor-system-int32-system-int32-system-int32-system-int-36d4e7 }
+### SheetGrid(int, int, int, int, int, string?) { #m-ctor-system-int32-system-int32-system-int32-system-int-14343d }
 
 ```csharp
-public SheetGrid(int Columns, int Rows, int CellWidth, int CellHeight, int Count);
+public SheetGrid(int Columns, int Rows, int CellWidth, int CellHeight, int Count, string? Anchor = null);
 ```
 
 **Parameters**
@@ -31,6 +31,7 @@ public SheetGrid(int Columns, int Rows, int CellWidth, int CellHeight, int Count
 - `CellWidth` (`int`) - One cell's width in pixels.
 - `CellHeight` (`int`) - One cell's height in pixels.
 - `Count` (`int`) - How many cells hold a picture, in reading order; the rest are empty.
+- `Anchor` (`string?`) - Where a picture smaller than its cell sits inside it, or null when every picture fills its cell. Only a sheet of mixed-size assets states one ([`SheetGrid.BottomCenter`](Nfty.Core.Publish.SheetGrid.md#f-bottomcenter)): the key is written only then, so a single-size sheet's chunk is byte-identical to one written before the key existed.
 
 **Remarks**
 
@@ -39,6 +40,14 @@ public SheetGrid(int Columns, int Rows, int CellWidth, int CellHeight, int Count
 **The text is parsed leniently on keys and strictly on values.** Unknown keys are ignored so a later build can add one without making this one refuse the sheet; every number must be a positive invariant integer, and a count past the grid's capacity is malformed.
 
 ## Fields
+
+### BottomCenter { #f-bottomcenter }
+
+```csharp
+public const string BottomCenter = "bottom-center";
+```
+
+The anchor a mixed-size sheet places its pictures at: centered across the cell, standing on its bottom edge, the same point a model's `bottom-center` pivot names.
 
 ### ChunkKeyword { #f-chunkkeyword }
 
@@ -49,6 +58,14 @@ public const string ChunkKeyword = "nfty-grid";
 The PNG text keyword the grid is stored under.
 
 ## Properties
+
+### Anchor { #p-anchor }
+
+```csharp
+public string? Anchor { get; init; }
+```
+
+Where a picture smaller than its cell sits inside it, or null when every picture fills its cell. Only a sheet of mixed-size assets states one ([`SheetGrid.BottomCenter`](Nfty.Core.Publish.SheetGrid.md#f-bottomcenter)): the key is written only then, so a single-size sheet's chunk is byte-identical to one written before the key existed.
 
 ### CellHeight { #p-cellheight }
 
@@ -261,7 +278,7 @@ Same temp-beside-then-replace write as [`SheetGrid.WriteInto()`](Nfty.Core.Publi
 public string ToChunkText();
 ```
 
-The grid as chunk text: `cols=8;rows=4;cell=64x64;count=29`.
+The grid as chunk text: `cols=8;rows=4;cell=64x64;count=29`, with `;anchor=bottom-center` after it only when [`SheetGrid.Anchor`](Nfty.Core.Publish.SheetGrid.md#p-anchor) is set.
 
 **Returns.** The text, invariant, with the keys in this fixed order so the bytes never vary.
 

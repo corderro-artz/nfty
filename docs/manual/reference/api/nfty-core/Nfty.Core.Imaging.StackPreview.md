@@ -47,7 +47,7 @@ Renders a stack of reference layers onto a transparent canvas.
 
 **Parameters**
 
-- `canvas` (`Dimensions`) - The output size. Every layer must match it exactly.
+- `canvas` (`Dimensions`) - The output size: the recipe's canvas (`CookBookCanvas.Of`). Every layer must match it exactly.
 - `bottomToTop` (`IReadOnlyList<PreviewLayer>`) - The layers in paint order — index 0 paints first and everything after paints over it. An EMPTY list is legal and yields a fully transparent canvas: "no references on" is this feature's default state, not an error.
 
 **Returns.** The composited preview. **The caller owns it** and must dispose it; every intermediate this method creates is disposed here, on the success path and on every failure path alike.

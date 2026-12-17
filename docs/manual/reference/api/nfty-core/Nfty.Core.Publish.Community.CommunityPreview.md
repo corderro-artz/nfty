@@ -27,26 +27,50 @@ How many assets the preview holds.
 **Parameters**
 
 - `count` (`int`) - How many assets the Set has.
-- `cellW` (`int`) - The canvas width.
-- `cellH` (`int`) - The canvas height.
+- `cellW` (`int`) - The cell width: the canvas, or the largest width when the Set's recipes differ in size.
+- `cellH` (`int`) - The cell height: the canvas, or the largest height.
 
 **Returns.** The largest n up to 64 and up to `count` whose grid stays within the side limit; 0 when not even one cell fits or there is nothing to show.
 
-### Check(string, int, int) { #m-check-system-string-system-int32-system-int32 }
+### Check(string, IReadOnlyList&lt;CommunityCanvas&gt;) { #m-check-system-string-system-collections-generic-ireadon-71695a }
 
 ```csharp
-public static IReadOnlyList<string> Check(string pngPath, int canvasW, int canvasH);
+public static IReadOnlyList<string> Check(string pngPath, IReadOnlyList<CommunityCanvas> canvases);
 ```
 
-Checks a preview file against the Set's canvas.
+Checks a preview file against the Set's canvases: its grid cell must be the largest of them.
 
 **Parameters**
 
 - `pngPath` (`string`) - The preview.
-- `canvasW` (`int`) - The Set's canvas width.
-- `canvasH` (`int`) - The Set's canvas height.
+- `canvases` (`IReadOnlyList<CommunityCanvas>`) - Every canvas size the Set holds; at least one.
 
 **Returns.** No problems, or the single [`ShareRules.PreviewBad`](Nfty.Core.Publish.Community.ShareRules.md#p-previewbad) sentence. Never throws.
+
+### WriteAsync(IReadOnlyList&lt;SetItem&gt;, IReadOnlyList&lt;CommunityCanvas&gt;, string, CancellationToken) { #m-writeasync-system-collections-generic-ireadonlylist-nf-9bafdd }
+
+```csharp
+public static Task WriteAsync(IReadOnlyList<SetItem> items, IReadOnlyList<CommunityCanvas> canvases, string destination, CancellationToken ct);
+```
+
+Writes the preview sheet of a Set whose recipes may differ in size.
+
+**Parameters**
+
+- `items` (`IReadOnlyList<SetItem>`) - The Set's assets.
+- `canvases` (`IReadOnlyList<CommunityCanvas>`) - Every canvas size the Set holds ([`ShareFacts.Canvases`](Nfty.Core.Publish.Community.ShareFacts.md#p-canvases)); at least one.
+- `destination` (`string`) - The `.png` to write.
+- `ct` (`CancellationToken`) - Stops between assets.
+
+**Returns.** A task that completes when the file is written.
+
+**Exceptions**
+
+- `ArgumentException` - There is nothing to show, or the cell is too large for even one.
+
+**Remarks**
+
+The cell is the largest width by the largest height, so the sheet is the ordinary mixed [`SpriteSheet`](Nfty.Core.Publish.SpriteSheet.md): each asset bottom-center in its cell, and the grid chunk names that anchor.
 
 ### WriteAsync(IReadOnlyList&lt;SetItem&gt;, string, CancellationToken) { #m-writeasync-system-collections-generic-ireadonlylist-nf-ed8dd5 }
 
