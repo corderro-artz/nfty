@@ -228,7 +228,7 @@ public static class IngredientArchive
     private static void WriteEncoded(ZipArchive zip, IngredientManifest manifest,
         IReadOnlyDictionary<string, Image<Rgba32>> variantImages, byte[][] png, byte[]?[] depth)
     {
-        ArchiveIo.WriteManifest(zip, Stamped(manifest, variantImages));
+        ArchiveIo.WriteManifest(zip, Stamped(manifest, variantImages) with { SchemaVersion = Schema.ForWrite(manifest.SchemaVersion) });
         for (var i = 0; i < manifest.Variants.Count; i++)
         {
             var id = manifest.Variants[i].Id;
@@ -274,7 +274,7 @@ public static class IngredientArchive
         IReadOnlyDictionary<string, Image<Rgba32>> variantImages, byte[][] png, byte[]?[] depth,
         CancellationToken ct)
     {
-        await ArchiveIo.WriteManifestAsync(zip, Stamped(manifest, variantImages), ct).ConfigureAwait(false);
+        await ArchiveIo.WriteManifestAsync(zip, Stamped(manifest, variantImages) with { SchemaVersion = Schema.ForWrite(manifest.SchemaVersion) }, ct).ConfigureAwait(false);
         for (var i = 0; i < manifest.Variants.Count; i++)
         {
             var id = manifest.Variants[i].Id;

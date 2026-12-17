@@ -23,7 +23,9 @@ public class FixtureArchiveTests
         Assert.Equal(new Dimensions(8, 8), book.Manifest.Canvas);
         Assert.Equal("VPET", book.Manifest.Collection.Symbol);
         Assert.Equal(100, book.Manifest.RecipeWeights["cat"]);
-        Assert.Equal(Schema.Current, book.Manifest.SchemaVersion);
+        // Written at schema 2, read by a schema-3 build: the floor still reads.
+        Assert.Equal(2, book.Manifest.SchemaVersion);
+        Assert.Equal(Schema.Oldest, book.Manifest.SchemaVersion);
     }
 
     [Fact]
@@ -180,5 +182,126 @@ public class FixtureArchiveTests
         using var second = Generator.Generate(book, new GenerateOptions(3, "vapor"));
 
         Assert.Equal(first.Assets.Select(a => a.Dna), second.Assets.Select(a => a.Dna));
+    }
+}
+
+/// <summary>
+/// The schema-3 fixture, <c>tests/fixtures/v3/Mixed.cbk</c>: a book whose two recipes are
+/// different sizes (per-recipe canvas, 2026-12-17). Added BESIDE the v2 fixtures, which still read.
+/// See tests/fixtures/README.md.
+/// </summary>
+public class MixedCanvasFixtureTests
+{
+    private static string Fixture => Path.Combine(AppContext.BaseDirectory, "fixtures", "v3", "Mixed.cbk");
+
+    [Fact]
+    public void The_mixed_size_fixture_reads_at_schema_3()
+    {
+        using var book = CookBookArchive.Read(Fixture);
+
+        Assert.Equal(3, book.Manifest.SchemaVersion);
+        Assert.Equal("Mixed", book.Manifest.Name);
+        Assert.Equal(new Dimensions(4, 4), book.Manifest.Canvas);
+        Assert.Equal(new[] { "banner", "charm" },
+            book.Recipes.Select(r => r.Manifest.Id).Order(StringComparer.Ordinal));
+        Assert.All(book.Recipes, r => Assert.Equal(3, r.Manifest.SchemaVersion));
+
+        var charm = book.Recipes.Single(r => r.Manifest.Id == "charm");
+        var banner = book.Recipes.Single(r => r.Manifest.Id == "banner");
+        Assert.Null(charm.Manifest.Canvas);
+        Assert.Equal(new Dimensions(3, 6), banner.Manifest.Canvas);
+        Assert.Equal(new[] { "cloth", "trim" }, banner.Manifest.LayerOrder);
+        Assert.Equal(LayerKind.Dynamic, banner.Ingredient("trim").Manifest.Kind);
+
+        Assert.True(CookBookCanvas.IsMixed(book));
+        Assert.Equal(new[] { new Dimensions(3, 6), new Dimensions(4, 4) }, CookBookCanvas.Distinct(book));
+        Assert.Empty(Validator.Validate(book));
+    }
+
+    [Fact]
+    public void The_mixed_size_fixture_cooks_each_asset_at_its_recipes_size()
+    {
+        using var book = CookBookArchive.Read(Fixture);
+        using var set = Generator.Generate(book, new GenerateOptions(6, "fixture"));
+
+        Assert.Equal(2, set.Assets.Select(a => a.RecipeId).Distinct().Count());
+        foreach (var asset in set.Assets)
+            Assert.Equal(asset.RecipeId == "banner" ? new SixLabors.ImageSharp.Size(3, 6) : new SixLabors.ImageSharp.Size(4, 4),
+                asset.Image.Size);
+    }
+
+    /// <summary>
+    /// The generator that wrote the committed fixture. Explicit: it runs only when asked
+    /// (<c>dotnet test --filter FullyQualifiedName~Write_the_mixed_size_fixture -- xUnit.Explicit=only</c>
+    /// with <c>NFTY_FIXTURE_OUT</c> set to a folder), and it must NOT be re-run to make a failing
+    /// fixture test pass — see tests/fixtures/README.md.
+    /// </summary>
+    [Fact(Explicit = true)]
+    public void Write_the_mixed_size_fixture()
+    {
+        var outDir = Environment.GetEnvironmentVariable("NFTY_FIXTURE_OUT");
+        Assert.False(string.IsNullOrEmpty(outDir), "Set NFTY_FIXTURE_OUT to the folder to write Mixed.cbk into.");
+
+        static SixLabors.ImageSharp.Image<SixLabors.ImageSharp.PixelFormats.Rgba32> Fill(int w, int h, byte r, byte g, byte b) =>
+            new(w, h, new SixLabors.ImageSharp.PixelFormats.Rgba32(r, g, b, 255));
+
+        var gem = new LoadedIngredient
+        {
+            Manifest = new IngredientManifest("gem", "Gem", LayerKind.Custom, null,
+                new[] { new Variant("ruby", "Ruby", 1), new Variant("jade", "Jade", 1) }),
+            VariantImages = new Dictionary<string, SixLabors.ImageSharp.Image<SixLabors.ImageSharp.PixelFormats.Rgba32>>
+            {
+                ["ruby"] = Fill(4, 4, 200, 20, 40),
+                ["jade"] = Fill(4, 4, 30, 170, 90),
+            },
+        };
+        var cloth = new LoadedIngredient
+        {
+            Manifest = new IngredientManifest("cloth", "Cloth", LayerKind.Custom, null,
+                new[] { new Variant("blue", "Blue", 1) }),
+            VariantImages = new Dictionary<string, SixLabors.ImageSharp.Image<SixLabors.ImageSharp.PixelFormats.Rgba32>>
+            {
+                ["blue"] = Fill(3, 6, 20, 40, 200),
+            },
+        };
+        var trimArt = new SixLabors.ImageSharp.Image<SixLabors.ImageSharp.PixelFormats.Rgba32>(3, 6);
+        for (int x = 0; x < 3; x++)
+            trimArt[x, 5] = new SixLabors.ImageSharp.PixelFormats.Rgba32(160, 160, 160, 255);
+        var trim = new LoadedIngredient
+        {
+            Manifest = new IngredientManifest("trim", "Trim", LayerKind.Dynamic,
+                new Colorization(ColorModel.Hsv, 30, 40,
+                    new[] { new ColorEntry(1, new ColorRange(0, 360, 40, 100), null) }),
+                new[] { new Variant("hem", "Hem", 1) }),
+            VariantImages = new Dictionary<string, SixLabors.ImageSharp.Image<SixLabors.ImageSharp.PixelFormats.Rgba32>>
+            {
+                ["hem"] = trimArt,
+            },
+        };
+
+        var recipes = new[]
+        {
+            new LoadedRecipe
+            {
+                Manifest = new RecipeManifest("charm", "Charm", new[] { "gem" }, Array.Empty<IncompatibilityRule>()),
+                Ingredients = new[] { gem },
+            },
+            new LoadedRecipe
+            {
+                Manifest = new RecipeManifest("banner", "Banner", new[] { "cloth", "trim" },
+                    Array.Empty<IncompatibilityRule>(), Canvas: new Dimensions(3, 6)),
+                Ingredients = new[] { cloth, trim },
+            },
+        };
+        using var book = new LoadedCookBook
+        {
+            Manifest = new CookBookManifest("mixed", "Mixed", new Dimensions(4, 4),
+                new Collection("Mixed", "Two recipes, two sizes.", "MIX"),
+                new Dictionary<string, double> { ["charm"] = 60, ["banner"] = 40 }),
+            Recipes = recipes,
+        };
+        Assert.Empty(Validator.Validate(book));
+        Directory.CreateDirectory(outDir!);
+        CookBookArchive.Write(Path.Combine(outDir!, "Mixed.cbk"), book.Manifest, book.Recipes);
     }
 }

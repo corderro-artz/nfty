@@ -119,8 +119,12 @@ public class SchemaCompatibilityTests
         => Assert.Equal(expected, Schema.IsSupported(version, current));
 
     [Fact]
-    public void Every_version_this_build_writes_can_be_read_back()
+    public void Every_readable_version_is_written_back_as_current()
     {
+        // A writer stamps Schema.Current on any version this build reads: a schema-2 book opened,
+        // given a schema-3 field (a recipe canvas) and saved must not go on claiming schema 2, or
+        // an older build would read it and silently ignore the field. Reading the schema-2 floor
+        // itself is pinned by the committed fixtures (FixtureArchiveTests).
         for (int v = Schema.Oldest; v <= Schema.Current; v++)
         {
             var path = TempPath($"v{v}.cbk");
@@ -128,7 +132,8 @@ public class SchemaCompatibilityTests
                 CookBookArchive.Write(path, book.Manifest, book.Recipes);
 
             using var read = CookBookArchive.Read(path);
-            Assert.Equal(v, read.Manifest.SchemaVersion);
+            Assert.Equal(Schema.Current, read.Manifest.SchemaVersion);
+            Assert.All(read.Recipes, r => Assert.Equal(Schema.Current, r.Manifest.SchemaVersion));
         }
     }
 

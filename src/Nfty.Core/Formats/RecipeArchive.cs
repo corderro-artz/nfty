@@ -23,7 +23,7 @@ public static class RecipeArchive
     public static void Write(ZipArchive zip, RecipeManifest manifest, IReadOnlyList<LoadedIngredient> ingredients,
         Parallelism? parallelism = null)
     {
-        ArchiveIo.WriteManifest(zip, Stamped(manifest, ingredients));
+        ArchiveIo.WriteManifest(zip, Stamped(manifest, ingredients) with { SchemaVersion = Schema.ForWrite(manifest.SchemaVersion) });
         foreach (var ing in ingredients)
             ArchiveIo.WriteNested(zip, $"ingredients/{ing.Manifest.Id}.igt",
                 inner => IngredientArchive.Write(inner, ing.Manifest, ing.VariantImages, ing.Depths, parallelism));
@@ -90,7 +90,7 @@ public static class RecipeArchive
         IReadOnlyList<LoadedIngredient> ingredients, CancellationToken ct = default,
         Parallelism? parallelism = null)
     {
-        await ArchiveIo.WriteManifestAsync(zip, Stamped(manifest, ingredients), ct).ConfigureAwait(false);
+        await ArchiveIo.WriteManifestAsync(zip, Stamped(manifest, ingredients) with { SchemaVersion = Schema.ForWrite(manifest.SchemaVersion) }, ct).ConfigureAwait(false);
         foreach (var ing in ingredients)
             await ArchiveIo.WriteNestedAsync(zip, $"ingredients/{ing.Manifest.Id}.igt",
                 inner => IngredientArchive.WriteAsync(inner, ing.Manifest, ing.VariantImages, ing.Depths, ct, parallelism), ct).ConfigureAwait(false);
