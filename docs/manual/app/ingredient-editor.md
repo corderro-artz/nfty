@@ -113,7 +113,8 @@ piece.
   True color to check a fit, back to keep drawing.
 - **FROM THE KITCHEN** lists loose `.igt` files in the open [Kitchen](kitchen.md), so you can line art
   up against a part that is not in this Recipe. A file whose art is a different size from this Recipe is
-  listed but dimmed and unavailable, showing its size: nfty never resizes art, so it could not line up.
+  listed but dimmed and unavailable, showing its size (or "mixed sizes" when its variants disagree; the
+  tooltip lists them): nfty never resizes art, so it could not line up.
 
 ## Footer
 

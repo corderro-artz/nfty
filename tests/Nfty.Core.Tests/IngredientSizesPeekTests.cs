@@ -7,8 +7,8 @@ using SixLabors.ImageSharp.PixelFormats;
 
 namespace Nfty.Core.Tests;
 
-/// <summary>The no-decode size probe of a loose ingredient: first variant's PNG header, nothing else.</summary>
-public class IngredientCanvasPeekTests
+/// <summary>The no-decode size probe of a loose ingredient: every variant's PNG header, nothing else.</summary>
+public class IngredientSizesPeekTests
 {
     private static string WriteIgt(string dir, int w, int h, int variants)
     {
@@ -27,18 +27,58 @@ public class IngredientCanvasPeekTests
     }
 
     [Fact]
-    public void The_size_is_the_first_variants_art()
+    public void One_size_when_every_variant_agrees()
     {
         var dir = Directory.CreateTempSubdirectory().FullName;
-        try { Assert.Equal(new Dimensions(6, 4), ArchivePeek.IngredientCanvas(WriteIgt(dir, 6, 4, 2))); }
+        try { Assert.Equal(new[] { new Dimensions(6, 4) }, ArchivePeek.IngredientSizes(WriteIgt(dir, 6, 4, 2))); }
         finally { Directory.Delete(dir, true); }
     }
 
     [Fact]
-    public void No_variants_is_null()
+    public void No_variants_is_no_sizes()
     {
         var dir = Directory.CreateTempSubdirectory().FullName;
-        try { Assert.Null(ArchivePeek.IngredientCanvas(WriteIgt(dir, 6, 4, 0))); }
+        try { Assert.Empty(ArchivePeek.IngredientSizes(WriteIgt(dir, 6, 4, 0))!); }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Variants_that_disagree_report_every_size_in_manifest_order()
+    {
+        // The first variant fits a 6x4 canvas, the second does not: a first-variant probe would
+        // call the part 6x4. Every header is read, so the disagreement is reported.
+        var dir = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            using var a = new Image<Rgba32>(6, 4);
+            using var b = new Image<Rgba32>(8, 8);
+            using var c = new Image<Rgba32>(6, 4);
+            var path = Path.Combine(dir, "m.igt");
+            IngredientArchive.Write(path, new IngredientManifest("m", "M", LayerKind.Custom, null,
+                    new[] { new Variant("a", "A", 1), new Variant("b", "B", 1), new Variant("c", "C", 1) }),
+                new Dictionary<string, Image<Rgba32>> { ["a"] = a, ["b"] = b, ["c"] = c },
+                new Dictionary<string, DepthMap>());
+            Assert.Equal(new[] { new Dimensions(6, 4), new Dimensions(8, 8) }, ArchivePeek.IngredientSizes(path));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_damaged_later_variant_is_null()
+    {
+        // A size the probe cannot vouch for is not reported, whichever variant is damaged.
+        var dir = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var path = WriteIgt(dir, 6, 4, 3);
+            using (var zip = ZipFile.Open(path, ZipArchiveMode.Update))
+            {
+                zip.GetEntry("variants/v3.png")!.Delete();
+                using var w = zip.CreateEntry("variants/v3.png").Open();
+                w.Write(new byte[] { 1, 2, 3 });
+            }
+            Assert.Null(ArchivePeek.IngredientSizes(path));
+        }
         finally { Directory.Delete(dir, true); }
     }
 
@@ -55,8 +95,8 @@ public class IngredientCanvasPeekTests
                 using var w = zip.CreateEntry("variants/v1.png").Open();
                 w.Write(new byte[] { 1, 2, 3 });
             }
-            Assert.Null(ArchivePeek.IngredientCanvas(path));
-            Assert.Null(ArchivePeek.IngredientCanvas(Path.Combine(dir, "missing.igt")));
+            Assert.Null(ArchivePeek.IngredientSizes(path));
+            Assert.Null(ArchivePeek.IngredientSizes(Path.Combine(dir, "missing.igt")));
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -79,7 +119,7 @@ public class IngredientCanvasPeekTests
                 using var w = new StreamWriter(zip.CreateEntry("manifest.json").Open());
                 w.Write(json);
             }
-            Assert.Throws<UnsupportedSchemaVersionException>(() => ArchivePeek.IngredientCanvas(path));
+            Assert.Throws<UnsupportedSchemaVersionException>(() => ArchivePeek.IngredientSizes(path));
         }
         finally { Directory.Delete(dir, true); }
     }

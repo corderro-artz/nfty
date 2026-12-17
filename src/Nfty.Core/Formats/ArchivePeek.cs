@@ -107,26 +107,36 @@ public static class ArchivePeek
     }
 
     /// <summary>
-    /// The pixel size of a loose <c>.igt</c>'s art, read without decoding: the manifest, then the
-    /// first variant's PNG header (manifest order) and nothing else.
+    /// The pixel sizes of a loose <c>.igt</c>'s art, read without decoding: the manifest, then
+    /// EVERY variant's PNG header (24 bytes each) and nothing else.
     /// </summary>
+    /// <remarks>Every variant, not the first: a loose ingredient states no canvas, so its art's size
+    /// is its size, and that is only one size when every variant agrees. A part whose variants
+    /// disagree fits no canvas, and reading one header would call it whichever size came first.</remarks>
     /// <param name="path">Path to a <c>.igt</c>.</param>
-    /// <returns>The first variant's size, or null when the file cannot be read, has no variants, or
-    /// its first image is missing or not a PNG. A loose ingredient states no canvas; its art's size
-    /// is its size. A schema outside the supported range is NOT swallowed: it raises
-    /// <see cref="UnsupportedSchemaVersionException"/> exactly as every other peek does.</returns>
+    /// <returns>The distinct sizes in manifest order (one entry when the art agrees, empty when the
+    /// ingredient has no variants), or null when the file cannot be read or any variant's image is
+    /// missing or not a PNG — a size this cannot vouch for is not reported. A schema outside the
+    /// supported range is NOT swallowed: it raises <see cref="UnsupportedSchemaVersionException"/>
+    /// exactly as every other peek does.</returns>
     /// <exception cref="UnsupportedSchemaVersionException">The archive declares an unsupported schema.</exception>
-    public static Dimensions? IngredientCanvas(string path)
+    public static IReadOnlyList<Dimensions>? IngredientSizes(string path)
     {
         try
         {
             using var zip = ZipFile.OpenRead(path);
             var manifest = ArchiveIo.ReadManifest<IngredientManifest>(zip);
-            if (manifest.Variants.Count == 0) return null;
-            var entry = zip.GetEntry($"variants/{manifest.Variants[0].Id}.png");
-            if (entry is null) return null;
-            using var s = entry.Open();
-            return PngHeader.TryReadSize(s);
+            var sizes = new List<Dimensions>();
+            foreach (var variant in manifest.Variants)
+            {
+                var entry = zip.GetEntry($"variants/{variant.Id}.png");
+                if (entry is null) return null;
+                Dimensions? size;
+                using (var s = entry.Open()) size = PngHeader.TryReadSize(s);
+                if (size is null) return null;
+                if (!sizes.Contains(size)) sizes.Add(size);
+            }
+            return sizes;
         }
         catch (InvalidDataException) { return null; }
         catch (IOException) { return null; }

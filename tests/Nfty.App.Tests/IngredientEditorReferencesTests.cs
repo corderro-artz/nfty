@@ -362,6 +362,37 @@ public class IngredientEditorReferencesTests
     }
 
     [AvaloniaFact]
+    public async Task A_kitchen_file_whose_variants_disagree_is_unavailable_even_when_the_first_fits()
+    {
+        // The case a first-variant probe misses: variant "a" is the recipe's size, "b" is not. Such a
+        // part fits no canvas, so it is listed unavailable up front, naming every size it carries.
+        var (book, recipe, eyes) = FourLayerStack();
+        var (kitchen, dir) = TempKitchen();
+        try
+        {
+            using (var fits = Band(6, 7, 0, new Rgba32(230, 60, 120, 255)))
+            using (var big = new Image<Rgba32>(32, 32))
+                IngredientArchive.Write(Path.Combine(dir, "mixed.igt"),
+                    new IngredientManifest("mixed", "mixed", LayerKind.Custom, null,
+                        new[] { new Variant("a", "A", 1), new Variant("b", "B", 1) }),
+                    new Dictionary<string, Image<Rgba32>> { ["a"] = fits, ["b"] = big }, DepthMaps.None);
+            kitchen.Open(Path.Combine(dir, "workspace.ktn"));
+
+            var dialogs = new FakeDialogs();
+            using var vm = Editor(eyes, recipe, book, kitchen, dialogs);
+            var row = Assert.Single(vm.KitchenLayers);
+            Assert.True(row.IsUnavailable);
+            Assert.Equal("mixed sizes", row.DetailText);
+            Assert.Equal("Variants are 16 × 16, 32 × 32: this recipe is 16 × 16. nfty never resizes art.", row.Tip);
+
+            await vm.ToggleReferenceCommand.ExecuteAsync(row);
+            Assert.False(row.IsOn);
+            Assert.Null(dialogs.Active);
+        }
+        finally { book.Dispose(); Directory.Delete(dir, recursive: true); }
+    }
+
+    [AvaloniaFact]
     public void An_unavailable_row_is_the_same_size_as_an_available_one()
     {
         var (book, recipe, eyes) = FourLayerStack();
