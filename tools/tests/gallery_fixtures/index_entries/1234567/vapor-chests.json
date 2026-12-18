@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "slug": "vapor-chests",
   "owner": {
     "id": 1234567,
@@ -14,10 +14,12 @@
     "props",
     "pixel-art"
   ],
-  "canvas": {
-    "width": 32,
-    "height": 32
-  },
+  "canvases": [
+    {
+      "width": 32,
+      "height": 32
+    }
+  ],
   "assets": 600,
   "models": true,
   "includesCookBook": true,

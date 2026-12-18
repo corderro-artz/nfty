@@ -15,7 +15,7 @@ The top-level container: canvas, collection identity, and the per-Recipe roll we
 ### CookBookManifest(string, string, Dimensions, Collection, IReadOnlyDictionary&lt;string, double&gt;, int, int?, IReadOnlyList&lt;string&gt;?, IReadOnlyList&lt;string&gt;?, bool) { #m-ctor-system-string-system-string-nfty-core-model-dimen-564654 }
 
 ```csharp
-public CookBookManifest(string Id, string Name, Dimensions Canvas, Collection Collection, IReadOnlyDictionary<string, double> RecipeWeights, int SchemaVersion = 2, int? TargetSupply = null, IReadOnlyList<string>? Palette = null, IReadOnlyList<string>? RecipeOrder = null, bool PartialAlpha = false);
+public CookBookManifest(string Id, string Name, Dimensions Canvas, Collection Collection, IReadOnlyDictionary<string, double> RecipeWeights, int SchemaVersion = 3, int? TargetSupply = null, IReadOnlyList<string>? Palette = null, IReadOnlyList<string>? RecipeOrder = null, bool PartialAlpha = false);
 ```
 
 **Parameters**

@@ -66,7 +66,7 @@
               <TextBlock Classes="cvl" Text="{Binding Symbol}" />
             </StackPanel>
           </Border>
-          <Border Classes="idchip">
+          <Border Classes="idchip" ToolTip.Tip="{Binding CanvasTip}">
             <StackPanel Orientation="Horizontal" Spacing="5">
               <TextBlock Classes="ck" Text="canvas" />
               <TextBlock Classes="cvl" Text="{Binding CanvasText}" />

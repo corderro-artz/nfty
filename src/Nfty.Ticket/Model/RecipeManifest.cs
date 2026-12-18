@@ -38,6 +38,11 @@ namespace Nfty.Core.Model;
 /// pixel — the book-level value is what the UI calls "2D only". A listing cache: writers stamp it
 /// from the pixels on every write, and anything that decoded the pixels recomputes it rather than
 /// reading it.</param>
+/// <param name="Canvas">This recipe's own canvas, or null to use the CookBook's default
+/// (<see cref="CookBookManifest.Canvas"/>). Every asset of one recipe has one size; recipes of one
+/// book may differ. Ask <c>CookBookCanvas.Of</c> for the effective size rather than reading this
+/// field: null is "the book's", never "no size". Added in schema 3, optional, and omitted from the
+/// JSON when null, so a book with no overrides writes exactly what schema 2 wrote.</param>
 public record RecipeManifest(
     string Id,
     string Name,
@@ -45,7 +50,8 @@ public record RecipeManifest(
     IReadOnlyList<IncompatibilityRule> Rules,
     int SchemaVersion = Schema.Current,
     IReadOnlyDictionary<string, double>? AbsentPercent = null,
-    bool PartialAlpha = false) : ISchemaVersioned
+    bool PartialAlpha = false,
+    Dimensions? Canvas = null) : ISchemaVersioned
 {
     /// <summary>How often one layer is left out, as a percent. Zero for a layer that always
     /// appears, which is every layer of a recipe that does not use the feature.</summary>

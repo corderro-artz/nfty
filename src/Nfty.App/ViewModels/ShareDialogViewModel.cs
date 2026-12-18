@@ -465,7 +465,7 @@ public sealed partial class ShareDialogViewModel : ViewModelBase, IUnsavedWork, 
         catch (Exception)
         {
             // Whatever went wrong inside the check, the card says one thing; the reader's words are for a terminal.
-            result = new ShareCheckResult(new ShareFacts([ShareRules.NotASet], 0, 0, 0, false, false, null, "", "", ""), 0, 0, 0);
+            result = new ShareCheckResult(new ShareFacts([ShareRules.NotASet], 0, [], false, false, null, "", "", ""), [], 0);
         }
         if (version != _factsVersion || _disposed) return;
         _result = result;
@@ -640,14 +640,21 @@ public sealed partial class ShareDialogViewModel : ViewModelBase, IUnsavedWork, 
         }
         else
         {
-            int w = _result!.Width, h = _result.Height;
-            if (w > 0 && h > 0)
+            // Every size the Set holds is held to the limit; the row names the first one over it, else the
+            // one size (or, for a Set whose recipes differ in size, how many and the largest).
+            var sizes = _result!.Canvases;
+            if (sizes.Count > 0 && sizes.All(c => c.Width > 0 && c.Height > 0))
             {
-                bool over = w > ShareRules.MaxCanvas || h > ShareRules.MaxCanvas;
+                var bad = sizes.FirstOrDefault(c => c.Width > ShareRules.MaxCanvas || c.Height > ShareRules.MaxCanvas);
+                bool over = bad is not null;
+                var shown = bad ?? CommunityCanvas.Largest(sizes);
+                int w = shown.Width, h = shown.Height;
                 canvas.IsOver = over;
-                canvas.Text = string.Create(CultureInfo.InvariantCulture, $"Canvas {w:N0} x {h:N0} of {max}")
+                canvas.Text = (sizes.Count == 1 || over
+                        ? string.Create(CultureInfo.InvariantCulture, $"Canvas {w:N0} x {h:N0} of {max}")
+                        : string.Create(CultureInfo.InvariantCulture, $"Canvas {sizes.Count} sizes, up to {w:N0} x {h:N0} of {max}"))
                     + (over ? " — cook at a smaller canvas" : "");
-                canvas.Tip = over ? ShareRules.CanvasTooLarge(w, h) : "";
+                canvas.Tip = over ? ShareRules.CanvasTooLarge(w, h) : sizes.Count > 1 ? ShareRules.CanvasWords(sizes) : "";
                 if (over) { limitSentences.Add(canvas.Tip); duplicatesOfFacts.Add(canvas.Tip); }
             }
             else
@@ -714,9 +721,16 @@ public sealed partial class ShareDialogViewModel : ViewModelBase, IUnsavedWork, 
         // the row's Tip, shown on hover over its warning mark, so the row never clips a sentence.
         string maxShort = string.Create(CultureInfo.InvariantCulture, $"{ShareRules.MaxCanvas} × {ShareRules.MaxCanvas}");
         if (!factsIn) canvas.Show("CANVAS", "checking…", "max " + maxShort, false, true);
-        else if (_result!.Width > 0 && _result.Height > 0)
-            canvas.Show("CANVAS", string.Create(CultureInfo.InvariantCulture, $"{_result.Width:N0} × {_result.Height:N0}"),
-                "max " + maxShort, canvas.IsOver, false);
+        else if (_result!.Canvases is { Count: > 0 } sizes && sizes.All(c => c.Width > 0 && c.Height > 0))
+        {
+            // One size reads as itself; several read as a count (the list is the row's tip), unless one is over the
+            // limit, which is then the size named.
+            var bad = sizes.FirstOrDefault(c => c.Width > ShareRules.MaxCanvas || c.Height > ShareRules.MaxCanvas);
+            string figure = bad is null && sizes.Count > 1
+                ? string.Create(CultureInfo.InvariantCulture, $"{sizes.Count} sizes")
+                : string.Create(CultureInfo.InvariantCulture, $"{(bad ?? sizes[0]).Width:N0} × {(bad ?? sizes[0]).Height:N0}");
+            canvas.Show("CANVAS", figure, "max " + maxShort, canvas.IsOver, false);
+        }
         else canvas.Show("CANVAS", "can't be read", "max " + maxShort, false, true);
 
         assets.Show("ASSETS", string.Create(CultureInfo.InvariantCulture, $"{count:N0}"),
@@ -743,7 +757,7 @@ public sealed partial class ShareDialogViewModel : ViewModelBase, IUnsavedWork, 
                 ?? -1;
             var now = DateTimeOffset.UtcNow;
             var candidate = new CommunityEntry(CommunitySchema.Current, slug, new CommunityOwner(ownerId, _account.Login ?? ""), "", "",
-                Name, facts.Collection, "", [], new CommunityCanvas(facts.Width, facts.Height), facts.Assets, facts.Models,
+                Name, facts.Collection, "", [], facts.Canvases, facts.Assets, facts.Models,
                 facts.IncludesCookBook, facts.CookbookSha256, new CommunityFile("", _result!.Bytes, facts.FileSha256),
                 new CommunityFile("", 0, ""), facts.Fingerprint, "", now, now);
             duplicate = CommunityDuplicates.Problem(candidate, _cache.Cached?.Index?.Entries ?? []);
@@ -968,7 +982,7 @@ public sealed partial class ShareDialogViewModel : ViewModelBase, IUnsavedWork, 
     {
         if (_run is null || !CanShare) return;
         var request = BuildRequest();
-        var info = new ShareRunInfo(request.Name, _source.Manifest.Count, _result?.Width ?? 0, _result?.Height ?? 0,
+        var info = new ShareRunInfo(request.Name, _source.Manifest.Count, _result?.Canvases ?? [],
             request.Models, request.IncludeCookBook, _result?.Bytes ?? 0, AlreadyShared is not null);
 
         var cts = _runCts = new CancellationTokenSource();

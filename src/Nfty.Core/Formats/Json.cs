@@ -1,5 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+using Nfty.Core.Model;
+using Nfty.Ticket;
 
 namespace Nfty.Core.Formats;
 
@@ -41,5 +44,19 @@ public static class Json
         // `int? TargetSupply = null`), so "has a default" is exactly the line between optional and
         // required here — which is the same line CLAUDE.md draws for schema evolution.
         RespectRequiredConstructorParameters = true,
+
+        // A recipe's `canvas` (schema 3) is written only when the recipe states one, so a book
+        // with no overrides writes exactly what schema 2 wrote apart from `schemaVersion`. The
+        // record lives in Nfty.Ticket, which references no System.Text.Json and so cannot carry
+        // a [JsonIgnore] attribute; the condition is stated here, on the one options instance.
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { OmitNullRecipeCanvas } },
     };
+
+    private static void OmitNullRecipeCanvas(JsonTypeInfo info)
+    {
+        if (info.Type != typeof(RecipeManifest) && info.Type != typeof(MenuRecipe)) return;
+        foreach (var property in info.Properties)
+            if (property.Name == "canvas")
+                property.ShouldSerialize = static (_, value) => value is not null;
+    }
 }

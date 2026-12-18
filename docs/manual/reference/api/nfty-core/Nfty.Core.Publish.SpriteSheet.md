@@ -46,6 +46,27 @@ Checked separately from [`SpriteSheet.MaxPixels`](Nfty.Core.Publish.SpriteSheet.
 
 ## Methods
 
+### CellOffset(int, int, int, int) { #m-celloffset-system-int32-system-int32-system-int32-system-int32 }
+
+```csharp
+public static Point CellOffset(int cellWidth, int cellHeight, int width, int height);
+```
+
+Where an asset of the given size is drawn inside its cell, relative to the cell's top-left: bottom-center, `((cellW - w) / 2, cellH - h)` in integer division, so an odd spare column goes to the right.
+
+**Parameters**
+
+- `cellWidth` (`int`) - The cell's width.
+- `cellHeight` (`int`) - The cell's height.
+- `width` (`int`) - The asset's width.
+- `height` (`int`) - The asset's height.
+
+**Returns.** The offset. (0, 0) for an asset the cell's size, so a single-size sheet is unchanged.
+
+**Remarks**
+
+The ONE statement of the anchor: the same point a model's `bottom-center` pivot names, so mixed-height assets stand on one floor line, which is what a sprite engine expects.
+
 ### Fit(int, int, int) { #m-fit-system-int32-system-int32-system-int32 }
 
 ```csharp
@@ -57,8 +78,8 @@ The grid a Set falls into when nobody has chosen one: as square as it gets.
 **Parameters**
 
 - `count` (`int`) - How many assets.
-- `cellWidth` (`int`) - The canvas width.
-- `cellHeight` (`int`) - The canvas height.
+- `cellWidth` (`int`) - The cell width: the largest asset's width.
+- `cellHeight` (`int`) - The cell height: the largest asset's height.
 
 **Returns.** A layout that holds every asset.
 

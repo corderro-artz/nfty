@@ -22,6 +22,15 @@ No. `Sealed Sets can't be shared or come from the gallery.`
 No. It produces the files a drop needs, can upload them to IPFS, and gives you the `baseURI` and
 `contractURI` for your contract. See [Publishing](../publishing/index.md).
 
+**Can one collection mix sizes?**
+Yes. Each Recipe can state its own canvas: pick it in the New Recipe wizard, use **Change size…** on
+an empty Recipe, or run `nfty set recipe --canvas <WxH>`. Recipes without one use the book's default
+canvas. Every drawing inside a Recipe still shares that Recipe's size, and nfty never resizes art.
+A spritesheet uses the largest cell and anchors smaller assets bottom-center.
+To merge books you had split by size, use **Import recipe** to bring each Recipe into one book. An
+odd-sized Recipe keeps its size. Then re-weight the Recipes: weights were relative within each old
+book, so they mean something different in the merged one.
+
 **Does the same seed always give the same collection?**
 Yes: the same book, seed and generation options give byte-identical output on any machine, locale, CPU
 and thread count. See [Why a seed reproduces a collection](../concepts/seeds.md).
@@ -53,7 +62,7 @@ than rounding. Snap it with **Make voxel-ready** or `nfty set voxel-ready`. See
 [Fix a 2D-only book](../app/2d-only.md).
 
 **Can I resize my art in nfty?**
-Imports must match the book's canvas; nfty refuses a wrong-sized picture rather than silently
+Imports must match the Recipe's canvas (the book's default unless the Recipe states its own); nfty refuses a wrong-sized picture rather than silently
 resizing it. Display scaling and integer-scale viewer exports use nearest-neighbor. See
 [Why nfty never resizes your art](../concepts/no-resizing.md).
 

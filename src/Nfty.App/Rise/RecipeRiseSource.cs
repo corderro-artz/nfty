@@ -37,6 +37,9 @@ public sealed class RecipeRiseSource : RiseSource
 {
     private LoadedCookBook _book;
     private LoadedRecipe _recipe;
+
+    /// <summary>The recipe's effective canvas: its own size when it states one, else the book's.</summary>
+    private Dimensions Canvas => CookBookCanvas.Of(_book.Manifest, _recipe.Manifest);
     private readonly IImageBridge _bridge;
     private readonly ICookBookSession? _session;
     private readonly Func<bool>? _isEditing;
@@ -124,7 +127,7 @@ public sealed class RecipeRiseSource : RiseSource
     {
         get
         {
-            var c = _book.Manifest.Canvas;
+            var c = Canvas;
             return new[]
             {
                 string.Create(CultureInfo.InvariantCulture, $"seed {Seed}"),
@@ -239,8 +242,8 @@ public sealed class RecipeRiseSource : RiseSource
     public bool TryPick(int x, int y, DepthSide side)
     {
         if (!IsEditable || _writeBusy) return false;
-        int w = _book.Manifest.Canvas.Width;
-        if (x < 0 || y < 0 || x >= w || y >= _book.Manifest.Canvas.Height) return false;
+        var c = Canvas;
+        if (x < 0 || y < 0 || x >= c.Width || y >= c.Height) return false;
         int owner = _rise is null ? -1 : side == DepthSide.Front ? _rise.FrontOwner(x, y) : _rise.BackOwner(x, y);
         if (owner < 0 || owner >= _picks.Count) return false;
         SetTargetTo(_picks[owner]);
@@ -426,7 +429,7 @@ public sealed class RecipeRiseSource : RiseSource
             faces?.Dispose();
             if (picks is not null) foreach (var p in picks) p.Dispose();
             foreach (var r in rows) r.Dispose();
-            var c = _book.Manifest.Canvas;
+            var c = Canvas;
             return new Rolled(new Image<Rgba32>(c.Width, c.Height), null, ErrorText.For(ex), new List<RiseLayerRow>());
         }
         finally
@@ -576,7 +579,7 @@ public sealed class RecipeRiseSource : RiseSource
 
         var present = _picks.Select(p => p.IngredientId).ToList();
         var split = StackPreview.Split(_recipe.Manifest, t.IngredientId, present);
-        var canvas = _book.Manifest.Canvas;
+        var canvas = Canvas;
         var layers = _picks.ToDictionary(p => p.IngredientId, p => p.Layer, StringComparer.Ordinal);
         _below = Compositor.Composite(canvas, split.Below.Select(id => layers[id]).ToList());
         _above = Compositor.Composite(canvas, split.Above.Select(id => layers[id]).ToList());

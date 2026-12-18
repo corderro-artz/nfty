@@ -6,8 +6,8 @@ namespace Nfty.Core.Tests.Community;
 public class CommunitySearchTests
 {
     private static CommunityEntry E(string name, string login, string collection, params string[] tags) =>
-        new(1, name.ToLowerInvariant(), new CommunityOwner(7, login), "nfty-public", "v1", name, collection, "", tags,
-            new CommunityCanvas(8, 8), 4, false, false, null,
+        new(CommunitySchema.Current, name.ToLowerInvariant(), new CommunityOwner(7, login), "nfty-public", "v1", name, collection, "", tags,
+            [new CommunityCanvas(8, 8)], 4, false, false, null,
             new CommunityFile("https://example.test/s.set", 10, new string('a', 64)),
             new CommunityFile("https://example.test/p.png", 3, new string('b', 64)),
             "fp", "1.0", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);

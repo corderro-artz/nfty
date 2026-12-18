@@ -30,6 +30,8 @@ does not rewrite them.
 | `cat.rcp` | The recipe standalone: layer order `bg` → `skin` → `aura`, plus one rule |
 | `aura.igt` | The dynamic ingredient standalone |
 
+| `v3/Mixed.cbk` | Schema 3: a cookbook whose two recipes are **different sizes** (per-recipe canvas) |
+
 `VaporPets.cbk` deliberately exercises **all three layer kinds at once**, which no other single
 archive does:
 
@@ -46,6 +48,25 @@ solid pixel in the top half is front 2 / back 1, the bottom half is untouched (f
 deliberately when the fixtures were regenerated at v2, so `depth/{variantId}.dep` has one real
 archive covering it. `spark` carries no depth map at all (nothing painted there → nothing written,
 same rule a real `.igt` write follows). See `IngredientArchive.Write`/`DepthMap` for the byte layout.
+
+## `v3/` — the first fixture added beside, not over
+
+Schema 3 (2026-12-17) added a recipe's optional `canvas`: the CookBook's canvas became the
+*default*, and a recipe may state its own, so one book cooks one Set of mixed-size assets. That
+is a deliberate format change, so — the ordinary rule, back in force after the v2 exception — the
+v2 files above were **left exactly as they are** (they still read: an absent `canvas` means the
+book's) and `v3/Mixed.cbk` was **added beside them**:
+
+- Book `Mixed`, default canvas **4×4**, collection symbol `MIX`, recipe weights `charm` 60 /
+  `banner` 40.
+- **`charm`** states no canvas (so 4×4): one custom layer `gem`, variants `ruby` and `jade`
+  (solid fills).
+- **`banner`** states canvas **3×6**: a custom layer `cloth` (variant `blue`, solid fill) under a
+  dynamic layer `trim` (variant `hem`, a gray bottom row on transparent; HSV, hue 0–360,
+  saturation 40–100, quantize 30/40) — so colorization runs at a size that is not the book's.
+
+Every manifest in it is schema 3; only `banner`'s manifest carries `canvas`.
+`MixedCanvasFixtureTests` asserts all of it and cooks it.
 
 ## These are placeholders, not art
 
@@ -72,3 +93,8 @@ through the current (v2) writers, before `Schema.Oldest` moved to 2 and the temp
 deleted. Nothing else about the structure changed. The structure above is the complete
 description — `FixtureArchiveTests` asserts every part of it, so the tests double as the spec
 for what these files contain.
+
+**`v3/Mixed.cbk` was written on 2026-12-17** by the schema-3 writers, through
+`MixedCanvasFixtureTests.Write_the_mixed_size_fixture` — an explicit test (it runs only when
+asked) kept as the generator's record. Re-running it to make a failing test pass is exactly the
+laundering this file warns against.

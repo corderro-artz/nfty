@@ -114,10 +114,31 @@ public static class ShareRules
     /// <returns>The sentence shown to the person, naming the picture.</returns>
     public static string ImageUnreadable(string file) => $"The picture '{file}' is missing or can't be read.";
 
-    /// <summary>An asset picture is not the canvas size.</summary>
+    /// <summary>An asset picture is not the size its recipe was cooked at (<c>set.json</c>'s <c>canvases</c>, else the first picture's).</summary>
     /// <param name="file">The picture file name.</param>
     /// <returns>The sentence shown to the person, naming the picture.</returns>
-    public static string ImageWrongSize(string file) => $"The picture '{file}' isn't the size of the canvas.";
+    public static string ImageWrongSize(string file) => $"The picture '{file}' isn't the size of its recipe's canvas.";
+
+    /// <summary>A Set's canvas sizes in a few words: <c>32 x 32</c>, or <c>3 sizes (16 x 16 to 64 x 64)</c> when its recipes differ.</summary>
+    /// <param name="canvases">The sizes, distinct and sorted (<see cref="CommunityCanvas.ListOf"/>); at least one.</param>
+    /// <returns>The words, invariant; the range runs from the first size to the last.</returns>
+    public static string CanvasWords(IReadOnlyList<CommunityCanvas> canvases)
+    {
+        ArgumentNullException.ThrowIfNull(canvases);
+        if (canvases.Count == 0) return "";
+        var first = canvases[0];
+        if (canvases.Count == 1) return string.Create(CultureInfo.InvariantCulture, $"{first.Width} x {first.Height}");
+        var last = canvases[^1];
+        return string.Create(CultureInfo.InvariantCulture,
+            $"{canvases.Count} sizes ({first.Width} x {first.Height} to {last.Width} x {last.Height})");
+    }
+
+    /// <summary>The README and pull-request line: <c>600 assets, 32 x 32</c> or <c>600 assets, 3 sizes (16 x 16 to 64 x 64)</c>.</summary>
+    /// <param name="assets">How many assets.</param>
+    /// <param name="canvases">The sizes, distinct and sorted.</param>
+    /// <returns>The line, invariant.</returns>
+    public static string AssetsAndCanvases(int assets, IReadOnlyList<CommunityCanvas> canvases) =>
+        string.Create(CultureInfo.InvariantCulture, $"{assets} assets, {CanvasWords(canvases)}");
 
     /// <summary>The Set's asset count disagrees with its files.</summary>
     public static string CountMismatch => "The number of assets doesn't match the pictures and metadata in this Set.";
@@ -212,6 +233,11 @@ public static class ShareRules
 
     /// <summary>The repository changed between the scan and the removal.</summary>
     public static string RepoChanged => "Your nfty-public changed. Check it again.";
+
+    /// <summary>nfty-public.json is nfty's own, from a schema older than the gallery reads (the
+    /// gallery dropped v1 outright, no migration): the way out is a fresh repository.</summary>
+    public static string RepoOlderNfty =>
+        "Your nfty-public was made by an older nfty the gallery no longer reads. Delete the repository on GitHub and share again; nfty will make a fresh one.";
 
     /// <summary>nfty-public.json was written by a newer nfty.</summary>
     public static string RepoNewerNfty => "Your nfty-public was written by a newer nfty. Update nfty to share.";

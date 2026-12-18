@@ -58,12 +58,18 @@ internal static class MenuJson
         return new MenuBook(
             Int(o, "menuSchemaVersion", "$"),
             NullableStr(o, "sourceCookBookSha256", "$"),
-            Child(o, "canvas", "$", (x, at) => { var d = Obj(x, at); return new Dimensions(Int(d, "width", at), Int(d, "height", at)); })!,
+            Child(o, "canvas", "$", Dims)!,
             Str(o, "collectionName", "$")!,
             Str(o, "collectionSymbol", "$")!,
             List(o, "recipes", "$", Recipe)!,
             Child(o, "art", "$", Art)!,
             Bool(o, "partialAlpha", "$"));
+    }
+
+    private static Dimensions Dims(object? x, string at)
+    {
+        var d = Obj(x, at);
+        return new Dimensions(Int(d, "width", at), Int(d, "height", at));
     }
 
     private static MenuArt Art(object? x, string at)
@@ -98,7 +104,8 @@ internal static class MenuJson
                 var map = new Dictionary<string, double>(StringComparer.Ordinal);
                 foreach (var kv in Obj(d, dat)) map[kv.Key] = AsNum(kv.Value, dat + "." + kv.Key);
                 return (IReadOnlyDictionary<string, double>)map;
-            })!);
+            })!,
+            Child(o, "canvas", at, Dims, nullable: true));
     }
 
     private static MenuLayer Layer(object? x, string at)

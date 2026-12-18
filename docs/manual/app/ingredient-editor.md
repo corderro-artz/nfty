@@ -14,7 +14,8 @@ To look at a layer on a locked book, open it in the viewer instead.
 
 Each variant with its name and weight. **Add Variant** adds an empty canvas; **Duplicate** copies
 the selected one; **Delete** removes it; **Import…** replaces the selected variant's art with a
-picture of exactly the canvas size (see [Import art](import-art.md)). Change a variant's **NAME** and
+picture of exactly the canvas size (see [Import art](import-art.md)). The canvas is the size of the
+Recipe the layer sits in, which may differ from the book's default. Change a variant's **NAME** and
 **WEIGHT** in the fields above the canvas.
 
 ## Tools
@@ -111,7 +112,9 @@ piece.
 - **Ghost above** dims the layers above you; **True color** shows the honest composite. Switch to
   True color to check a fit, back to keep drawing.
 - **FROM THE KITCHEN** lists loose `.igt` files in the open [Kitchen](kitchen.md), so you can line art
-  up against a part that is not in this Recipe.
+  up against a part that is not in this Recipe. A file whose art is a different size from this Recipe is
+  listed but dimmed and unavailable, showing its size (or "mixed sizes" when its variants disagree; the
+  tooltip lists them): nfty never resizes art, so it could not line up.
 
 ## Footer
 

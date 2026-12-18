@@ -17,15 +17,15 @@ public sealed class CommunityCacheTests : IDisposable
         DateTimeOffset? created = null, DateTimeOffset? updated = null)
     {
         var t = created ?? new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
-        return new CommunityEntry(1, slug, new CommunityOwner(7, "alice"), "nfty-public", "v1", slug, "Coll", "", [],
-            new CommunityCanvas(8, 8), 4, false, false, null,
+        return new CommunityEntry(CommunitySchema.Current, slug, new CommunityOwner(7, "alice"), "nfty-public", "v1", slug, "Coll", "", [],
+            [new CommunityCanvas(8, 8)], 4, false, false, null,
             new CommunityFile("https://example.test/s.set", 10, new string('a', 64)),
             preview ?? new CommunityFile("https://example.test/p.png", 3, new string('b', 64)),
             "fp-" + slug, "1.0", t, updated ?? t);
     }
 
     internal static byte[] IndexBytes(params CommunityEntry[] entries) =>
-        CommunityIndex.Write(new CommunityIndex(1, DateTimeOffset.UnixEpoch, entries));
+        CommunityIndex.Write(new CommunityIndex(CommunitySchema.Current, DateTimeOffset.UnixEpoch, entries));
 
     private sealed class Fake(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
     {
@@ -134,7 +134,7 @@ public sealed class CommunityCacheTests : IDisposable
     }
 
     private static byte[] TagsBytes(params string[] tags) =>
-        System.Text.Encoding.UTF8.GetBytes("{\"schemaVersion\":1,\"tags\":[" + string.Join(",", tags.Select(t => "\"" + t + "\"")) + "]}");
+        System.Text.Encoding.UTF8.GetBytes("{\"schemaVersion\":2,\"tags\":[" + string.Join(",", tags.Select(t => "\"" + t + "\"")) + "]}");
 
     private static bool IsTags(HttpRequestMessage r) => r.RequestUri!.AbsolutePath == "/tags.json";
 

@@ -334,23 +334,94 @@ public class IngredientEditorReferencesTests
     }
 
     [AvaloniaFact]
-    public async Task A_canvas_mismatched_kitchen_file_is_refused_with_both_sizes_named()
+    public async Task A_kitchen_file_of_another_size_is_listed_unavailable_and_toggles_nothing()
     {
         var (book, recipe, eyes) = FourLayerStack();
-        var (kitchen, dir) = TempKitchen(("toobig", 32));
+        var (kitchen, dir) = TempKitchen(("fits", Canvas), ("toobig", 32));
         var dialogs = new FakeDialogs();
         try
         {
             using var vm = Editor(eyes, recipe, book, kitchen, dialogs);
-            var row = vm.KitchenLayers[0];
-            await vm.ToggleReferenceCommand.ExecuteAsync(row);
+            var fits = vm.KitchenLayers.Single(r => r.Name == "fits");
+            var big = vm.KitchenLayers.Single(r => r.Name == "toobig");
 
-            Assert.False(row.IsOn);                     // refused, not scaled
-            var error = Assert.IsType<ErrorDialogViewModel>(dialogs.Active);
-            Assert.Contains("32x32", error.Message, StringComparison.Ordinal);
-            Assert.Contains("16x16", error.Message, StringComparison.Ordinal);
-            Assert.Contains("never scales", error.Message, StringComparison.Ordinal);
-            Assert.Equal("0 / 4 on", vm.ReferenceCountText);
+            Assert.False(fits.IsUnavailable);
+            Assert.True(big.IsUnavailable);
+            Assert.Equal("32 × 32", big.DetailText);
+            Assert.Equal("32 × 32: this recipe is 16 × 16. nfty never resizes art.", big.Tip);
+
+            await vm.ToggleReferenceCommand.ExecuteAsync(big);
+            Assert.False(big.IsOn);
+            Assert.Null(dialogs.Active);                // refused silently, no card
+            Assert.Equal("0 / 5 on", vm.ReferenceCountText);
+
+            await vm.ToggleReferenceCommand.ExecuteAsync(fits);
+            Assert.True(fits.IsOn);
+        }
+        finally { book.Dispose(); Directory.Delete(dir, recursive: true); }
+    }
+
+    [AvaloniaFact]
+    public async Task A_kitchen_file_whose_variants_disagree_is_unavailable_even_when_the_first_fits()
+    {
+        // The case a first-variant probe misses: variant "a" is the recipe's size, "b" is not. Such a
+        // part fits no canvas, so it is listed unavailable up front, naming every size it carries.
+        var (book, recipe, eyes) = FourLayerStack();
+        var (kitchen, dir) = TempKitchen();
+        try
+        {
+            using (var fits = Band(6, 7, 0, new Rgba32(230, 60, 120, 255)))
+            using (var big = new Image<Rgba32>(32, 32))
+                IngredientArchive.Write(Path.Combine(dir, "mixed.igt"),
+                    new IngredientManifest("mixed", "mixed", LayerKind.Custom, null,
+                        new[] { new Variant("a", "A", 1), new Variant("b", "B", 1) }),
+                    new Dictionary<string, Image<Rgba32>> { ["a"] = fits, ["b"] = big }, DepthMaps.None);
+            kitchen.Open(Path.Combine(dir, "workspace.ktn"));
+
+            var dialogs = new FakeDialogs();
+            using var vm = Editor(eyes, recipe, book, kitchen, dialogs);
+            var row = Assert.Single(vm.KitchenLayers);
+            Assert.True(row.IsUnavailable);
+            Assert.Equal("mixed sizes", row.DetailText);
+            Assert.Equal("Variants are 16 × 16, 32 × 32: this recipe is 16 × 16. nfty never resizes art.", row.Tip);
+
+            await vm.ToggleReferenceCommand.ExecuteAsync(row);
+            Assert.False(row.IsOn);
+            Assert.Null(dialogs.Active);
+        }
+        finally { book.Dispose(); Directory.Delete(dir, recursive: true); }
+    }
+
+    [AvaloniaFact]
+    public void An_unavailable_row_is_the_same_size_as_an_available_one()
+    {
+        var (book, recipe, eyes) = FourLayerStack();
+        var (kitchen, dir) = TempKitchen(("fits", Canvas), ("toobig", 32));
+        try
+        {
+            using var vm = Editor(eyes, recipe, book, kitchen);
+            var view = new Views.IngredientEditorView { DataContext = vm };
+            var win = new Avalonia.Controls.Window { Width = 1280, Height = 900, Content = view };
+            win.Show();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            vm.ShowReferencesTabCommand.Execute(null);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+            var rows = view.GetVisualDescendants().OfType<Avalonia.Controls.Border>()
+                .Where(b => b.Classes.Contains("refrow") && b.DataContext is ReferenceLayer { IsKitchen: true })
+                .ToList();
+            var ok = rows.Single(r => ((ReferenceLayer)r.DataContext!).Name == "fits");
+            var no = rows.Single(r => ((ReferenceLayer)r.DataContext!).Name == "toobig");
+            Assert.True(ok.Bounds.Height > 0);
+            Assert.Equal(ok.Bounds.Height, no.Bounds.Height);
+            Assert.Equal(ok.Bounds.Width, no.Bounds.Width);
+
+            // Unreachable by keyboard as well as by pointer: Tab must not stop on a row Enter can't use.
+            static Avalonia.Controls.Button Toggle(Avalonia.Controls.Border row) =>
+                row.GetVisualDescendants().OfType<Avalonia.Controls.Button>().First();
+            Assert.True(Toggle(ok).Focusable);
+            Assert.False(Toggle(no).Focusable);
+            win.Close();
         }
         finally { book.Dispose(); Directory.Delete(dir, recursive: true); }
     }

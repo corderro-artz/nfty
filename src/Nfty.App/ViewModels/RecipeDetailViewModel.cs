@@ -142,6 +142,50 @@ public partial class RecipeDetailViewModel : ViewModelBase, IDisposable
     /// <see cref="_editRules"/> for the same reason.</summary>
     private readonly IDialogService? _dialogs;
 
+    /// <summary>Sets the recipe's canvas and saves, through whoever owns the book. Null in a
+    /// fixture and on any pane with no file behind it.</summary>
+    private readonly Func<Dimensions?, Task<LoadedCookBook?>>? _changeCanvas;
+
+    /// <summary>The recipe's effective canvas, <c>32 × 48</c>: its own size, or the book's.</summary>
+    public string CanvasSizeText { get; }
+
+    /// <summary>Whether the recipe states no size of its own and follows the book's default - the
+    /// chip's muted <c>default</c> suffix. Ink-toggled, so the chip is one width either way.</summary>
+    public bool CanvasIsDefault { get; }
+
+    /// <summary>The word after the size: <c>default canvas</c> when the recipe follows the book,
+    /// <c>canvas</c> when it states its own. It is the row's last stat, so a longer word moves nothing.</summary>
+    public string CanvasWord => CanvasIsDefault ? "default canvas" : "canvas";
+
+    /// <summary>Whether any layer of the recipe holds a picture. nfty never resizes art, so a
+    /// recipe with art keeps its size.</summary>
+    public bool HasArt { get; }
+
+    /// <summary>Why Change size is unavailable, for the disabled button's tooltip; the action
+    /// itself when it is available.</summary>
+    public string ChangeSizeTip => HasArt
+        ? "Remove the layers first: nfty never resizes art, so a recipe holding pictures keeps its size."
+        : _changeCanvas is null
+            ? "This recipe is not saved anywhere, so its size cannot change here."
+            : !CanReorder
+                ? "Editing is locked. Unlock to make changes."
+                : "Set the size every asset of this recipe is drawn at. It may differ from the book's default.";
+
+    // The size is STRUCTURE, so it takes the edit lock like rules and layer order: a card the lock
+    // would refuse on Apply must not open at all (a form greeting with a refusal teaches ignoring it).
+    private bool CanChangeSize() => _changeCanvas is not null && _dialogs is not null && !HasArt && CanReorder;
+
+    /// <summary>Opens the Change size card and saves what it returns.</summary>
+    [RelayCommand(CanExecute = nameof(CanChangeSize))]
+    private async Task ChangeSize()
+    {
+        if (_dialogs is null || _changeCanvas is null) return;
+        var card = await _dialogs.ShowAsync<RecipeCanvasDialogViewModel>(new RecipeCanvasDialogViewModel(
+            _dialogs, _recipe.Manifest.Name, _recipe.Manifest.Canvas, _book.Manifest.Canvas));
+        if (card is null) return;   // dismissed
+        await _changeCanvas(card.Canvas);
+    }
+
     // Not readonly: a reorder hands back a NEW graph (Core's edits are pure), and this pane re-projects
     // itself onto it rather than being rebuilt — see Rebind.
     private LoadedRecipe _recipe;
@@ -367,14 +411,23 @@ public partial class RecipeDetailViewModel : ViewModelBase, IDisposable
     /// <param name="rise">Opens the Rise page on the roll the hero shows (given its seed). Null where
     /// Rise is not offered, which disables the button rather than hiding it.</param>
     /// <param name="deleteItem">The Explorer's lock-gated, confirmed delete action for the whole recipe.</param>
+    /// <param name="changeCanvas">Sets the recipe's canvas (null = follow the book) and saves,
+    /// returning the saved graph. Null where there is nothing to persist through, which disables
+    /// Change size rather than hiding it.</param>
     public RecipeDetailViewModel(LoadedRecipe recipe, LoadedCookBook book, IImageBridge bridge,
         Action<string> openIngredient,
         Func<string, int, Task<LoadedCookBook?>>? moveLayer = null, bool canReorder = false,
         Func<Func<RecipeManifest, RecipeManifest>, string, Task<LoadedCookBook?>>? editRules = null,
         IDialogService? dialogs = null,
-        Action<int>? rise = null, IAsyncRelayCommand? deleteItem = null)
+        Action<int>? rise = null, IAsyncRelayCommand? deleteItem = null,
+        Func<Dimensions?, Task<LoadedCookBook?>>? changeCanvas = null)
     {
         DeleteItemCommand = deleteItem;
+        _changeCanvas = changeCanvas;
+        var canvas = CookBookCanvas.Of(book.Manifest, recipe.Manifest);
+        CanvasSizeText = CanvasWords.Of(canvas);
+        CanvasIsDefault = recipe.Manifest.Canvas is null;
+        HasArt = recipe.Ingredients.Any(i => i.VariantImages.Count > 0);
         _rise = rise;
         _recipe = recipe; _book = book; _bridge = bridge; _openIngredient = openIngredient;
         _moveLayer = moveLayer;
@@ -628,6 +681,8 @@ public partial class RecipeDetailViewModel : ViewModelBase, IDisposable
         AddRuleCommand.NotifyCanExecuteChanged();
         EditRuleCommand.NotifyCanExecuteChanged();
         DeleteRuleCommand.NotifyCanExecuteChanged();
+        ChangeSizeCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(ChangeSizeTip));
     }
 
     /// <summary>Finds the row in authored order; filtering and sorting only affect display.</summary>
@@ -755,7 +810,8 @@ public partial class RecipeDetailViewModel : ViewModelBase, IDisposable
     /// </summary>
     private Bitmap BlankHero()
     {
-        using var blank = new Image<Rgba32>(_book.Manifest.Canvas.Width, _book.Manifest.Canvas.Height);
+        var c = CookBookCanvas.Of(_book.Manifest, _recipe.Manifest);
+        using var blank = new Image<Rgba32>(c.Width, c.Height);
         return _bridge.ToBitmap(blank);
     }
 

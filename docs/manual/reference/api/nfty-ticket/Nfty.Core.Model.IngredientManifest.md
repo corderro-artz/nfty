@@ -15,7 +15,7 @@ One layer, or trait-category: a kind, how it is colored, and its weighted varian
 ### IngredientManifest(string, string, LayerKind, Colorization?, IReadOnlyList&lt;Variant&gt;, int, bool) { #m-ctor-system-string-system-string-nfty-core-model-layer-ad3ca7 }
 
 ```csharp
-public IngredientManifest(string Id, string Name, LayerKind Kind, Colorization? Colorization, IReadOnlyList<Variant> Variants, int SchemaVersion = 2, bool PartialAlpha = false);
+public IngredientManifest(string Id, string Name, LayerKind Kind, Colorization? Colorization, IReadOnlyList<Variant> Variants, int SchemaVersion = 3, bool PartialAlpha = false);
 ```
 
 **Parameters**

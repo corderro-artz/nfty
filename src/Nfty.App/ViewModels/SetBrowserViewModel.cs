@@ -67,6 +67,26 @@ public partial class SetItemRow : ObservableObject, IDisposable
     /// <summary>Whether the image is still on its way, so the tile should show its placeholder.</summary>
     public bool IsLoading => _thumbnail is null;
 
+    private volatile int _pixelWidth, _pixelHeight;
+
+    /// <summary>The asset's own width in pixels, read off its PNG header with the decode; 0 until
+    /// then, or for a file that could not be read. A Set cooked from recipes of different canvases
+    /// holds assets of different sizes, and the tile draws each at its own.</summary>
+    public int PixelWidth => _pixelWidth;
+
+    /// <summary>The asset's own height in pixels; see <see cref="PixelWidth"/>.</summary>
+    public int PixelHeight => _pixelHeight;
+
+    /// <summary>The asset's size, <c>32 × 48</c>, or empty until its header has been read.</summary>
+    public string SizeText => _pixelWidth > 0 ? CanvasWords.Of(new Nfty.Core.Model.Dimensions(_pixelWidth, _pixelHeight)) : "";
+
+    /// <summary>
+    /// The scale every tile of this browser shares: the largest asset fills its tile and a smaller
+    /// one draws smaller, so a 32px asset beside a 64px one reads as half its size rather than
+    /// blown up to match. Shared by reference, so one header scan re-seats every tile at once.
+    /// </summary>
+    public TileFrame Frame { get; }
+
     /// <summary>
     /// Whether this asset's PNG could not be read — missing from the folder, or corrupt.
     /// </summary>
@@ -128,6 +148,7 @@ public partial class SetItemRow : ObservableObject, IDisposable
             await _gate.WaitAsync().ConfigureAwait(false);
             Bitmap bitmap;
             bool missing;
+            (int W, int H) size;
             try
             {
                 if (_disposed) return;
@@ -135,7 +156,7 @@ public partial class SetItemRow : ObservableObject, IDisposable
                 try
                 {
                     Interlocked.Increment(ref _decodesRun);
-                    (bitmap, missing) = Decode(path);
+                    (bitmap, missing, size) = Decode(path);
                 }
                 finally { _gate.Exit(); }
             }
@@ -158,7 +179,12 @@ public partial class SetItemRow : ObservableObject, IDisposable
                     _pendingThumbnail = null;
                     _thumbnail = bitmap;
                     _imageMissing = missing;
+                    _pixelWidth = size.W;
+                    _pixelHeight = size.H;
                 }
+                OnPropertyChanged(nameof(PixelWidth));
+                OnPropertyChanged(nameof(PixelHeight));
+                OnPropertyChanged(nameof(SizeText));
                 OnPropertyChanged(nameof(Thumbnail));
                 OnPropertyChanged(nameof(IsLoading));
                 OnPropertyChanged(nameof(ImageMissing));
@@ -177,8 +203,10 @@ public partial class SetItemRow : ObservableObject, IDisposable
     {
         _decodeStarted = true;
         if (_thumbnail is not null) return _thumbnail;
-        var (bitmap, missing) = Decode(ImagePath);
+        var (bitmap, missing, size) = Decode(ImagePath);
         _imageMissing = missing;
+        _pixelWidth = size.W;
+        _pixelHeight = size.H;
         return _thumbnail = bitmap;
     }
 
@@ -204,12 +232,14 @@ public partial class SetItemRow : ObservableObject, IDisposable
     /// <param name="imagePath">Path to its PNG; not opened until <see cref="Thumbnail"/> is read.</param>
     /// <param name="item">The item's metadata.</param>
     /// <param name="gate">The browser's one decode limit; a row built alone gets a default-sized one.</param>
-    public SetItemRow(int number, string imagePath, SetItem item, ThumbnailGate? gate = null)
+    /// <param name="frame">The browser's shared tile scale; a row built alone gets its own.</param>
+    public SetItemRow(int number, string imagePath, SetItem item, ThumbnailGate? gate = null, TileFrame? frame = null)
     {
         Number = number;
         ImagePath = imagePath;
         Item = item;
         _gate = gate ?? DefaultGate;
+        Frame = frame ?? new TileFrame();
     }
 
     private static readonly ThumbnailGate DefaultGate = ThumbnailGate.For(Nfty.Core.Parallelism.Default);
@@ -221,8 +251,9 @@ public partial class SetItemRow : ObservableObject, IDisposable
 
     /// <summary>Decodes a thumbnail, and says whether it had to fall back.</summary>
     /// <param name="path">The asset's PNG.</param>
-    /// <returns>The bitmap, and whether the file could not be read at all.</returns>
-    private static (Bitmap Bitmap, bool Missing) Decode(string path)
+    /// <returns>The bitmap, whether the file could not be read at all, and the source's own pixel
+    /// size off its header (0 x 0 when unreadable).</returns>
+    private static (Bitmap Bitmap, bool Missing, (int W, int H) Size) Decode(string path)
     {
         // Named so a scroll's cost splits into "decoding images" and "building controls", which are
         // two different problems with two different fixes.
@@ -234,9 +265,13 @@ public partial class SetItemRow : ObservableObject, IDisposable
             // so a 500-tile Set of 64x64 art held four times the pixels it had any use for -- 32 MB
             // of bitmap for 8 MB of image. Downscaling a big asset is still the point; growing a
             // small one never was.
-            var w = Math.Min(ThumbW, PngWidth(fs));
+            var size = PngSize(fs);
+            var w = Math.Min(ThumbW, size?.W ?? ThumbW);
             fs.Position = 0;
-            return (Bitmap.DecodeToWidth(fs, w), false);
+            var bitmap = Bitmap.DecodeToWidth(fs, w);
+            // A file that is not a PNG this header read understands still decodes: its size then
+            // comes from the bitmap (exact when it was not downscaled, which is all a tile needs).
+            return (bitmap, false, size ?? (bitmap.PixelSize.Width, bitmap.PixelSize.Height));
         }
         catch
         {
@@ -245,7 +280,7 @@ public partial class SetItemRow : ObservableObject, IDisposable
             // is what lets the tile SAY it is damage rather than settling into a blank square that
             // reads as a decode still in flight.
             return (new WriteableBitmap(new PixelSize(1, 1), new Vector(96, 96),
-                PixelFormat.Bgra8888, AlphaFormat.Unpremul), true);
+                PixelFormat.Bgra8888, AlphaFormat.Unpremul), true, (0, 0));
         }
     }
 
@@ -258,13 +293,27 @@ public partial class SetItemRow : ObservableObject, IDisposable
     /// <remarks>IHDR is fixed at bytes 16..19, big-endian, immediately after the 8-byte signature and
     /// the chunk's own length and type. Eight bytes off the front of a file the decoder is about to
     /// read anyway; cheaper than decoding and measuring.</remarks>
-    internal static int PngWidth(Stream fs)
+    internal static int PngWidth(Stream fs) => PngSize(fs)?.W ?? ThumbW;
+
+    /// <summary>A PNG's pixel size, read from its IHDR (width at bytes 16..19, height at 20..23,
+    /// big-endian); null for anything that is not a PNG this can read.</summary>
+    /// <param name="fs">The open file, positioned at its start. Left wherever the read ended.</param>
+    /// <returns>The size, or null.</returns>
+    internal static (int W, int H)? PngSize(Stream fs) =>
+        Nfty.Core.Imaging.PngHeader.TryReadSize(fs) is { } d ? (d.Width, d.Height) : null;
+
+    /// <summary>A PNG file's pixel size, or null when it is missing or not a PNG this can read.</summary>
+    /// <param name="path">The file.</param>
+    /// <returns>The size, or null.</returns>
+    internal static (int W, int H)? PngSize(string path)
     {
-        Span<byte> head = stackalloc byte[24];
-        if (fs.ReadAtLeast(head, head.Length, throwOnEndOfStream: false) < head.Length) return ThumbW;
-        if (head[0] != 0x89 || head[1] != 'P' || head[2] != 'N' || head[3] != 'G') return ThumbW;
-        var w = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(head[16..20]);
-        return w > 0 ? w : ThumbW;
+        try
+        {
+            using var fs = File.OpenRead(path);
+            return PngSize(fs);
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>Frees the thumbnail if one was ever decoded.</summary>
@@ -485,11 +534,55 @@ public partial class SetBrowserViewModel : ViewModelBase, IDisposable
         // cost falls under the ListBox's virtualization instead of on top of it.
         var gate = ThumbnailGate.For(threads?.Current ?? Nfty.Core.Parallelism.Default);
         _threads = threads;
-        Items = set.Items.Select(i => new SetItemRow(i.Number, i.ImagePath, i, gate)).ToList();
+        Items = set.Items.Select(i => new SetItemRow(i.Number, i.ImagePath, i, gate, Frame)).ToList();
+        BeginFrameScan();
         SelectedItem = Items.Count > 0 ? Items[0] : null;
         RefreshRarity();
         BeginSourceBookSearch();
     }
+
+    /// <summary>The scale every tile shares (see <see cref="TileFrame"/>).</summary>
+    public TileFrame Frame { get; } = new();
+
+    /// <summary>
+    /// Reads every asset's PNG header, off the UI thread, to find the Set's largest side - the one
+    /// every tile is scaled against - and whether its sizes differ at all.
+    /// </summary>
+    /// <remarks>
+    /// From the images themselves, never from <c>set.json</c>: the pictures are what the grid
+    /// draws, and a Set written before any size was recorded has them too. Twenty-four bytes a
+    /// file, no decode. Until it lands each tile fits its own asset, which for a single-size Set
+    /// is already the final answer, so nothing visibly moves.
+    /// </remarks>
+    private void BeginFrameScan()
+    {
+        var paths = Items.Select(i => i.ImagePath).ToList();
+        var dispatcher = Dispatcher.UIThread;
+        FrameScan = Task.Run(() =>
+        {
+            int max = 0;
+            (int W, int H)? first = null;
+            bool mixed = false;
+            foreach (var path in paths)
+            {
+                if (_disposed) return;
+                if (SetItemRow.PngSize(path) is not { } size) continue;
+                max = Math.Max(max, Math.Max(size.W, size.H));
+                if (first is null) first = size;
+                else if (first.Value != size) mixed = true;
+            }
+            dispatcher.Post(() =>
+            {
+                if (_disposed) return;
+                Frame.MaxSide = max;
+                Frame.IsMixed = mixed;
+            });
+        });
+    }
+
+    /// <summary>The off-thread header scan, so a test can await it. Its result is posted to the UI
+    /// thread AFTER this completes, so pump once more.</summary>
+    internal Task FrameScan { get; private set; } = Task.CompletedTask;
 
     /// <summary>
     /// Looks for the CookBook this Set was cooked from, off the UI thread.

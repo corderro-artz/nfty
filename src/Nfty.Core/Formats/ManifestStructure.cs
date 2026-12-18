@@ -69,6 +69,8 @@ internal static class ManifestStructure
             case RecipeManifest recipe:
                 Identity(recipe.Id, recipe.Name, path, problems);
                 CheckStrings(recipe.LayerOrder, path + ".layerOrder", problems);
+                // `canvas` (schema 3) is optional: null means the book's. Its values are judged by
+                // Validator, the same way the book's canvas is; nothing structural can be missing.
                 foreach (var (rule, at) in Items(recipe.Rules, path + ".rules", problems))
                 {
                     Target(rule.When, at + ".when", problems);

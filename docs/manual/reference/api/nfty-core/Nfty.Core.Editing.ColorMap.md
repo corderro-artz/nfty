@@ -79,7 +79,7 @@ An independent deep copy — cloned pixel buffer, same dimensions.
 public static ColorMap ForCanvas(Dimensions canvas);
 ```
 
-A blank map at the CookBook's canvas size.
+A blank map at the recipe's canvas size (`CookBookCanvas.Of`).
 
 **Parameters**
 

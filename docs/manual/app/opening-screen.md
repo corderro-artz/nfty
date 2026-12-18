@@ -10,7 +10,7 @@ It has three columns (**CREATE**, **OPEN**, **RECENT**) and the Kitchen shelf al
 
 | Control | Makes |
 |---|---|
-| **New CookBook** (++ctrl+n++) | A new `.cbk`. Asks for a name, symbol, canvas size, an optional target supply (*not decided* by default) and a description, then opens it in the [Explorer](explorer.md). |
+| **New CookBook** (++ctrl+n++) | A new `.cbk`. Asks for a name, symbol, default canvas size (each Recipe can state its own later), an optional target supply (*not decided* by default) and a description, then opens it in the [Explorer](explorer.md). |
 | **New Kitchen…** | A new `.ktn`, turning its folder into a workspace. See [Work out of a Kitchen](kitchen.md). |
 | **Recipe** | A loose `.rcp` belonging to no CookBook, saved into the open Kitchen or wherever you choose. |
 | **Ingredient** | A loose `.igt` belonging to no Recipe. Opens the Ingredient Editor on it. |

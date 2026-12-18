@@ -12,18 +12,17 @@ What [`ShareCheck.CheckAsync()`](Nfty.Core.Publish.Community.ShareCheck.md#m-che
 
 ## Constructors
 
-### ShareFacts(IReadOnlyList&lt;string&gt;, int, int, int, bool, bool, string?, string, string, string) { #m-ctor-system-collections-generic-ireadonlylist-system-s-8eafdf }
+### ShareFacts(IReadOnlyList&lt;string&gt;, int, IReadOnlyList&lt;CommunityCanvas&gt;, bool, bool, string?, string, string, string) { #m-ctor-system-collections-generic-ireadonlylist-system-s-d35b70 }
 
 ```csharp
-public ShareFacts(IReadOnlyList<string> Problems, int Assets, int Width, int Height, bool Models, bool IncludesCookBook, string? CookbookSha256, string Collection, string Fingerprint, string FileSha256);
+public ShareFacts(IReadOnlyList<string> Problems, int Assets, IReadOnlyList<CommunityCanvas> Canvases, bool Models, bool IncludesCookBook, string? CookbookSha256, string Collection, string Fingerprint, string FileSha256);
 ```
 
 **Parameters**
 
 - `Problems` (`IReadOnlyList<string>`) - What keeps the Set out of the gallery, in [`ShareRules`](Nfty.Core.Publish.Community.ShareRules.md)' words; empty when it may be shared. When not empty every other member is a default.
 - `Assets` (`int`) - How many assets the Set holds.
-- `Width` (`int`) - Canvas width in pixels.
-- `Height` (`int`) - Canvas height in pixels.
+- `Canvases` (`IReadOnlyList<CommunityCanvas>`) - Every canvas size the Set holds, distinct, sorted by width then height ([`CommunityCanvas.ListOf()`](Nfty.Core.Publish.Community.CommunityCanvas.md#m-listof-system-collections-generic-ienumerable-nfty-cor-8bdea3)); empty when `Problems` is not.
 - `Models` (`bool`) - Whether the Set carries 3D models.
 - `IncludesCookBook` (`bool`) - Whether the Set's own CookBook rides inside it.
 - `CookbookSha256` (`string?`) - The hash of the CookBook that made the Set, as `set.json` records it, or null.
@@ -40,6 +39,14 @@ public int Assets { get; init; }
 ```
 
 How many assets the Set holds.
+
+### Canvases { #p-canvases }
+
+```csharp
+public IReadOnlyList<CommunityCanvas> Canvases { get; init; }
+```
+
+Every canvas size the Set holds, distinct, sorted by width then height ([`CommunityCanvas.ListOf()`](Nfty.Core.Publish.Community.CommunityCanvas.md#m-listof-system-collections-generic-ienumerable-nfty-cor-8bdea3)); empty when `Problems` is not.
 
 ### Collection { #p-collection }
 
@@ -73,14 +80,6 @@ public string Fingerprint { get; init; }
 
 Lowercase hex SHA-256 of the assets' DNA in number order: the same for the same assets whatever else was packed with them, different once the Set is extended.
 
-### Height { #p-height }
-
-```csharp
-public int Height { get; init; }
-```
-
-Canvas height in pixels.
-
 ### IncludesCookBook { #p-includescookbook }
 
 ```csharp
@@ -104,11 +103,3 @@ public IReadOnlyList<string> Problems { get; init; }
 ```
 
 What keeps the Set out of the gallery, in [`ShareRules`](Nfty.Core.Publish.Community.ShareRules.md)' words; empty when it may be shared. When not empty every other member is a default.
-
-### Width { #p-width }
-
-```csharp
-public int Width { get; init; }
-```
-
-Canvas width in pixels.

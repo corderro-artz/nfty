@@ -10,19 +10,23 @@ using SixLabors.ImageSharp.Processing;
 namespace Nfty.Core.Publish;
 
 /// <summary>
-/// How a sheet is laid out: a grid of cells, in the Set's own canvas size.
+/// How a sheet is laid out: a grid of cells, each the size of the Set's largest asset.
 /// </summary>
 /// <param name="Columns">Cells across.</param>
 /// <param name="Rows">Cells down.</param>
-/// <param name="CellWidth">One cell's width — the Set's canvas width.</param>
-/// <param name="CellHeight">One cell's height — the Set's canvas height.</param>
+/// <param name="CellWidth">One cell's width: the widest asset's width.</param>
+/// <param name="CellHeight">One cell's height: the tallest asset's height.</param>
+/// <param name="Anchor">Where an asset smaller than its cell is drawn, or null when every asset is
+/// the cell's size. A Set whose recipes come in several sizes states
+/// <see cref="SheetGrid.BottomCenter"/>; see <see cref="SpriteSheet.CellOffset"/>.</param>
 /// <remarks>
-/// <b>The cell is the CANVAS, never a size the caller picks.</b> Every asset in a Set is the canvas
-/// size by construction — the CookBook fixes it and <c>Validator</c> checks every variant against
-/// it — so a cell that disagreed would mean either scaling the art or cropping it, and this project
-/// resamples nothing anywhere. A sheet is a stitch, not a render.
+/// <b>The cell is the LARGEST canvas, never a size the caller picks.</b> Every asset of one recipe
+/// is that recipe's canvas by construction, so a cell the size of the largest holds every asset
+/// whole: smaller ones are placed at the anchor and the rest of their cell stays transparent. A
+/// cell that disagreed would mean scaling the art or cropping it, and this project resamples
+/// nothing anywhere. A sheet is a stitch, not a render.
 /// </remarks>
-public record SpriteSheetLayout(int Columns, int Rows, int CellWidth, int CellHeight)
+public record SpriteSheetLayout(int Columns, int Rows, int CellWidth, int CellHeight, string? Anchor = null)
 {
     /// <summary>The finished sheet's width in pixels.</summary>
     public long Width => (long)Columns * CellWidth;
@@ -91,12 +95,27 @@ public static class SpriteSheet
     public const int MaxSide = 16_384;
 
     /// <summary>
+    /// Where an asset of the given size is drawn inside its cell, relative to the cell's top-left:
+    /// bottom-center, <c>((cellW - w) / 2, cellH - h)</c> in integer division, so an odd spare
+    /// column goes to the right.
+    /// </summary>
+    /// <param name="cellWidth">The cell's width.</param>
+    /// <param name="cellHeight">The cell's height.</param>
+    /// <param name="width">The asset's width.</param>
+    /// <param name="height">The asset's height.</param>
+    /// <returns>The offset. (0, 0) for an asset the cell's size, so a single-size sheet is unchanged.</returns>
+    /// <remarks>The ONE statement of the anchor: the same point a model's <c>bottom-center</c> pivot
+    /// names, so mixed-height assets stand on one floor line, which is what a sprite engine expects.</remarks>
+    public static Point CellOffset(int cellWidth, int cellHeight, int width, int height) =>
+        new((cellWidth - width) / 2, cellHeight - height);
+
+    /// <summary>
     /// The grid a Set falls into when nobody has chosen one: as square as it gets.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">An argument is not positive.</exception>
     /// <param name="count">How many assets.</param>
-    /// <param name="cellWidth">The canvas width.</param>
-    /// <param name="cellHeight">The canvas height.</param>
+    /// <param name="cellWidth">The cell width: the largest asset's width.</param>
+    /// <param name="cellHeight">The cell height: the largest asset's height.</param>
     /// <returns>A layout that holds every asset.</returns>
     /// <remarks>
     /// Square by COLUMN COUNT rather than by pixels, because a sheet is read as a grid of cells and
@@ -218,12 +237,12 @@ public static class SpriteSheet
 
             int column = i % layout.Columns;
             int row = i / layout.Columns;
-            var at = new Point(column * layout.CellWidth, row * layout.CellHeight);
-
             try
             {
                 using var asset = await ImageFormats.LoadAsync(items[i].ImagePath, cancellationToken)
                     .ConfigureAwait(false);
+                var offset = CellOffset(layout.CellWidth, layout.CellHeight, asset.Width, asset.Height);
+                var at = new Point(column * layout.CellWidth + offset.X, row * layout.CellHeight + offset.Y);
                 sheet.Mutate(ctx => ctx.DrawImage(asset, at, 1f));
             }
             catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException
@@ -245,7 +264,8 @@ public static class SpriteSheet
         // beside it (spec: the nfty-grid chunk). Count 0 cannot be expressed and has no cells to name.
         if (items.Count > 0)
         {
-            var grid = new SheetGrid(layout.Columns, layout.Rows, layout.CellWidth, layout.CellHeight, items.Count);
+            var grid = new SheetGrid(layout.Columns, layout.Rows, layout.CellWidth, layout.CellHeight, items.Count,
+                layout.Anchor);
             sheet.Metadata.GetPngMetadata().TextData.Add(
                 new PngTextData(SheetGrid.ChunkKeyword, grid.ToChunkText(), "", ""));
         }

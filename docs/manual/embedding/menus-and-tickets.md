@@ -33,6 +33,10 @@ ticket renders to the same pixels `nfty generate` would.
 **Loose** writes one PNG per variant: use it when a book's art would not fit one atlas (an atlas past
 the pixel ceiling is refused). The book is validated first; a broken book writes nothing.
 
+Recipes may differ in size. An atlas slot is the largest width by the largest height, each cell is
+drawn at its own size in its slot's top-left corner, and its rectangle keeps that size, so crop by
+the rectangle rather than by one size. `MenuBook.CanvasOf(recipeId)` tells you each Recipe's size.
+
 ## 2. Try it from the command line
 
 ```bash

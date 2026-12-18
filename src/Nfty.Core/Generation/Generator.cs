@@ -67,7 +67,6 @@ public static class Generator
         var (recipeById, menu) = Prepare(book, opts);
         var rolls = Rolls(book, opts, menu, existingDnas, startNumber, cancellationToken).ToList();
 
-        var canvas = book.Manifest.Canvas;
         var ingByRecipe = IngredientsByRecipe(recipeById);
         var assets = new GeneratedAsset[rolls.Count];
         var parallelism = opts.Parallelism ?? Parallelism.Default;
@@ -80,7 +79,8 @@ public static class Generator
             {
                 var (ticket, number) = rolls[i];
                 assets[i] = Render(
-                    canvas, recipeById[ticket.RecipeId], ingByRecipe[ticket.RecipeId], ticket, number,
+                    CookBookCanvas.Of(book.Manifest, recipeById[ticket.RecipeId].Manifest),
+                    recipeById[ticket.RecipeId], ingByRecipe[ticket.RecipeId], ticket, number,
                     imageConfig);
 
                 // A caller's IProgress handler is still invoked ONE AT A TIME, in increasing order,
@@ -285,14 +285,14 @@ public static class Generator
         IProgress<GenerationProgress>? progress,
         CancellationToken cancellationToken)
     {
-        var canvas = book.Manifest.Canvas;
         var ingByRecipe = IngredientsByRecipe(recipeById);
         int done = 0;
 
         foreach (var (ticket, number) in Rolls(book, opts, menu, existingDnas, startNumber, cancellationToken))
         {
             var asset = Render(
-                canvas, recipeById[ticket.RecipeId], ingByRecipe[ticket.RecipeId], ticket, number,
+                CookBookCanvas.Of(book.Manifest, recipeById[ticket.RecipeId].Manifest),
+                recipeById[ticket.RecipeId], ingByRecipe[ticket.RecipeId], ticket, number,
                 Parallelism.Sequential.ImageConfiguration(insideParallelBody: false));
             try
             {
@@ -397,7 +397,8 @@ public static class Generator
     /// layers as-is, and rebuilds the rich metadata (<see cref="TraitSelection"/>,
     /// <see cref="ColorRoll"/>, <see cref="AbsentLayer"/>) the roll itself has no reason to carry.
     /// </summary>
-    /// <param name="canvas">The book's canvas — every variant is validated against it.</param>
+    /// <param name="canvas">The rolled recipe's effective canvas (<see cref="CookBookCanvas.Of(CookBookManifest, RecipeManifest)"/>)
+    /// — every variant of that recipe is validated against it.</param>
     /// <param name="recipe">The rolled recipe, decoded.</param>
     /// <param name="ingById">That recipe's ingredients by id.</param>
     /// <param name="ticket">The roll to render.</param>

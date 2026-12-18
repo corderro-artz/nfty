@@ -19,7 +19,7 @@ Every word the manual uses with a special meaning, in alphabetical order. The ei
     [Upload to IPFS](../publishing/ipfs.md).
 
 **Canvas**
-:   The pixel size every drawing in a CookBook shares. Fixed when the book is created and permanent.
+:   The pixel size of a Recipe's drawings. A CookBook holds the default canvas; a Recipe may state its own (optional). Every drawing in a Recipe shares its canvas, which stays fixed while the Recipe holds art.
     See [Why nfty never resizes your art](../concepts/no-resizing.md).
 
 **Colorization**
@@ -38,7 +38,7 @@ Every word the manual uses with a special meaning, in alphabetical order. The ei
 :   To generate a Set from a CookBook.
 
 **CookBook** (`.cbk`)
-:   A whole project: canvas size, collection details, and a set of Recipes with weights.
+:   A whole project: default canvas size, collection details, and a set of Recipes with weights.
 
 **Custom**
 :   A layer kind: full-color art composited exactly as drawn, never recolored.

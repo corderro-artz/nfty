@@ -136,7 +136,7 @@ The rule says a striped background never appears with the big body. `--when` and
 
 ## 4. Assemble the CookBook
 
-`man/book.json` fixes the canvas, names the collection and weights each Recipe:
+`man/book.json` fixes the default canvas (the size every Recipe uses unless it states its own), names the collection and weights each Recipe:
 
 ```json
 {

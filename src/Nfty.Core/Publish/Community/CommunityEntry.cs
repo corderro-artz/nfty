@@ -7,9 +7,11 @@ namespace Nfty.Core.Publish.Community;
 public static class CommunitySchema
 {
     /// <summary>The oldest schema this build reads.</summary>
-    public const int Oldest = 1;
+    /// <remarks>2 since a CookBook may hold recipes at different sizes: an entry lists every
+    /// canvas its Set holds (<see cref="CommunityEntry.Canvases"/>), and no v1 list is kept.</remarks>
+    public const int Oldest = 2;
     /// <summary>The newest schema this build reads and writes.</summary>
-    public const int Current = 1;
+    public const int Current = 2;
 
     /// <summary>Refuses a version outside <see cref="Oldest"/>..<see cref="Current"/> by name, never misparsing it.</summary>
     /// <param name="version">The declared schema version.</param>
@@ -68,7 +70,8 @@ public static class CommunitySchema
         foreach (var e in entries)
             if (e is null || e.Slug is null || e.Owner?.Login is null || e.Repo is null || e.Release is null
                 || e.Name is null || e.Collection is null || e.Tags is null || e.Tags.Any(t => t is null)
-                || e.Canvas is null || e.Set?.Url is null || e.Set.Sha256 is null || e.Preview?.Url is null
+                || e.Canvases is null || e.Canvases.Count == 0 || e.Canvases.Any(c => c is null)
+                || e.Set?.Url is null || e.Set.Sha256 is null || e.Preview?.Url is null
                 || e.Preview.Sha256 is null || e.Fingerprint is null)
                 throw new InvalidDataException(ShareRules.ListDamaged);
     }
@@ -79,10 +82,23 @@ public static class CommunitySchema
 /// <param name="Login">The account name at the time of sharing.</param>
 public sealed record CommunityOwner(long Id, string Login);
 
-/// <summary>A shared Set's canvas.</summary>
+/// <summary>One canvas size a shared Set holds.</summary>
 /// <param name="Width">Width in pixels.</param>
 /// <param name="Height">Height in pixels.</param>
-public sealed record CommunityCanvas(int Width, int Height);
+public sealed record CommunityCanvas(int Width, int Height)
+{
+    /// <summary>The canonical list an entry carries: distinct, sorted by width then height.</summary>
+    /// <param name="sizes">The sizes, in any order, repeats allowed.</param>
+    /// <returns>The distinct sizes, sorted.</returns>
+    public static IReadOnlyList<CommunityCanvas> ListOf(IEnumerable<CommunityCanvas> sizes) =>
+        sizes.Distinct().OrderBy(c => c.Width).ThenBy(c => c.Height).ToList();
+
+    /// <summary>The largest width and the largest height across <paramref name="sizes"/>: the cell a sheet of them takes.</summary>
+    /// <param name="sizes">At least one size.</param>
+    /// <returns>The bounding size.</returns>
+    public static CommunityCanvas Largest(IReadOnlyList<CommunityCanvas> sizes) =>
+        new(sizes.Max(c => c.Width), sizes.Max(c => c.Height));
+}
 
 /// <summary>A file the entry points at.</summary>
 /// <param name="Url">Where it is downloaded from.</param>
@@ -100,7 +116,7 @@ public sealed record CommunityFile(string Url, long Size, string Sha256);
 /// <param name="Collection">The collection name the Set publishes.</param>
 /// <param name="Description">A short description.</param>
 /// <param name="Tags">Gallery tags.</param>
-/// <param name="Canvas">The canvas size.</param>
+/// <param name="Canvases">Every canvas size the Set holds, distinct, sorted by width then height; one entry unless the CookBook's recipes differ in size.</param>
 /// <param name="Assets">How many assets the Set holds.</param>
 /// <param name="Models">Whether the Set carries 3D models.</param>
 /// <param name="IncludesCookBook">Whether the source CookBook is inside.</param>
@@ -114,7 +130,7 @@ public sealed record CommunityFile(string Url, long Size, string Sha256);
 public sealed record CommunityEntry(
     int SchemaVersion, string Slug, CommunityOwner Owner, string Repo, string Release,
     string Name, string Collection, string Description, IReadOnlyList<string> Tags,
-    CommunityCanvas Canvas, int Assets, bool Models, bool IncludesCookBook, string? CookbookSha256,
+    IReadOnlyList<CommunityCanvas> Canvases, int Assets, bool Models, bool IncludesCookBook, string? CookbookSha256,
     CommunityFile Set, CommunityFile Preview, string Fingerprint, string NftyVersion,
     DateTimeOffset Created, DateTimeOffset Updated) : ISchemaVersioned
 {
@@ -122,14 +138,14 @@ public sealed record CommunityEntry(
     [JsonIgnore]
     public string Id => $"{Owner.Id}/{Slug}";
 
-    /// <summary>True when every shared field is equal; <see cref="Updated"/> is ignored and <see cref="Tags"/> compare as a sequence.</summary>
+    /// <summary>True when every shared field is equal; <see cref="Updated"/> is ignored; <see cref="Tags"/> and <see cref="Canvases"/> compare as sequences.</summary>
     /// <param name="a">One entry.</param>
     /// <param name="b">The other.</param>
     /// <returns>True when the two entries share the same fields.</returns>
     public static bool SameShare(CommunityEntry a, CommunityEntry b) =>
         a.SchemaVersion == b.SchemaVersion && a.Slug == b.Slug && a.Owner == b.Owner && a.Repo == b.Repo
         && a.Release == b.Release && a.Name == b.Name && a.Collection == b.Collection
-        && a.Description == b.Description && a.Tags.SequenceEqual(b.Tags) && a.Canvas == b.Canvas
+        && a.Description == b.Description && a.Tags.SequenceEqual(b.Tags) && a.Canvases.SequenceEqual(b.Canvases)
         && a.Assets == b.Assets && a.Models == b.Models && a.IncludesCookBook == b.IncludesCookBook
         && a.CookbookSha256 == b.CookbookSha256 && a.Set == b.Set && a.Preview == b.Preview
         && a.Fingerprint == b.Fingerprint && a.NftyVersion == b.NftyVersion && a.Created == b.Created;

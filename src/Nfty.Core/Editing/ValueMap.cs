@@ -39,7 +39,7 @@ public sealed class ValueMap : IEditSurface<GrayPixel>
         _alpha = new byte[width * height];
     }
 
-    /// <summary>A blank map at the CookBook's canvas size.</summary>
+    /// <summary>A blank map at the recipe's canvas size (<c>CookBookCanvas.Of</c>).</summary>
     /// <param name="canvas">The canvas to match.</param>
     /// <returns>A new map.</returns>
     public static ValueMap ForCanvas(Dimensions canvas) => new(canvas.Width, canvas.Height);

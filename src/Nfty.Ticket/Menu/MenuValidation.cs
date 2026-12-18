@@ -38,6 +38,11 @@ internal static class MenuValidation
             Id(recipe.Id, where);
             if (!recipeIds.Add(recipe.Id)) Fail(where, "has a duplicate recipe id");
             Weight(recipe.Weight, where);
+            // Duplicate ids threw above, so the lookup names this recipe and no other.
+            var canvas = book.CanvasOf(recipe.Id);
+            if (canvas.Width <= 0 || canvas.Height <= 0) Fail(where + " canvas", "dimensions must be positive");
+            if (recipe.Canvas is { } own && (long)own.Width * own.Height > Dimensions.MaxPixels)
+                Fail(where + " canvas", "is larger than a canvas may be");
             var layers = new Dictionary<string, MenuLayer>(StringComparer.Ordinal);
             foreach (var layer in recipe.Layers)
             {
@@ -54,8 +59,8 @@ internal static class MenuValidation
                     Weight(variant.Weight, l + $" variant '{variant.Id}'");
                     string key = MenuBook.CellKey(recipe.Id, layer.Id, variant.Id);
                     if (!cells.TryGetValue(key, out var cell)) Fail(l, $"has no art cell '{key}'");
-                    else if (cell.Width != book.Canvas.Width || cell.Height != book.Canvas.Height)
-                        Fail(l, $"art cell '{key}' dimensions differ from canvas");
+                    else if (cell.Width != canvas.Width || cell.Height != canvas.Height)
+                        Fail(l, $"art cell '{key}' dimensions differ from the recipe's canvas {canvas.Width}x{canvas.Height}");
                 }
                 Total(layer.Variants.OrderBy(v => v.Id, StringComparer.Ordinal).Select(v => v.Weight), l + " variant weight");
                 Color(layer, l);

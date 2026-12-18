@@ -452,7 +452,13 @@ public class DarkModeContrastTests
         yield return ("wizard-cookbook",
             new Views.NewCookBookView { DataContext = new NewCookBookViewModel(dialogs) { Name = "Vapor Pets", Symbol = "VP" } }, null);
         yield return ("wizard-recipe",
-            new Views.NewRecipeView { DataContext = new NewRecipeViewModel(dialogs, new[] { ("Fox", 45d) }) { Name = "Cat" } }, null);
+            new Views.NewRecipeView { DataContext = new NewRecipeViewModel(dialogs, new[] { ("Fox", 45d) }, new Nfty.Core.Model.Dimensions(32, 32)) { Name = "Cat", CanvasLinked = false, CanvasHeight = 48 } }, null);
+        // The Change size card at the book default, so its "Use book default" button is DISABLED -
+        // the dimmed ink the sweep exists to score.
+        yield return ("dialog-recipe-canvas", new Views.RecipeCanvasDialogView
+        {
+            DataContext = new RecipeCanvasDialogViewModel(dialogs, "Cat", null, new Nfty.Core.Model.Dimensions(32, 32)),
+        }, null);
         yield return ("wizard-ingredient",
             new Views.NewIngredientView { DataContext = new NewIngredientViewModel(dialogs) { Name = "Aura" } }, null);
 
@@ -772,7 +778,10 @@ public class DarkModeContrastTests
         // switched off, so scanning the resting panel scans text that is not being drawn - the exact
         // blind spot the rest of this file exists for.
         var (refKitchen, refDir) = IngredientEditorReferencesTests.TempKitchen(
-            ("shades", IngredientEditorReferencesTests.Canvas));
+            ("shades", IngredientEditorReferencesTests.Canvas),
+            // Another size: the unavailable row, dimmed ink scored in both themes. Sorts last so
+            // KitchenLayers[0] stays the usable one.
+            ("zbig", 32));
         var (refBook, refRecipe, refEyes) = IngredientEditorReferencesTests.FourLayerStack();
         var refVm = IngredientEditorReferencesTests.Editor(refEyes, refRecipe, refBook, refKitchen, dialogs);
         foreach (var id in new[] { "body", "accessory" })

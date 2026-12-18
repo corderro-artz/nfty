@@ -54,7 +54,7 @@ public sealed class CommunitySeenTests : IDisposable
     public void See_all_clears_every_mark()
     {
         var seen = Seen();
-        var index = new CommunityIndex(1, Start, [E("a", 1), E("b", 2)]);
+        var index = new CommunityIndex(CommunitySchema.Current, Start, [E("a", 1), E("b", 2)]);
         seen.SeeAll(index);
         Assert.Equal((0, 0), seen.Count(index));
     }
@@ -65,7 +65,7 @@ public sealed class CommunitySeenTests : IDisposable
         var seen = Seen();
         var upd = E("u", 1);
         seen.See(upd);
-        var index = new CommunityIndex(1, Start, [E("n1", 1), E("n2", 3), E("old", -3), E("u", 1, updatedDays: 4)]);
+        var index = new CommunityIndex(CommunitySchema.Current, Start, [E("n1", 1), E("n2", 3), E("old", -3), E("u", 1, updatedDays: 4)]);
         Assert.Equal((2, 1), seen.Count(index));
         Assert.Equal(2, index.Entries.Count(e => seen.MarkOf(e) == SeenMark.New));
     }

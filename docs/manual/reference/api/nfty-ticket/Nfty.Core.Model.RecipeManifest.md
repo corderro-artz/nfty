@@ -12,10 +12,10 @@ A complete template for one character type: which layers, in what order, and whi
 
 ## Constructors
 
-### RecipeManifest(string, string, IReadOnlyList&lt;string&gt;, IReadOnlyList&lt;IncompatibilityRule&gt;, int, IReadOnlyDictionary&lt;string, double&gt;?, bool) { #m-ctor-system-string-system-string-system-collections-ge-06caa3 }
+### RecipeManifest(string, string, IReadOnlyList&lt;string&gt;, IReadOnlyList&lt;IncompatibilityRule&gt;, int, IReadOnlyDictionary&lt;string, double&gt;?, bool, Dimensions?) { #m-ctor-system-string-system-string-system-collections-ge-df4087 }
 
 ```csharp
-public RecipeManifest(string Id, string Name, IReadOnlyList<string> LayerOrder, IReadOnlyList<IncompatibilityRule> Rules, int SchemaVersion = 2, IReadOnlyDictionary<string, double>? AbsentPercent = null, bool PartialAlpha = false);
+public RecipeManifest(string Id, string Name, IReadOnlyList<string> LayerOrder, IReadOnlyList<IncompatibilityRule> Rules, int SchemaVersion = 3, IReadOnlyDictionary<string, double>? AbsentPercent = null, bool PartialAlpha = false, Dimensions? Canvas = null);
 ```
 
 **Parameters**
@@ -27,6 +27,7 @@ public RecipeManifest(string Id, string Name, IReadOnlyList<string> LayerOrder, 
 - `SchemaVersion` (`int`) - The manifest format version; see [`Schema`](Nfty.Core.Model.Schema.md).
 - `AbsentPercent` (`IReadOnlyDictionary<string, double>?`) - How often each layer is left out entirely, as a PERCENT, keyed by ingredient id. A layer not named here always appears, which is why the whole dictionary is optional and null by default. **It lives on the Recipe, and it could not live anywhere else.** An `.igt` is a standalone file that a Kitchen hands to any project, so whether a Hat *appears* is not a property of the hat artwork — the same ingredient is guaranteed in one recipe and a chase item in another. This is the same shape [`CookBookManifest.RecipeWeights`](Nfty.Core.Model.CookBookManifest.md#p-recipeweights) already uses one level up: a dictionary on the parent, keyed by the child's id. **A percent, not a probability, and the unit is in the name.** 0..1 would mean a conversion at every boundary a human touches — the CLI option, the form field, the report — and each one is a chance to divide by a hundred twice or not at all. This converts exactly once, in the roller. **A chance, not an absent WEIGHT**, because a weight is unstable: store one and then double every variant weight, and the layer silently gets commoner without anyone touching it. A chance survives variant edits, which is what an author means by "15% of the time". 100 means the layer never appears — shelved without deleting, the same thing a recipe weight of 0 already means one level up. Added after schemaVersion 1 and therefore OPTIONAL with a null default, for the same reasons spelled out on [`CookBookManifest.TargetSupply`](Nfty.Core.Model.CookBookManifest.md#p-targetsupply): `Schema.Current` is deliberately NOT bumped.
 - `PartialAlpha` (`bool`) - Whether any variant under this manifest carries a partial-alpha pixel — the book-level value is what the UI calls "2D only". A listing cache: writers stamp it from the pixels on every write, and anything that decoded the pixels recomputes it rather than reading it.
+- `Canvas` (`Dimensions?`) - This recipe's own canvas, or null to use the CookBook's default ([`CookBookManifest.Canvas`](Nfty.Core.Model.CookBookManifest.md#p-canvas)). Every asset of one recipe has one size; recipes of one book may differ. Ask `CookBookCanvas.Of` for the effective size rather than reading this field: null is "the book's", never "no size". Added in schema 3, optional, and omitted from the JSON when null, so a book with no overrides writes exactly what schema 2 wrote.
 
 ## Properties
 
@@ -45,6 +46,14 @@ How often each layer is left out entirely, as a PERCENT, keyed by ingredient id.
 **A chance, not an absent WEIGHT**, because a weight is unstable: store one and then double every variant weight, and the layer silently gets commoner without anyone touching it. A chance survives variant edits, which is what an author means by "15% of the time".
 
 100 means the layer never appears — shelved without deleting, the same thing a recipe weight of 0 already means one level up. Added after schemaVersion 1 and therefore OPTIONAL with a null default, for the same reasons spelled out on [`CookBookManifest.TargetSupply`](Nfty.Core.Model.CookBookManifest.md#p-targetsupply): `Schema.Current` is deliberately NOT bumped.
+
+### Canvas { #p-canvas }
+
+```csharp
+public Dimensions? Canvas { get; init; }
+```
+
+This recipe's own canvas, or null to use the CookBook's default ([`CookBookManifest.Canvas`](Nfty.Core.Model.CookBookManifest.md#p-canvas)). Every asset of one recipe has one size; recipes of one book may differ. Ask `CookBookCanvas.Of` for the effective size rather than reading this field: null is "the book's", never "no size". Added in schema 3, optional, and omitted from the JSON when null, so a book with no overrides writes exactly what schema 2 wrote.
 
 ### HasOptionalLayers { #p-hasoptionallayers }
 

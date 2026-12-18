@@ -15,7 +15,7 @@ public class ShareProtectionTests
     private static CommunityIndex Index(params CommunityEntry[] entries) => new(1, DateTimeOffset.UnixEpoch, entries);
 
     private static PendingRecord Update(string slug, int n, bool closed = false, long owner = Me) =>
-        new(PendingRecord.ShareKind, 10 + n, "https://github.com/x/y/pull/" + (10 + n), slug, owner, "me", slug, 1, 8, 8, false, false, 1,
+        new(PendingRecord.ShareKind, 10 + n, "https://github.com/x/y/pull/" + (10 + n), slug, owner, "me", slug, 1, [new CommunityCanvas(8, 8)], false, false, 1,
             $"{slug}-v{n - 1}", null, true, false, DateTimeOffset.UnixEpoch, closed, [], $"{slug}-v{n}");
 
     [Fact]

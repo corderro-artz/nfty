@@ -264,7 +264,7 @@ public partial class KitchenShelfViewModel : ObservableObject
         {
             return kind switch
             {
-                KitchenItemKind.CookBook => FromBook(path, ArchivePeek.CookBook(path)),
+                KitchenItemKind.CookBook => FromBook(path, ArchivePeek.CookBookTree(path)),
                 KitchenItemKind.Recipe => FromRecipe(path, ArchivePeek.Recipe(path)),
                 _ => FromIngredient(path, ArchivePeek.Ingredient(path)),
             };
@@ -280,10 +280,12 @@ public partial class KitchenShelfViewModel : ObservableObject
         }
     }
 
-    private static KitchenCard FromBook(string path, CookBookManifest m) =>
-        new(path, m.Name,
-            $"{Count(m.RecipeWeights.Count, "recipe")} · {m.Canvas.Width}×{m.Canvas.Height}",
-            KitchenItemKind.CookBook, TwoDOnly: m.PartialAlpha);
+    // The nested recipe manifests, still no pixel: a recipe may state its own canvas, so the
+    // book's size is one size or "mixed sizes" and only the recipes can say which.
+    private static KitchenCard FromBook(string path, PeekedCookBook book) =>
+        new(path, book.Manifest.Name,
+            $"{Count(book.Manifest.RecipeWeights.Count, "recipe")} · {CanvasWords.Subtitle(CookBookCanvas.Distinct(book))}",
+            KitchenItemKind.CookBook, TwoDOnly: book.Manifest.PartialAlpha);
 
     private static KitchenCard FromRecipe(string path, RecipeManifest m) =>
         new(path, m.Name, Count(m.LayerOrder.Count, "layer"), KitchenItemKind.Recipe, TwoDOnly: m.PartialAlpha);

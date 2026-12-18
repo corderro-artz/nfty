@@ -272,6 +272,22 @@ public class ModalFitTests
             size.Height * ShellViewModel.BaseScale + Chrome);
     }
 
+    /// <summary>The Recipe pane's Change size card, with a long recipe name.</summary>
+    [AvaloniaFact]
+    public void The_change_size_card_fits_the_smallest_window()
+    {
+        var size = Measure(new Views.RecipeCanvasDialogView
+        {
+            DataContext = new RecipeCanvasDialogViewModel(new FakeDialogs(),
+                "A recipe with a rather long name for its card", new Nfty.Core.Model.Dimensions(16, 24),
+                new Nfty.Core.Model.Dimensions(1000, 1000)),
+        });
+
+        Fits("The change size card",
+            size.Width * ShellViewModel.BaseScale + 24,
+            size.Height * ShellViewModel.BaseScale + Chrome);
+    }
+
     /// <summary>
     /// A modal's footer band rounds its own bottom corners.
     /// </summary>
@@ -393,7 +409,8 @@ public class ModalFitTests
     public void New_recipe_fits_the_smallest_window_with_a_many_recipe_book()
     {
         var siblings = Enumerable.Range(1, 12).Select(i => ($"Recipe number {i}", 100.0)).ToList();
-        var vm = new NewRecipeViewModel(new FakeDialogs(), siblings) { Name = "Cat" };
+        // With a book canvas, so the CANVAS field is drawn too: the wizard opened from the Explorer.
+        var vm = new NewRecipeViewModel(new FakeDialogs(), siblings, new Nfty.Core.Model.Dimensions(32, 32)) { Name = "Cat" };
         Assert.True(vm.ShowShare, "the fixture no longer reaches the mix legend");
         var view = new Views.NewRecipeView { DataContext = vm };
         var pageW = ShellViewModel.MinWindowWidth / ShellViewModel.BaseScale;

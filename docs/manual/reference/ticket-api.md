@@ -15,6 +15,7 @@ signatures, is in the [API reference](api/index.md). For worked examples that co
 | `MenuArchive.Depth(cellKey)` | The variant's `DepthMap`, or `null` when it has none. |
 | `MenuArchive.Layer(recipeId, ingredientId)` | One layer's definition. |
 | `MenuBook.CellKey(recipeId, ingredientId, variantId)` | The key for a cell. |
+| `MenuBook.CanvasOf(recipeId)` | A Recipe's effective canvas: its own when it states one, else the Menu's `Canvas`. Throws `KeyNotFoundException` for an unknown id. |
 | `Ticketer.Prepare(MenuBook)` | Resolves draw order and weight totals once into a `PreparedMenu`. Reuse it. |
 | `Ticketer.TryRoll(PreparedMenu, IRng)` | Rolls one asset. Returns `null` when the rules reject the selection. |
 | `AssetTicket` | `Dna`, `RecipeId` and `Layers`. Each `TicketLayer` carries ids, the rolled `Hue` and `Sat`, `Model`, `Kind` and the quantize steps. |

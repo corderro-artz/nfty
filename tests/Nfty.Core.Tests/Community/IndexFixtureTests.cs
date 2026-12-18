@@ -16,22 +16,24 @@ public class IndexFixtureTests
         return dir?.FullName ?? throw new InvalidOperationException("nfty.sln not found above the test binary.");
     }
 
-    /// <summary>The three entries the Python fixture is built from: an out-of-order list, a non-ASCII name, an offset date, no book hash.</summary>
+    /// <summary>The three entries the Python fixture is built from: an out-of-order list, a non-ASCII name, an offset date, no book hash,
+    /// and one Set whose recipes differ in size (three canvases).</summary>
     public static CommunityIndex Fixture()
     {
         var t = new DateTimeOffset(2026, 11, 9, 14, 2, 0, TimeSpan.Zero);
         CommunityEntry E(long id, string login, string slug, string name, string description, string? book,
-            DateTimeOffset created, DateTimeOffset updated, params string[] tags) =>
-            new(1, slug, new CommunityOwner(id, login), $"{login}/nfty-public", $"{slug}-v1", name, name, description, tags,
-                new CommunityCanvas(32, 32), 600, book is not null, book is not null, book,
+            DateTimeOffset created, DateTimeOffset updated, IReadOnlyList<CommunityCanvas>? canvases, params string[] tags) =>
+            new(CommunitySchema.Current, slug, new CommunityOwner(id, login), $"{login}/nfty-public", $"{slug}-v1", name, name, description, tags,
+                canvases ?? [new CommunityCanvas(32, 32)], 600, book is not null, book is not null, book,
                 new CommunityFile($"https://github.com/{login}/nfty-public/releases/download/{slug}-v1/{slug}.set", 4194304, new string('a', 64)),
                 new CommunityFile($"https://github.com/{login}/nfty-public/releases/download/{slug}-v1/preview.png", 81920, new string('b', 64)),
                 new string('c', 64), "2.5.0", created, updated);
-        return new CommunityIndex(1, new DateTimeOffset(2026, 11, 9, 14, 10, 0, TimeSpan.Zero), new[]
+        return new CommunityIndex(CommunitySchema.Current, new DateTimeOffset(2026, 11, 9, 14, 10, 0, TimeSpan.Zero), new[]
         {
-            E(1234567, "someone", "vapor-chests", "Vapor Chests", "Chests & strongboxes, 29 drawings <3 + more.", new string('d', 64), t, t, "props", "pixel-art"),
-            E(42, "ann", "cafe-cats", "Café Cats", "Naïve \"cats\" \\ it's ☃ \U0001F408 `x` \u007F \u0001.", null, t.AddDays(-3), t.AddHours(5).ToOffset(TimeSpan.FromHours(2)).AddTicks(1230000), "animals"),
-            E(1234567, "someone", "bones", "Bones", "", null, t, t),
+            E(1234567, "someone", "vapor-chests", "Vapor Chests", "Chests & strongboxes, 29 drawings <3 + more.", new string('d', 64), t, t, null, "props", "pixel-art"),
+            E(42, "ann", "cafe-cats", "Café Cats", "Naïve \"cats\" \\ it's ☃ \U0001F408 `x` \u007F \u0001.", null, t.AddDays(-3), t.AddHours(5).ToOffset(TimeSpan.FromHours(2)).AddTicks(1230000), null, "animals"),
+            E(1234567, "someone", "bones", "Bones", "", null, t, t,
+                [new CommunityCanvas(16, 16), new CommunityCanvas(32, 32), new CommunityCanvas(32, 48)]),
         });
     }
 

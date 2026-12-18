@@ -174,7 +174,7 @@ public static partial class PublicRepoScan
             catch (InvalidDataException) { manifest = null; }
             catch (UnsupportedSchemaVersionException ex)
             {
-                throw new CommunityException(ex.Found > ex.Supported ? ShareRules.RepoNewerNfty : ShareRules.RepoNotOurs);
+                throw new CommunityException(ex.Found > ex.Supported ? ShareRules.RepoNewerNfty : ex.Found >= 1 ? ShareRules.RepoOlderNfty : ShareRules.RepoNotOurs);
             }
         }
         return new RepoSnapshot(repo, tree, branches, releases, tags, manifest, protectedTags);

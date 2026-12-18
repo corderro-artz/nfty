@@ -126,7 +126,7 @@ public static partial class ShareCheck
     }
 
     private static ShareFacts Refuse(params string[] problems) =>
-        new(problems, 0, 0, 0, false, false, null, "", "", "");
+        new(problems, 0, [], false, false, null, "", "", "");
 
     private static ShareFacts Judge(string setPath, LoadedSet set, string fileSha, CancellationToken ct)
     {
@@ -142,18 +142,28 @@ public static partial class ShareCheck
         var ordered = items.OrderBy(i => i.Number).ToList();
         var problems = new List<string>();
 
+        // Each picture is held to ITS RECIPE's size: set.json's canvases block when the Set is mixed,
+        // else the first picture's size for every recipe (what a Set with one size has always meant).
         if (!TryIdentify(ordered[0].ImagePath, out int width, out int height))
             return Refuse(ShareRules.ImageUnreadable(Path.GetFileName(ordered[0].ImagePath)));
-        if (width > ShareRules.MaxCanvas || height > ShareRules.MaxCanvas)
-            return Refuse(ShareRules.CanvasTooLarge(width, height));
+        var first = new CommunityCanvas(width, height);
+        var recorded = SetCanvases.Read(manifest.Canvases);
+        CommunityCanvas Expected(SetItem item) =>
+            recorded.TryGetValue(item.Recipe, out var d) ? new CommunityCanvas(d.Width, d.Height) : first;
 
-        foreach (var item in ordered.Skip(1))
+        var canvases = CommunityCanvas.ListOf(ordered.Select(Expected));
+        if (canvases.FirstOrDefault(c => c.Width > ShareRules.MaxCanvas || c.Height > ShareRules.MaxCanvas) is { } big)
+            return Refuse(ShareRules.CanvasTooLarge(big.Width, big.Height));
+
+        foreach (var item in ordered)
         {
             ct.ThrowIfCancellationRequested();
             if (problems.Count >= MaxStrayReports) break;
             string name = Path.GetFileName(item.ImagePath);
-            if (!TryIdentify(item.ImagePath, out int w, out int h)) problems.Add(ShareRules.ImageUnreadable(name));
-            else if (w != width || h != height) problems.Add(ShareRules.ImageWrongSize(name));
+            var want = Expected(item);
+            int w = width, h = height;
+            if (!ReferenceEquals(item, ordered[0]) && !TryIdentify(item.ImagePath, out w, out h)) problems.Add(ShareRules.ImageUnreadable(name));
+            else if (w != want.Width || h != want.Height) problems.Add(ShareRules.ImageWrongSize(name));
         }
         if (problems.Count > 0) return Refuse([.. problems]);
 
@@ -177,7 +187,7 @@ public static partial class ShareCheck
         string fingerprint = Convert.ToHexStringLower(SHA256.HashData(
             Encoding.UTF8.GetBytes(string.Join('\n', ordered.Select(i => i.Dna)))));
 
-        return new ShareFacts([], ordered.Count, width, height, manifest.Models is not null, book,
+        return new ShareFacts([], ordered.Count, canvases, manifest.Models is not null, book,
             manifest.CookbookSha256, manifest.Name, fingerprint, fileSha);
     }
 

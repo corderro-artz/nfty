@@ -49,6 +49,8 @@ public record MenuLayer(
 /// <param name="Rules">Its incompatibility rules.</param>
 /// <param name="AbsentPercent">How often each layer is left out, keyed by ingredient id. A layer
 /// absent from this map always appears.</param>
+/// <param name="Canvas">The size this recipe's assets are drawn at, or null when it states none
+/// and takes <see cref="MenuBook.Canvas"/>. Read it through <see cref="MenuBook.CanvasOf"/>.</param>
 public record MenuRecipe(
     string Id,
     string Name,
@@ -56,7 +58,8 @@ public record MenuRecipe(
     IReadOnlyList<string> LayerOrder,
     IReadOnlyList<MenuLayer> Layers,
     IReadOnlyList<IncompatibilityRule> Rules,
-    IReadOnlyDictionary<string, double> AbsentPercent)
+    IReadOnlyDictionary<string, double> AbsentPercent,
+    Dimensions? Canvas = null)
 {
     /// <summary>How often <paramref name="ingredientId"/> is left out of this recipe, 0..100.</summary>
     /// <param name="ingredientId">The layer to ask about.</param>
@@ -72,7 +75,8 @@ public record MenuRecipe(
 /// <param name="MenuSchemaVersion">The Menu schema this was written against.</param>
 /// <param name="SourceCookBookSha256">The hash of the <c>.cbk</c> this came from, or null when it
 /// was built from a book that never came from a file. Null means "cannot tell", never "differs".</param>
-/// <param name="Canvas">The canvas every variant shares.</param>
+/// <param name="Canvas">The default canvas: the size of every recipe that states none. A recipe
+/// may state its own (<see cref="MenuRecipe.Canvas"/>); ask <see cref="CanvasOf"/>.</param>
 /// <param name="CollectionName">What assets are published as — <c>"{name} #{n}"</c>.</param>
 /// <param name="CollectionSymbol">The collection's symbol.</param>
 /// <param name="Recipes">Its recipes.</param>
@@ -107,6 +111,18 @@ public record MenuBook(
     MenuArt Art,
     bool PartialAlpha = false)
 {
+    /// <summary>The size a recipe's assets are drawn at: its own canvas when it states one, else
+    /// <see cref="Canvas"/>.</summary>
+    /// <param name="recipeId">The recipe to ask about.</param>
+    /// <returns>The effective canvas.</returns>
+    /// <exception cref="KeyNotFoundException">No recipe has that id.</exception>
+    public Dimensions CanvasOf(string recipeId)
+    {
+        foreach (var r in Recipes)
+            if (string.Equals(r.Id, recipeId, StringComparison.Ordinal)) return r.Canvas ?? Canvas;
+        throw new KeyNotFoundException($"Menu has no recipe '{recipeId}'.");
+    }
+
     /// <summary>
     /// The key one variant's art is stored under.
     /// </summary>

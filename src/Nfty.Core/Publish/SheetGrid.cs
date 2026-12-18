@@ -16,6 +16,10 @@ namespace Nfty.Core.Publish;
 /// <param name="CellWidth">One cell's width in pixels.</param>
 /// <param name="CellHeight">One cell's height in pixels.</param>
 /// <param name="Count">How many cells hold a picture, in reading order; the rest are empty.</param>
+/// <param name="Anchor">Where a picture smaller than its cell sits inside it, or null when every
+/// picture fills its cell. Only a sheet of mixed-size assets states one (<see cref="BottomCenter"/>):
+/// the key is written only then, so a single-size sheet's chunk is byte-identical to one written
+/// before the key existed.</param>
 /// <remarks>
 /// <para><b>The grid travels IN the file</b>, as a <c>tEXt</c> chunk named <c>nfty-grid</c>, so a
 /// sheet handed to somebody else (or reopened next week) still knows how to slice itself with
@@ -25,16 +29,23 @@ namespace Nfty.Core.Publish;
 /// ignored so a later build can add one without making this one refuse the sheet; every number
 /// must be a positive invariant integer, and a count past the grid's capacity is malformed.</para>
 /// </remarks>
-public sealed record SheetGrid(int Columns, int Rows, int CellWidth, int CellHeight, int Count)
+public sealed record SheetGrid(int Columns, int Rows, int CellWidth, int CellHeight, int Count,
+    string? Anchor = null)
 {
     /// <summary>The PNG text keyword the grid is stored under.</summary>
     public const string ChunkKeyword = "nfty-grid";
 
-    /// <summary>The grid as chunk text: <c>cols=8;rows=4;cell=64x64;count=29</c>.</summary>
+    /// <summary>The anchor a mixed-size sheet places its pictures at: centered across the cell, standing
+    /// on its bottom edge, the same point a model's <c>bottom-center</c> pivot names.</summary>
+    public const string BottomCenter = "bottom-center";
+
+    /// <summary>The grid as chunk text: <c>cols=8;rows=4;cell=64x64;count=29</c>, with
+    /// <c>;anchor=bottom-center</c> after it only when <see cref="Anchor"/> is set.</summary>
     /// <returns>The text, invariant, with the keys in this fixed order so the bytes never vary.</returns>
     public string ToChunkText() =>
         string.Create(CultureInfo.InvariantCulture,
-            $"cols={Columns};rows={Rows};cell={CellWidth}x{CellHeight};count={Count}");
+            $"cols={Columns};rows={Rows};cell={CellWidth}x{CellHeight};count={Count}")
+        + (Anchor is null ? "" : ";anchor=" + Anchor);
 
     /// <summary>Whether the grid's cells stay inside a picture: its columns and rows of cells fit the width and height, and it holds as many cells as it claims.</summary>
     /// <param name="width">The picture's width.</param>
@@ -53,6 +64,7 @@ public sealed record SheetGrid(int Columns, int Rows, int CellWidth, int CellHei
         if (string.IsNullOrWhiteSpace(text)) return null;
 
         int? cols = null, rows = null, count = null, cw = null, ch = null;
+        string? anchor = null;
         foreach (string part in text.Split(';'))
         {
             int eq = part.IndexOf('=', StringComparison.Ordinal);
@@ -70,12 +82,18 @@ public sealed record SheetGrid(int Columns, int Rows, int CellWidth, int CellHei
                     ch = PositiveInt(wh[1]);
                     if (cw is null || ch is null) return null;
                     break;
+                // Kept verbatim: an anchor this build does not know still leaves every cell
+                // addressable, so it is no reason to refuse the grid.
+                case "anchor":
+                    if (value.Length == 0) return null;
+                    anchor = value;
+                    break;
             }
         }
 
         if (cols is null || rows is null || count is null || cw is null || ch is null) return null;
         if ((long)count.Value > (long)cols.Value * rows.Value) return null;
-        return new SheetGrid(cols.Value, rows.Value, cw.Value, ch.Value, count.Value);
+        return new SheetGrid(cols.Value, rows.Value, cw.Value, ch.Value, count.Value, anchor);
     }
 
     private static int? PositiveInt(string s) =>
@@ -285,10 +303,19 @@ public sealed record SheetGrid(int Columns, int Rows, int CellWidth, int CellHei
     /// instead of being rounded to 8-bit. Saves beside the file and moves over it, so a failure
     /// leaves the original untouched; the temp is removed either way. I/O errors propagate: the
     /// caller decides whether "could not write" means "keep the grid for the session".
+    /// <para><b>An anchor already recorded survives a rewrite at the same cell size.</b> The grid
+    /// builders (<see cref="Detect"/>, <see cref="TryFromColumnsRows"/>, <see cref="TryFromCellSize"/>)
+    /// see pixels, not how a mixed-size Set was packed, so a grid they make carries none; the file's
+    /// own <c>anchor=</c> still describes those cells, and dropping it would lose the one fact that
+    /// says where each smaller asset sits. A grid that states an anchor, or changes the cell size,
+    /// is written as given.</para>
     /// </remarks>
     public static long WriteInto(string pngPath, SheetGrid grid)
     {
         ArgumentNullException.ThrowIfNull(grid);
+        if (grid.Anchor is null && Read(pngPath) is { Anchor: { } kept } old
+            && old.CellWidth == grid.CellWidth && old.CellHeight == grid.CellHeight)
+            grid = grid with { Anchor = kept };
         return Rewrite(pngPath, grid);
     }
 

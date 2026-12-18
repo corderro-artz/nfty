@@ -15,7 +15,7 @@ The community gallery's schema range. Same contract as the archive manifests: ev
 ### Current { #f-current }
 
 ```csharp
-public const int Current = 1;
+public const int Current = 2;
 ```
 
 The newest schema this build reads and writes.
@@ -23,10 +23,14 @@ The newest schema this build reads and writes.
 ### Oldest { #f-oldest }
 
 ```csharp
-public const int Oldest = 1;
+public const int Oldest = 2;
 ```
 
 The oldest schema this build reads.
+
+**Remarks**
+
+2 since a CookBook may hold recipes at different sizes: an entry lists every canvas its Set holds ([`CommunityEntry.Canvases`](Nfty.Core.Publish.Community.CommunityEntry.md#p-canvases)), and no v1 list is kept.
 
 ## Methods
 

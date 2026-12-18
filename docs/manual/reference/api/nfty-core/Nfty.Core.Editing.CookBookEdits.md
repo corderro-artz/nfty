@@ -12,6 +12,27 @@ Splices an edited ingredient back into a loaded cookbook. Returns a new graph th
 
 ## Methods
 
+### AdoptCanvas(LoadedCookBook, LoadedRecipe) { #m-adoptcanvas-nfty-core-formats-loadedcookbook-nfty-core-ada9d1 }
+
+```csharp
+public static (LoadedRecipe, Dimensions?) AdoptCanvas(LoadedCookBook book, LoadedRecipe incoming);
+```
+
+Adopts a recipe joining a book at its art's own size, so a loose part of any size joins without a picture being touched.
+
+**Parameters**
+
+- `book` (`LoadedCookBook`) - The book the recipe joins; read for its default canvas only.
+- `incoming` (`LoadedRecipe`) - The recipe being added.
+
+**Returns.** The recipe to add, and the size stamped onto it — null when nothing was stamped, so a caller can say "adopted at WxH" exactly when it happened.
+
+**Remarks**
+
+A recipe that states a canvas keeps it. One that states none, whose variant images all share one size different from the book's default, gets [`RecipeManifest.Canvas`](../nfty-ticket/Nfty.Core.Model.RecipeManifest.md#p-canvas) stamped to that size. Art equal to the default stamps nothing (the book stays override-free), and art that does not share one size — or no art at all — stamps nothing either: the `Validator` reports the first, and the second fits any canvas.
+
+The returned recipe SHARES `incoming`'s ingredients (and their images): dispose one of the two, never both.
+
 ### EditIdentity(LoadedCookBook, string, Collection, int?) { #m-editidentity-nfty-core-formats-loadedcookbook-system-s-88465c }
 
 ```csharp
@@ -181,6 +202,34 @@ Replaces the swatches the book carries.
 - `swatches` (`IReadOnlyList<string>`) - Prefixed color specs (`hex:d6249f`), in order. An empty list stores null ("the book has never saved a palette") rather than an empty array, so a book with no swatches is written the way every book before the field was.
 
 **Returns.** A NEW graph SHARING every image. Nothing is disposed.
+
+### SetRecipeCanvas(LoadedCookBook, string, Dimensions?) { #m-setrecipecanvas-nfty-core-formats-loadedcookbook-syste-9c0d02 }
+
+```csharp
+public static LoadedCookBook SetRecipeCanvas(LoadedCookBook book, string recipeId, Dimensions? canvas);
+```
+
+Sets (or clears) one recipe's own canvas.
+
+**Parameters**
+
+- `book` (`LoadedCookBook`) - The book to edit; not modified.
+- `recipeId` (`string`) - The recipe whose canvas changes.
+- `canvas` (`Dimensions?`) - The recipe's own canvas, or null to use the book's default.
+
+**Returns.** A new book SHARING every image of the old one, like the rest of this class.
+
+**Exceptions**
+
+- `KeyNotFoundException` - No recipe has `recipeId`.
+- `ArgumentOutOfRangeException` - `canvas` is not positive on both sides, or exceeds [`Dimensions.MaxPixels`](../nfty-ticket/Nfty.Core.Model.Dimensions.md#f-maxpixels).
+- `InvalidOperationException` - The recipe holds art of another size; the message names the recipe, both sizes, and why.
+
+**Remarks**
+
+nfty never resizes art, so the change is REFUSED when any variant of the recipe would not match the new effective canvas. That covers both directions: stating a size the art is not, and clearing back to the book's default (`canvas` null) when the art is not the default size. An empty recipe — no variant images — changes freely.
+
+The value is stored as given: a canvas equal to the book's default is kept explicit. A caller that means "the default" passes null.
 
 ### SetRecipeWeight(LoadedCookBook, string, double) { #m-setrecipeweight-nfty-core-formats-loadedcookbook-syste-fa396d }
 

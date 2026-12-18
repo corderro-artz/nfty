@@ -7,13 +7,12 @@ namespace Nfty.App.Services;
 /// the page can draw a tile for a share the gallery does not list yet.</summary>
 /// <param name="Name">The listing's name.</param>
 /// <param name="Assets">How many assets the Set holds.</param>
-/// <param name="Width">The canvas width.</param>
-/// <param name="Height">The canvas height.</param>
+/// <param name="Canvases">Every canvas size the Set holds, distinct and sorted.</param>
 /// <param name="Models">Whether the Set carries 3D models.</param>
 /// <param name="IncludesCookBook">Whether the CookBook ships inside.</param>
 /// <param name="SetBytes">The packed Set's size.</param>
 /// <param name="ListedAtSubmit">Whether the gallery already lists this share (an update), so its existing tile stands for it.</param>
-public sealed record ShareRunInfo(string Name, int Assets, int Width, int Height, bool Models, bool IncludesCookBook,
+public sealed record ShareRunInfo(string Name, int Assets, IReadOnlyList<CommunityCanvas> Canvases, bool Models, bool IncludesCookBook,
     long SetBytes, bool ListedAtSubmit);
 
 /// <summary>GitHub, as the share run, the unshare and the page's pending check use it. A seam so tests script every outcome and
@@ -206,7 +205,7 @@ public sealed class CommunitySharing : ICommunitySharing
             var result = await _backend.ShareAsync(request, protectedTags, progress, ct).ConfigureAwait(false);
 
             Add(new PendingRecord(PendingRecord.ShareKind, result.PullNumber, result.PullUrl.ToString(), result.Slug, owner, login,
-                info.Name, info.Assets, info.Width, info.Height, info.Models, info.IncludesCookBook, info.SetBytes,
+                info.Name, info.Assets, info.Canvases, info.Models, info.IncludesCookBook, info.SetBytes,
                 result.Pending.SupersededTag, result.Pending.ReplacedTag, info.ListedAtSubmit, false, _clock(), false, [], result.Tag));
             return result;
         }
@@ -223,7 +222,7 @@ public sealed class CommunitySharing : ICommunitySharing
             string login = _account.Login ?? throw new CommunityException(ShareRules.NotConnected);
             int number = await _backend.UnshareAsync(entry.Slug, ct).ConfigureAwait(false);
             var record = new PendingRecord(PendingRecord.UnshareKind, number, _backend.PullUrl(number).ToString(), entry.Slug,
-                entry.Owner.Id, login, entry.Name, entry.Assets, entry.Canvas.Width, entry.Canvas.Height, entry.Models,
+                entry.Owner.Id, login, entry.Name, entry.Assets, entry.Canvases, entry.Models,
                 entry.IncludesCookBook, entry.Set.Size, null, entry.Release.Length > 0 ? entry.Release : null, true, false, _clock(), false, []);
             Add(record);
             return record;

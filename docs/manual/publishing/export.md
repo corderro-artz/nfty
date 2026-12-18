@@ -43,7 +43,8 @@ The export is named after the **collection** (`Chest Demo.set`), not the folder 
   reaches a model's texture.
 - **The spritesheet** lays assets left to right, top to bottom in set-number order, so cell `n` is asset
   `n+1`, and records its grid inside the PNG. It is limited to 16,384 pixels a side; nfty states the
-  numbers before it starts rather than running out of memory. A missing asset leaves its cell empty.
+  numbers before it starts rather than running out of memory. A missing asset leaves its cell empty. If the Set's Recipes differ in size, the cell is the largest
+  size and smaller assets sit bottom-center in it (see [Rise a spritesheet](../app/spritesheets.md#sheets-of-mixed-sizes)).
 
 ## From the command line
 

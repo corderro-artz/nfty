@@ -137,7 +137,7 @@ public class SchemaVersionTests
         var loaded = CookBookArchive.Read(path);
 
         Assert.Equal(Schema.Current, loaded.Manifest.SchemaVersion);
-        Assert.Equal(2, loaded.Manifest.SchemaVersion);
+        Assert.Equal(3, loaded.Manifest.SchemaVersion);
         Assert.Equal("VaporPets", loaded.Manifest.Name);
     }
 }

@@ -100,8 +100,7 @@ public class ShareCheckSetTests : IDisposable
 
         Assert.Empty(facts.Problems);
         Assert.Equal(2, facts.Assets);
-        Assert.Equal(4, facts.Width);
-        Assert.Equal(4, facts.Height);
+        Assert.Equal([new CommunityCanvas(4, 4)], facts.Canvases);
         Assert.False(facts.Models);
         Assert.False(facts.IncludesCookBook);
         Assert.Null(facts.CookbookSha256);
@@ -157,7 +156,7 @@ public class ShareCheckSetTests : IDisposable
         string path = Export(CookFolder(book, 2), new ExportOptions());
         var facts = await ShareCheck.CheckAsync(path);
         Assert.Empty(facts.Problems);
-        Assert.Equal(512, facts.Width);
+        Assert.Equal([new CommunityCanvas(512, 512)], facts.Canvases);
     }
 
     [Fact]

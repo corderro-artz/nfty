@@ -25,7 +25,7 @@ The `seal.json` at the top of a sealed export — **plaintext, deliberately**.
 ### SealManifest(string, string, int, string?, SealPolicy, string, SealKdf, SealCipher, int) { #m-ctor-system-string-system-string-system-int32-system-s-ef291c }
 
 ```csharp
-public SealManifest(string SealId, string Collection, int Count, string? Note, SealPolicy Policy, string PolicyMac, SealKdf Kdf, SealCipher Cipher, int SchemaVersion = 2);
+public SealManifest(string SealId, string Collection, int Count, string? Note, SealPolicy Policy, string PolicyMac, SealKdf Kdf, SealCipher Cipher, int SchemaVersion = 3);
 ```
 
 **Parameters**

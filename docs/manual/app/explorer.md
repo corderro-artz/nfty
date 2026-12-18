@@ -49,7 +49,7 @@ Select the book (the root) to see it.
 
 | Part | Shows |
 |---|---|
-| **Identity card** | The book's name, the name assets are published under (`mints as Chest Demo #1`), description, symbol, canvas size, colorize model, and **status**. The status chip opens the full validity report. The gear opens **Book settings**. |
+| **Identity card** | The book's name, the name assets are published under (`mints as Chest Demo #1`), description, symbol, canvas size (`3 sizes` when its Recipes differ; the tooltip lists each Recipe's), colorize model, and **status**. The status chip opens the full validity report. The gear opens **Book settings**. |
 | **RECIPES / LAYERS / VARIANTS** | Counts. |
 | **UNIQUE DNA** | How many distinct assets the book can produce. See [How uniqueness is decided](../concepts/uniqueness.md). The tooltip has every digit. |
 | **TARGET SUPPLY** | How many you mean to mint, against the unique DNA figure. The bar turns to a warning color when the target is larger than the space. |
@@ -66,8 +66,8 @@ error.
 
 ### Book settings
 
-![The Book settings card: names, symbol, target supply, description, recipe weights and the palette](../images/book-settings-light.png#only-light)
-![The Book settings card: names, symbol, target supply, description, recipe weights and the palette](../images/book-settings-dark.png#only-dark)
+![The Book settings card: names, symbol, target supply, description, recipes (weight and size) and the palette](../images/book-settings-light.png#only-light)
+![The Book settings card: names, symbol, target supply, description, recipes (weight and size) and the palette](../images/book-settings-dark.png#only-dark)
 
 | Field | Means |
 |---|---|
@@ -75,7 +75,7 @@ error.
 | **COLLECTION NAME** | What every asset is published as (`<name> #1`) and what an export is named after. |
 | **SYMBOL**, **DESCRIPTION** | Collection metadata, written into exports and `collection.json`. |
 | **TARGET SUPPLY** | How many you intend to mint: **1–999,999,999**, or **None**. Declarative: it never limits a cook. |
-| **RECIPE WEIGHTS** | Each Recipe's roll weight and resulting share. `0` shelves a Recipe. |
+| **RECIPES** | The book's default canvas (`default 32 × 32`, read-only), then each Recipe's roll weight, **size** and resulting share. A size in muted ink follows the default; full ink means the Recipe states its own. `0` weight shelves a Recipe. |
 | **PALETTE** | Swatches stored in the book, so they travel with it. **Add the editor's saved palette** copies yours in. |
 
 Names, symbol, description and supply do not change rolled selections or DNA; Recipe weights can.
@@ -92,8 +92,18 @@ unlocked.
 | **Identity card** | The Recipe's name (click it to rename), a rolled preview of this character, each layer's contribution multiplied out and the Recipe's **unique DNA**. Under the preview, three icon buttons: the **die** rolls another sample (++ctrl+r++), **Rise** opens the roll on the [Rise page](rise-a-recipe.md) (++ctrl+shift+r++), and **pop out** opens the same roll in a [viewer](viewer.md) window. |
 | **LAYERS** | The stack in paint order: `1` paints first and sits furthest back. Each row shows a thumbnail of the layer's first variant, its kind and variant count. Unlocked, rows gain a drag grip; only the grip starts a drag. **OPTIONAL LAYERS** adds the **ABSENT** column. |
 | **RULES** | This Recipe's rules, with **ALL / NEVER / ALWAYS** filters and **+** to add one. See [Rules](rules.md). |
+| **Size** | Beside the layer, variant and rule counts: the Recipe's canvas, `32 × 48`. A muted `default` means the Recipe states no size of its own and follows the book's. |
+| **Change size…** | Sets the Recipe's canvas, or puts it back on the book's default. Available only while the Recipe holds no art: nfty never resizes a picture, so remove the layers first. |
 
 The layer table is never sorted by column: its order *is* the paint order.
+
+### Recipe sizes
+
+Each Recipe may have its own canvas, so one CookBook can cook a Set of mixed sizes. The book keeps a
+**default canvas**: a new Recipe starts at it, and the **New Recipe** form's **CANVAS** field is
+filled with it. Leave the field at the default and the Recipe follows the book; type another size
+and the Recipe keeps its own. Importing a `.rcp` whose art is another size keeps that size; the
+status bar says so.
 
 ## The Ingredient panel
 

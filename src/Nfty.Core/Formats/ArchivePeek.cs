@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using Nfty.Core.Imaging;
 using Nfty.Core.Model;
 
 namespace Nfty.Core.Formats;
@@ -103,6 +104,43 @@ public static class ArchivePeek
                 ? ArchiveIo.ReadNested(zip, $"ingredients/{ingredientId}.igt",
                     igt => ArchiveIo.ReadImageBytes(igt, entry))
                 : ArchiveIo.ReadImageBytes(zip, entry);
+    }
+
+    /// <summary>
+    /// The pixel sizes of a loose <c>.igt</c>'s art, read without decoding: the manifest, then
+    /// EVERY variant's PNG header (24 bytes each) and nothing else.
+    /// </summary>
+    /// <remarks>Every variant, not the first: a loose ingredient states no canvas, so its art's size
+    /// is its size, and that is only one size when every variant agrees. A part whose variants
+    /// disagree fits no canvas, and reading one header would call it whichever size came first.</remarks>
+    /// <param name="path">Path to a <c>.igt</c>.</param>
+    /// <returns>The distinct sizes in manifest order (one entry when the art agrees, empty when the
+    /// ingredient has no variants), or null when the file cannot be read or any variant's image is
+    /// missing or not a PNG — a size this cannot vouch for is not reported. A schema outside the
+    /// supported range is NOT swallowed: it raises <see cref="UnsupportedSchemaVersionException"/>
+    /// exactly as every other peek does.</returns>
+    /// <exception cref="UnsupportedSchemaVersionException">The archive declares an unsupported schema.</exception>
+    public static IReadOnlyList<Dimensions>? IngredientSizes(string path)
+    {
+        try
+        {
+            using var zip = ZipFile.OpenRead(path);
+            var manifest = ArchiveIo.ReadManifest<IngredientManifest>(zip);
+            var sizes = new List<Dimensions>();
+            foreach (var variant in manifest.Variants)
+            {
+                var entry = zip.GetEntry($"variants/{variant.Id}.png");
+                if (entry is null) return null;
+                Dimensions? size;
+                using (var s = entry.Open()) size = PngHeader.TryReadSize(s);
+                if (size is null) return null;
+                if (!sizes.Contains(size)) sizes.Add(size);
+            }
+            return sizes;
+        }
+        catch (InvalidDataException) { return null; }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>One nested <c>.rcp</c>, as manifests.</summary>

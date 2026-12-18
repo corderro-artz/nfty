@@ -77,9 +77,29 @@ public sealed partial class CommunityTile : ObservableObject, IDisposable
     /// <summary>Whether the entry carries no tags, so the rail can say so.</summary>
     public bool HasNoTags => TagLinks.Count == 0;
 
-    /// <summary>How many assets, how big, how heavy: <c>600 · 32 x 32 · 4.0 MB</c>.</summary>
+    /// <summary>How many assets, how big, how heavy: <c>600 · 32 x 32 · 4.0 MB</c>, or <c>600 · 3 sizes · 4.0 MB</c>
+    /// when the Set's recipes differ in size (the sizes on <see cref="CanvasTip"/>).</summary>
     public string FactsText => string.Create(CultureInfo.InvariantCulture,
-        $"{Entry.Assets:N0} · {Entry.Canvas.Width} x {Entry.Canvas.Height} · {SizeText.Of(Entry.Set.Size)}");
+        $"{Entry.Assets:N0} · {CanvasShort(Entry.Canvases)} · {SizeText.Of(Entry.Set.Size)}");
+
+    /// <summary>Every canvas size, one per line, when there is more than one; null otherwise (no tooltip).</summary>
+    public string? CanvasTip => CanvasList(Entry.Canvases);
+
+    /// <summary>A Set's canvases in the fewest words: <c>32 x 32</c>, or <c>3 sizes</c>.</summary>
+    /// <param name="canvases">The entry's sizes.</param>
+    /// <returns>The words, invariant; empty for none.</returns>
+    internal static string CanvasShort(IReadOnlyList<CommunityCanvas> canvases) => canvases.Count switch
+    {
+        0 => "",
+        1 => string.Create(CultureInfo.InvariantCulture, $"{canvases[0].Width} x {canvases[0].Height}"),
+        _ => string.Create(CultureInfo.InvariantCulture, $"{canvases.Count} sizes"),
+    };
+
+    /// <summary>Every size on its own line when there are several; null for one (the short form already says it).</summary>
+    /// <param name="canvases">The entry's sizes.</param>
+    /// <returns>The lines, or null.</returns>
+    internal static string? CanvasList(IReadOnlyList<CommunityCanvas> canvases) => canvases.Count < 2 ? null
+        : string.Join("\n", canvases.Select(c => string.Create(CultureInfo.InvariantCulture, $"{c.Width} x {c.Height}")));
 
     /// <summary>Whether the Set carries 3D models.</summary>
     public bool HasModels => Entry.Models;

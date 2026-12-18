@@ -59,6 +59,18 @@ public class SheetCommandTests
     }
 
     [Fact]
+    public void Sheet_grid_prints_the_anchor_a_sheet_carries()
+    {
+        string sheet = WriteSheet();
+        SheetGrid.WriteInto(sheet, new SheetGrid(2, 1, 4, 4, 2, "bottom-center"));
+
+        var (code, text) = RunCaptured("sheet", "grid", sheet);
+
+        Assert.Equal(0, code);
+        Assert.Contains("embedded: cols=2;rows=1;cell=4x4;count=2;anchor=bottom-center", text);
+    }
+
+    [Fact]
     public void Sheet_grid_writes_and_clears_the_chunk()
     {
         string sheet = WriteSheet();

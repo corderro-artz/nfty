@@ -12,10 +12,10 @@ One shared collection as the gallery lists it.
 
 ## Constructors
 
-### CommunityEntry(int, string, CommunityOwner, string, string, string, string, string, IReadOnlyList&lt;string&gt;, CommunityCanvas, int, bool, bool, string?, CommunityFile, CommunityFile, string, string, DateTimeOffset, DateTimeOffset) { #m-ctor-system-int32-system-string-nfty-core-publish-comm-1ebaf7 }
+### CommunityEntry(int, string, CommunityOwner, string, string, string, string, string, IReadOnlyList&lt;string&gt;, IReadOnlyList&lt;CommunityCanvas&gt;, int, bool, bool, string?, CommunityFile, CommunityFile, string, string, DateTimeOffset, DateTimeOffset) { #m-ctor-system-int32-system-string-nfty-core-publish-comm-85ed67 }
 
 ```csharp
-public CommunityEntry(int SchemaVersion, string Slug, CommunityOwner Owner, string Repo, string Release, string Name, string Collection, string Description, IReadOnlyList<string> Tags, CommunityCanvas Canvas, int Assets, bool Models, bool IncludesCookBook, string? CookbookSha256, CommunityFile Set, CommunityFile Preview, string Fingerprint, string NftyVersion, DateTimeOffset Created, DateTimeOffset Updated);
+public CommunityEntry(int SchemaVersion, string Slug, CommunityOwner Owner, string Repo, string Release, string Name, string Collection, string Description, IReadOnlyList<string> Tags, IReadOnlyList<CommunityCanvas> Canvases, int Assets, bool Models, bool IncludesCookBook, string? CookbookSha256, CommunityFile Set, CommunityFile Preview, string Fingerprint, string NftyVersion, DateTimeOffset Created, DateTimeOffset Updated);
 ```
 
 **Parameters**
@@ -29,7 +29,7 @@ public CommunityEntry(int SchemaVersion, string Slug, CommunityOwner Owner, stri
 - `Collection` (`string`) - The collection name the Set publishes.
 - `Description` (`string`) - A short description.
 - `Tags` (`IReadOnlyList<string>`) - Gallery tags.
-- `Canvas` (`CommunityCanvas`) - The canvas size.
+- `Canvases` (`IReadOnlyList<CommunityCanvas>`) - Every canvas size the Set holds, distinct, sorted by width then height; one entry unless the CookBook's recipes differ in size.
 - `Assets` (`int`) - How many assets the Set holds.
 - `Models` (`bool`) - Whether the Set carries 3D models.
 - `IncludesCookBook` (`bool`) - Whether the source CookBook is inside.
@@ -51,13 +51,13 @@ public int Assets { get; init; }
 
 How many assets the Set holds.
 
-### Canvas { #p-canvas }
+### Canvases { #p-canvases }
 
 ```csharp
-public CommunityCanvas Canvas { get; init; }
+public IReadOnlyList<CommunityCanvas> Canvases { get; init; }
 ```
 
-The canvas size.
+Every canvas size the Set holds, distinct, sorted by width then height; one entry unless the CookBook's recipes differ in size.
 
 ### Collection { #p-collection }
 
@@ -219,7 +219,7 @@ When it was last updated.
 public static bool SameShare(CommunityEntry a, CommunityEntry b);
 ```
 
-True when every shared field is equal; [`CommunityEntry.Updated`](Nfty.Core.Publish.Community.CommunityEntry.md#p-updated) is ignored and [`CommunityEntry.Tags`](Nfty.Core.Publish.Community.CommunityEntry.md#p-tags) compare as a sequence.
+True when every shared field is equal; [`CommunityEntry.Updated`](Nfty.Core.Publish.Community.CommunityEntry.md#p-updated) is ignored; [`CommunityEntry.Tags`](Nfty.Core.Publish.Community.CommunityEntry.md#p-tags) and [`CommunityEntry.Canvases`](Nfty.Core.Publish.Community.CommunityEntry.md#p-canvases) compare as sequences.
 
 **Parameters**
 

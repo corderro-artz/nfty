@@ -164,12 +164,12 @@ public static class MenuWriter
         byte[]? atlasBytes = null;
         if (options.Art == MenuArtMode.Atlas)
         {
-            (art, atlasBytes) = await PackAtlasAsync(menuBook.Canvas, ordered, encoded, progress, degree, ct)
+            (art, atlasBytes) = await PackAtlasAsync(menuBook, ordered, encoded, progress, degree, ct)
                 .ConfigureAwait(false);
         }
         else
         {
-            art = PackLoose(menuBook.Canvas, ordered);
+            art = PackLoose(menuBook, ordered);
         }
 
         var finished = menuBook with { Art = art };
@@ -226,8 +226,9 @@ public static class MenuWriter
     /// </summary>
     /// <param name="columns">Cells across.</param>
     /// <param name="rows">Cells down.</param>
-    /// <param name="cellWidth">One cell's width — the book's canvas width.</param>
-    /// <param name="cellHeight">One cell's height — the book's canvas height.</param>
+    /// <param name="cellWidth">One grid slot's width — the widest cell in the Menu (the canvas width
+    /// when every recipe shares one size).</param>
+    /// <param name="cellHeight">One grid slot's height — the tallest cell in the Menu.</param>
     /// <exception cref="AtlasTooLargeException">The grid is past
     /// <see cref="Publish.SpriteSheet.MaxSide"/> on a side, or past
     /// <see cref="Publish.SpriteSheet.MaxPixels"/> in area.</exception>
@@ -263,7 +264,7 @@ public static class MenuWriter
     }
 
     private static async Task<(MenuArt Art, byte[] AtlasBytes)> PackAtlasAsync(
-        Dimensions canvas,
+        MenuBook menuBook,
         List<(string FirstKey, IReadOnlyList<string> Keys)> ordered,
         IReadOnlyDictionary<string, byte[]> encoded,
         IProgress<MenuWriteProgress>? progress,
@@ -281,12 +282,25 @@ public static class MenuWriter
             return (new MenuArt(MenuArtMode.Atlas, 1, 1, []), emptyStream.ToArray());
         }
 
+        // The grid slot is the largest cell width by the largest cell height, so recipes of
+        // different sizes share one grid. A cell is drawn at its own size in its slot's top-left
+        // corner and its rect keeps that size; the reader crops by rect. One size everywhere makes
+        // the slot that size, which packs exactly as before.
+        int slotW = 0, slotH = 0;
+        foreach (var g in ordered)
+            foreach (var key in g.Keys)
+            {
+                var size = menuBook.CanvasOf(RecipeOf(key));
+                slotW = Math.Max(slotW, size.Width);
+                slotH = Math.Max(slotH, size.Height);
+            }
+
         int columns = (int)Math.Ceiling(Math.Sqrt(n));
         int rows = (n + columns - 1) / columns;
-        CheckAtlasFits(columns, rows, canvas.Width, canvas.Height);
+        CheckAtlasFits(columns, rows, slotW, slotH);
 
         var cells = new List<MenuCell>(total);
-        using (var atlas = new Image<Rgba32>(columns * canvas.Width, rows * canvas.Height,
+        using (var atlas = new Image<Rgba32>(columns * slotW, rows * slotH,
             new Rgba32(0, 0, 0, 0)))
         {
             for (int i = 0; i < ordered.Count; i++)
@@ -294,14 +308,17 @@ public static class MenuWriter
                 ct.ThrowIfCancellationRequested();
                 int column = i % columns;
                 int row = i / columns;
-                int x = column * canvas.Width;
-                int y = row * canvas.Height;
+                int x = column * slotW;
+                int y = row * slotH;
 
                 using (var img = ImageFormats.Load(encoded[ordered[i].FirstKey]))
                     atlas.Mutate(parallelism.ImageConfiguration(insideParallelBody: false), ctx => ctx.DrawImage(img, new Point(x, y), 1f));
 
                 foreach (var key in ordered[i].Keys)
-                    cells.Add(new MenuCell(key, x, y, canvas.Width, canvas.Height));
+                {
+                    var size = menuBook.CanvasOf(RecipeOf(key));
+                    cells.Add(new MenuCell(key, x, y, size.Width, size.Height));
+                }
 
                 progress?.Report(new MenuWriteProgress(cells.Count, total, "Placing…"));
             }
@@ -315,13 +332,19 @@ public static class MenuWriter
         }
     }
 
+    /// <summary>The recipe id a cell key starts with (ids never contain a slash).</summary>
+    private static string RecipeOf(string key) => key.Substring(0, key.IndexOf('/'));
+
     private static MenuArt PackLoose(
-        Dimensions canvas, List<(string FirstKey, IReadOnlyList<string> Keys)> ordered)
+        MenuBook menuBook, List<(string FirstKey, IReadOnlyList<string> Keys)> ordered)
     {
         var cells = new List<MenuCell>();
         foreach (var g in ordered)
             foreach (var key in g.Keys)
-                cells.Add(new MenuCell(key, 0, 0, canvas.Width, canvas.Height));
+            {
+                var size = menuBook.CanvasOf(RecipeOf(key));
+                cells.Add(new MenuCell(key, 0, 0, size.Width, size.Height));
+            }
 
         var sorted = cells.OrderBy(c => c.Key, StringComparer.Ordinal).ToList();
         return new MenuArt(MenuArtMode.Loose, 0, 0, sorted);

@@ -25,13 +25,13 @@ A **CookBook** is your whole project in one `.cbk` file.
 2. Fill in:
     - **Name**: `Vapor Pets`
     - **Symbol**: `VP`, a short ticker for the collection
-    - **Canvas**: `64` by `64`. Every drawing in this project will be exactly this size.
+    - **Canvas**: `64` by `64`. This is the book's default canvas: every Recipe draws at this size unless it states its own.
 3. Leave **Target supply** at *not decided* and **Description** empty.
 4. Click **Create CookBook** and choose where to save the file.
 
-!!! warning "The canvas size is permanent"
+!!! warning "The default canvas size is permanent"
 
-    You cannot change it later, and every drawing is checked against it. 64×64 is a good size to
+    You cannot change it later, and every drawing is checked against its Recipe's canvas. 64×64 is a good size to
     learn on; real collections are often 512×512 or 1000×1000.
 
 ## 2. Unlock editing

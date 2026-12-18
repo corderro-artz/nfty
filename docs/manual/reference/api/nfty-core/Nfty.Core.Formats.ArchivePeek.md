@@ -79,6 +79,28 @@ Reads an Ingredient's manifest alone.
 - `InvalidDataException` - The archive or its manifest is unreadable.
 - [`UnsupportedSchemaVersionException`](Nfty.Core.Formats.UnsupportedSchemaVersionException.md) - It declares a schema outside this build's supported range, including versions below the floor.
 
+### IngredientSizes(string) { #m-ingredientsizes-system-string }
+
+```csharp
+public static IReadOnlyList<Dimensions>? IngredientSizes(string path);
+```
+
+The pixel sizes of a loose `.igt`'s art, read without decoding: the manifest, then EVERY variant's PNG header (24 bytes each) and nothing else.
+
+**Parameters**
+
+- `path` (`string`) - Path to a `.igt`.
+
+**Returns.** The distinct sizes in manifest order (one entry when the art agrees, empty when the ingredient has no variants), or null when the file cannot be read or any variant's image is missing or not a PNG — a size this cannot vouch for is not reported. A schema outside the supported range is NOT swallowed: it raises [`UnsupportedSchemaVersionException`](Nfty.Core.Formats.UnsupportedSchemaVersionException.md) exactly as every other peek does.
+
+**Exceptions**
+
+- [`UnsupportedSchemaVersionException`](Nfty.Core.Formats.UnsupportedSchemaVersionException.md) - The archive declares an unsupported schema.
+
+**Remarks**
+
+Every variant, not the first: a loose ingredient states no canvas, so its art's size is its size, and that is only one size when every variant agrees. A part whose variants disagree fits no canvas, and reading one header would call it whichever size came first.
+
 ### Recipe(string) { #m-recipe-system-string }
 
 ```csharp

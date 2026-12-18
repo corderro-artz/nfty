@@ -30,8 +30,8 @@ Refuses an atlas past the pixel ceiling before anything is allocated.
 
 - `columns` (`int`) - Cells across.
 - `rows` (`int`) - Cells down.
-- `cellWidth` (`int`) - One cell's width — the book's canvas width.
-- `cellHeight` (`int`) - One cell's height — the book's canvas height.
+- `cellWidth` (`int`) - One grid slot's width — the widest cell in the Menu (the canvas width when every recipe shares one size).
+- `cellHeight` (`int`) - One grid slot's height — the tallest cell in the Menu.
 
 **Exceptions**
 

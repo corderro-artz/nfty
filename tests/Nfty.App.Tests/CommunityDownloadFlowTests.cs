@@ -107,7 +107,7 @@ public class CommunityDownloadFlowTests : IDisposable
     private static CommunityEntry EntryFor(byte[] bytes, long? size = null, string? sha = null) =>
         CommunityFixtures.Entry("chest", "Chest", assets: 2) with
         {
-            Canvas = new CommunityCanvas(4, 4),
+            Canvases = [new CommunityCanvas(4, 4)],
             Set = new CommunityFile("https://cdn.example/files/chest.set", size ?? bytes.Length,
                 sha ?? Convert.ToHexStringLower(SHA256.HashData(bytes))),
         };

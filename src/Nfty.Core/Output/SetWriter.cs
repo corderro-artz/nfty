@@ -98,9 +98,11 @@ public static class SetWriter
         rollback.BeginMutation();
         var layout = Prepare(outDir, models is not null);
         int shape = ShapeFor(onDisk, outDir);
+        var existing = LoadExisting(layout, set);
+        // Refused before any file is written: only directories exist yet, and the rollback takes them back.
+        var canvases = CheckCanvases(layout, set, existing, onDisk.Canvases);
         // An interrupted write must leave no index, not a stale one; it is rewritten below.
         SetIndex.Delete(outDir);
-        var existing = LoadExisting(layout, set);
         var rarity = new Rarity(existing, set, shape);
         var indexSlots = new SetIndexEntry[set.Assets.Count];
         var slots = SlotsOf(set);
@@ -139,7 +141,7 @@ public static class SetWriter
 
         File.WriteAllText(SetJsonPath(outDir),
             Serialize(BuildSetManifest(set, existing, rarity, recorded, onDisk.Unique,
-                MergedModels(models, recordedModels, set, skipped), shape)));
+                MergedModels(models, recordedModels, set, skipped), shape, canvases)));
 
         SetIndex.Write(outDir, [.. indexSlots, .. existingEntries]);
 
@@ -189,8 +191,9 @@ public static class SetWriter
         rollback.BeginMutation();
         var layout = Prepare(outDir, models is not null);
         int shape = ShapeFor(onDisk, outDir);
-        SetIndex.Delete(outDir);
         var existing = await LoadExistingAsync(layout, set, cancellationToken).ConfigureAwait(false);
+        var canvases = CheckCanvases(layout, set, existing, onDisk.Canvases);
+        SetIndex.Delete(outDir);
         var rarity = new Rarity(existing, set, shape);
         var indexSlots = new SetIndexEntry[set.Assets.Count];
         var slots = SlotsOf(set);
@@ -233,7 +236,7 @@ public static class SetWriter
 
         await File.WriteAllTextAsync(SetJsonPath(outDir),
             Serialize(BuildSetManifest(set, existing, rarity, recorded, onDisk.Unique,
-                MergedModels(models, recordedModels, set, skipped), shape)),
+                MergedModels(models, recordedModels, set, skipped), shape, canvases)),
             cancellationToken).ConfigureAwait(false);
 
         await SetIndex.WriteAsync(outDir, [.. indexSlots, .. existingEntries], cancellationToken).ConfigureAwait(false);
@@ -375,7 +378,9 @@ public static class SetWriter
     /// <param name="Unique">What it recorded about its own uniqueness, or null when it never said.</param>
     /// <param name="Shape">The recorded <c>metadataShape</c>, or null when absent (the legacy shape).</param>
     /// <param name="HasManifest">Whether a readable <c>set.json</c> existed at all.</param>
-    private sealed record Recorded(string? Sha, SetModels? Models, bool? Unique, int? Shape = null, bool HasManifest = false);
+    /// <param name="Canvases">The recorded per-recipe sizes, or null when the Set is single-size (or unreadable).</param>
+    private sealed record Recorded(string? Sha, SetModels? Models, bool? Unique, int? Shape = null, bool HasManifest = false,
+        IReadOnlyDictionary<string, string>? Canvases = null);
 
     private static readonly Recorded NothingRecorded = new(null, null, null);
 
@@ -420,7 +425,7 @@ public static class SetWriter
                 throw new InvalidOperationException(
                     "This Set is an export: its files were renamed or relinked for upload, so assets cannot "
                     + "be added to it without mixing names. Extend the source Set, then export again.");
-            return m is null ? NothingRecorded : new Recorded(m.CookbookSha256, m.Models, m.UniqueDna, m.MetadataShape, true);
+            return m is null ? NothingRecorded : new Recorded(m.CookbookSha256, m.Models, m.UniqueDna, m.MetadataShape, true, m.Canvases);
         }
         catch (JsonException)
         {
@@ -684,6 +689,74 @@ public static class SetWriter
         string.Create(System.Globalization.CultureInfo.InvariantCulture,
             $"{m.Format}, {m.Pivot}, voxel {m.VoxelSize}");
 
+    /// <summary>
+    /// The size refusal, before any file is written, and the <c>canvases</c> block the write records.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>One Set must not hold two sizes of one recipe.</b> Every asset of a recipe is that
+    /// recipe's canvas, and the rarity table, the spritesheet's cell and the gallery's size check all
+    /// read a recipe as ONE size; an extend that cooked a recipe at a new size would merge two
+    /// different pictures under one name silently. So a recipe the Set already holds must come out of
+    /// this run at the size it was cooked at, and the sentence names the recipe and both sizes.</para>
+    /// <para><b>What the Set already holds, per recipe:</b> the recorded <c>canvases</c> block when
+    /// there is one; otherwise every recipe present at the size of the first readable image (by set
+    /// number), because a Set without the block was cooked single-size, which was the only kind there
+    /// was. A recipe the Set does not hold yet is free to join at its own size: that is the book
+    /// becoming mixed by GAINING a recipe, which is legal, and the Set simply becomes mixed with it
+    /// (the block is written from then on). What is refused is the book changing the size of a recipe
+    /// already minted, which is the only way an old Set could come to hold two sizes of one recipe.</para>
+    /// </remarks>
+    /// <returns>The block for <c>set.json</c>: every recipe the enlarged Set holds, or null when they are all one size.</returns>
+    private static IReadOnlyDictionary<string, string>? CheckCanvases(
+        Layout layout, GeneratedSet set, IReadOnlyList<ExistingItem> existing,
+        IReadOnlyDictionary<string, string>? recorded)
+    {
+        var sizes = new SortedDictionary<string, Model.Dimensions>(StringComparer.Ordinal);
+        if (recorded is not null)
+        {
+            var block = SetCanvases.Read(recorded);
+            foreach (var item in existing)
+                if (block.TryGetValue(item.Recipe, out var size)) sizes[item.Recipe] = size;
+        }
+        else if (FirstImageSize(layout, existing) is { } first)
+        {
+            foreach (var item in existing) sizes[item.Recipe] = first;
+        }
+
+        foreach (var asset in set.Assets)
+        {
+            var size = new Model.Dimensions(asset.Image.Width, asset.Image.Height);
+            if (sizes.TryGetValue(asset.RecipeId, out var had) && had != size)
+                throw new InvalidOperationException(
+                    $"Recipe '{asset.RecipeName}' was cooked at {SetCanvases.Format(had)} in '{layout.OutDir}', "
+                    + $"but the CookBook now makes it {SetCanvases.Format(size)}. One Set cannot hold two sizes "
+                    + "of one recipe: cook a new Set, or set the recipe back to "
+                    + $"{SetCanvases.Format(had)}.");
+            sizes[asset.RecipeId] = size;
+        }
+        return SetCanvases.Block(sizes);
+    }
+
+    /// <summary>The size of the lowest-numbered existing asset whose image header reads, or null.</summary>
+    private static Model.Dimensions? FirstImageSize(Layout layout, IReadOnlyList<ExistingItem> existing)
+    {
+        foreach (var item in existing.OrderBy(e => e.SetNumber))
+        {
+            string path = Path.Combine(layout.ImagesDir, SetLayout.Stem(item.SetNumber) + ".png");
+            if (!File.Exists(path)) continue;
+            try
+            {
+                var info = Imaging.ImageFormats.Identify(path);
+                if (info.Width > 0 && info.Height > 0) return new Model.Dimensions(info.Width, info.Height);
+            }
+            catch (Exception ex) when (ex is UnknownImageFormatException or InvalidImageContentException or IOException)
+            {
+                // A damaged picture says nothing about size; the next one may.
+            }
+        }
+        return null;
+    }
+
     private static bool HasItems(string outDir)
     {
         string nfty = Path.Combine(outDir, SetLayout.NftyDir);
@@ -707,7 +780,8 @@ public static class SetWriter
     /// what this Set already recorded as its origin, from <see cref="RecordedAt"/>.</summary>
     private static SetManifest BuildSetManifest(
         GeneratedSet set, IReadOnlyList<ExistingItem> existing, Rarity rarity, string? recordedSha256,
-        bool? recordedUnique = null, SetModels? models = null, int shape = MetadataTraits.CurrentShape)
+        bool? recordedUnique = null, SetModels? models = null, int shape = MetadataTraits.CurrentShape,
+        IReadOnlyDictionary<string, string>? canvases = null)
     {
         var distribution = existing.Select(e => e.Recipe)
             .Concat(set.Assets.Select(a => a.RecipeId))
@@ -739,7 +813,8 @@ public static class SetWriter
         return new SetManifest(set.CollectionName, rarity.Total, set.Seed,
             recordedSha256 ?? set.CookbookSha256, GeneratorVersion, distribution, rarity.Table(),
             unique, models, set.Symbol,
-            shape >= MetadataTraits.CurrentShape ? shape : null);
+            shape >= MetadataTraits.CurrentShape ? shape : null,
+            Canvases: canvases);
     }
 
     /// <summary>

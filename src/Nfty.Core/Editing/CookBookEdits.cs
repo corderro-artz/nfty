@@ -403,4 +403,97 @@ public static class CookBookEdits
             SourceSha256 = book.SourceSha256,
         };
     }
+    /// <summary>
+    /// Sets (or clears) one recipe's own canvas.
+    /// </summary>
+    /// <remarks>
+    /// <para>nfty never resizes art, so the change is REFUSED when any variant of the recipe would
+    /// not match the new effective canvas. That covers both directions: stating a size the art is
+    /// not, and clearing back to the book's default (<paramref name="canvas"/> null) when the art is
+    /// not the default size. An empty recipe — no variant images — changes freely.</para>
+    /// <para>The value is stored as given: a canvas equal to the book's default is kept explicit.
+    /// A caller that means "the default" passes null.</para>
+    /// </remarks>
+    /// <param name="book">The book to edit; not modified.</param>
+    /// <param name="recipeId">The recipe whose canvas changes.</param>
+    /// <param name="canvas">The recipe's own canvas, or null to use the book's default.</param>
+    /// <returns>A new book SHARING every image of the old one, like the rest of this class.</returns>
+    /// <exception cref="KeyNotFoundException">No recipe has <paramref name="recipeId"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="canvas"/> is not positive on
+    /// both sides, or exceeds <see cref="Dimensions.MaxPixels"/>.</exception>
+    /// <exception cref="InvalidOperationException">The recipe holds art of another size; the
+    /// message names the recipe, both sizes, and why.</exception>
+    public static LoadedCookBook SetRecipeCanvas(LoadedCookBook book, string recipeId, Dimensions? canvas)
+    {
+        ArgumentNullException.ThrowIfNull(book);
+        var recipe = book.Recipes.FirstOrDefault(r => r.Manifest.Id == recipeId)
+            ?? throw new KeyNotFoundException($"No recipe '{recipeId}' in cookbook '{book.Manifest.Id}'.");
+
+        if (canvas is { } c && (c.Width <= 0 || c.Height <= 0 || (long)c.Width * c.Height > Dimensions.MaxPixels))
+            throw new ArgumentOutOfRangeException(nameof(canvas),
+                $"A canvas of {c.Width}x{c.Height} is not possible: both sides must be positive and the "
+                + $"area at most {Dimensions.MaxPixels.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} pixels.");
+
+        var target = canvas ?? book.Manifest.Canvas;
+        var off = recipe.Ingredients
+            .SelectMany(i => i.VariantImages.Values)
+            .FirstOrDefault(img => img.Width != target.Width || img.Height != target.Height);
+        if (off is not null)
+        {
+            var size = new Dimensions(off.Width, off.Height);
+            string to = canvas is null
+                ? $"go back to the CookBook's default {target.Width}x{target.Height}"
+                : $"become {target.Width}x{target.Height}";
+            throw new InvalidOperationException(
+                $"Recipe '{recipe.Manifest.Name}' holds art at {size.Width}x{size.Height}, so its canvas "
+                + $"cannot {to}: nfty never resizes art. Remove its layers first.");
+        }
+
+        return EditRecipeManifest(book, recipeId, m => m with { Canvas = canvas });
+    }
+
+    /// <summary>
+    /// Adopts a recipe joining a book at its art's own size, so a loose part of any size joins
+    /// without a picture being touched.
+    /// </summary>
+    /// <remarks>
+    /// <para>A recipe that states a canvas keeps it. One that states none, whose variant images
+    /// all share one size different from the book's default, gets <see cref="RecipeManifest.Canvas"/>
+    /// stamped to that size. Art equal to the default stamps nothing (the book stays override-free),
+    /// and art that does not share one size — or no art at all — stamps nothing either: the
+    /// <c>Validator</c> reports the first, and the second fits any canvas.</para>
+    /// <para>The returned recipe SHARES <paramref name="incoming"/>'s ingredients (and their
+    /// images): dispose one of the two, never both.</para>
+    /// </remarks>
+    /// <param name="book">The book the recipe joins; read for its default canvas only.</param>
+    /// <param name="incoming">The recipe being added.</param>
+    /// <returns>The recipe to add, and the size stamped onto it — null when nothing was stamped,
+    /// so a caller can say "adopted at WxH" exactly when it happened.</returns>
+    public static (LoadedRecipe Recipe, Dimensions? Adopted) AdoptCanvas(LoadedCookBook book, LoadedRecipe incoming)
+    {
+        ArgumentNullException.ThrowIfNull(book);
+        ArgumentNullException.ThrowIfNull(incoming);
+        if (incoming.Manifest.Canvas is not null) return (incoming, null);
+        if (ArtSize(incoming) is not { } size) return (incoming, null);
+        if (size == book.Manifest.Canvas) return (incoming, null);
+        var adopted = new LoadedRecipe
+        {
+            Manifest = incoming.Manifest with { Canvas = size },
+            Ingredients = incoming.Ingredients,
+        };
+        return (adopted, size);
+    }
+
+    /// <summary>The one size every variant image of a recipe shares, or null when it holds no
+    /// images or they differ.</summary>
+    private static Dimensions? ArtSize(LoadedRecipe recipe)
+    {
+        var sizes = recipe.Ingredients
+            .SelectMany(i => i.VariantImages.Values)
+            .Select(img => new Dimensions(img.Width, img.Height))
+            .Distinct()
+            .Take(2)
+            .ToList();
+        return sizes.Count == 1 ? sizes[0] : null;
+    }
 }

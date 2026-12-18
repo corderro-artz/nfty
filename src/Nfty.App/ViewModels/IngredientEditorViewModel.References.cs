@@ -44,6 +44,14 @@ public partial class ReferenceLayer : ObservableObject
     /// <summary>The row's tooltip — what the abbreviated gutter and count cells stand for.</summary>
     public string Tip { get; init; } = "";
 
+    /// <summary>True for a Kitchen file whose art is another size than this recipe's canvas: listed,
+    /// never switched on. nfty never resizes, so such a layer cannot line up with anything here. The
+    /// row keeps its geometry; only its ink and its checkbox change.</summary>
+    public bool IsUnavailable { get; init; }
+
+    /// <summary>Ink for an unavailable row; the row never leaves layout.</summary>
+    public double RowOpacity => IsUnavailable ? 0.5 : 1;
+
     [ObservableProperty] private string _name;
     [ObservableProperty] private string _detailText;
 
@@ -350,15 +358,44 @@ public partial class IngredientEditorViewModel
             if (self is not null &&
                 string.Equals(Path.GetFullPath(path), self, StringComparison.OrdinalIgnoreCase)) continue;
 
-            var row = new ReferenceLayer(path, Path.GetFileNameWithoutExtension(path),
-                Path.GetFileName(path), "—", isKitchen: true) { Tip = path };
-            if (kitchenRows.TryGetValue(path, out var previous)) row = previous;
+            // Size probed from every variant's own PNG header (no decode): a loose .igt states no
+            // canvas, its art's size is its size. Measured ~0.2 ms per five-variant file in Debug,
+            // 40 files 7 ms (a Kitchen holds tens), so it is done inline. Null (unreadable) leaves the
+            // row as it was: the toggle-time read decides.
+            var row = kitchenRows.TryGetValue(path, out var previous)
+                ? previous
+                : NewKitchenRow(path);
             SetPlacement(row, kitchenRows.ContainsKey(path) ? row.Gap : StackDepth);
             KitchenLayers.Add(row);
         }
         OnPropertyChanged(nameof(HasSiblings));
         OnPropertyChanged(nameof(HasKitchenLayers));
         OnPropertyChanged(nameof(ReferenceCountText));
+    }
+
+    private ReferenceLayer NewKitchenRow(string path)
+    {
+        IReadOnlyList<Dimensions>? sizes = null;
+        try { sizes = ArchivePeek.IngredientSizes(path); }
+        catch (NotSupportedException) { }   // a schema this build refuses: the toggle's own read says so
+        string name = Path.GetFileNameWithoutExtension(path);
+        string recipe = CanvasWords.Of(_draft.Canvas);
+
+        // Every variant's header is read, so a part is unavailable when ANY variant misses the canvas:
+        // variants that disagree with each other fit no canvas at all, whichever one is listed first.
+        if (sizes is { Count: > 1 })
+            return new ReferenceLayer(path, name, "mixed sizes", "—", isKitchen: true)
+            {
+                IsUnavailable = true,
+                Tip = $"Variants are {string.Join(", ", sizes.Select(CanvasWords.Of))}: this recipe is {recipe}. nfty never resizes art.",
+            };
+        if (sizes is { Count: 1 } && sizes[0] != _draft.Canvas)
+            return new ReferenceLayer(path, name, CanvasWords.Of(sizes[0]), "—", isKitchen: true)
+            {
+                IsUnavailable = true,
+                Tip = $"{CanvasWords.Of(sizes[0])}: this recipe is {recipe}. nfty never resizes art.",
+            };
+        return new ReferenceLayer(path, name, Path.GetFileName(path), "—", isKitchen: true) { Tip = path };
     }
 
     /// <summary>How many layers the recipe stacks — the largest gap a Kitchen file can sit in.</summary>
@@ -542,7 +579,7 @@ public partial class IngredientEditorViewModel
     [RelayCommand]
     private async Task ToggleReference(ReferenceLayer? row)
     {
-        if (row is null) return;
+        if (row is null || row.IsUnavailable) return;   // another size: listed, never usable
 
         if (row.IsOn)
         {

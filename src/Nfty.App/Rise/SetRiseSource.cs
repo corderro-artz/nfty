@@ -309,7 +309,7 @@ public sealed class SetRiseSource : RiseSource
             }
             using var _ = rise;
             var map = rise.Depth;
-            // A picture of another size than the book's canvas cannot take the book's depth.
+            // A picture of another size than its recipe's canvas cannot take the book's depth.
             bool fits = map.Width == art.Width && map.Height == art.Height;
             return (fits ? map : null, fits ? rise.Faces.Clone() : null, false, null);
         }

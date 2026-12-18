@@ -727,7 +727,7 @@ public sealed partial class CommunityViewModel : ViewModelBase, IDisposable
             return
             [
                 string.Create(CultureInfo.InvariantCulture, $"{e.Assets:N0} assets"),
-                $"{e.Canvas.Width} x {e.Canvas.Height} px",
+                e.Canvases.Count == 1 ? $"{CommunityTile.CanvasShort(e.Canvases)} px" : CommunityTile.CanvasShort(e.Canvases),
                 SizeText.Of(e.Set.Size),
                 e.Models ? "3D models included" : "No 3D models",
                 e.IncludesCookBook ? "CookBook included" : "No CookBook",

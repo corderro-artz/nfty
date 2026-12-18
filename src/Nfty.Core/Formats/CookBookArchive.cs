@@ -54,7 +54,7 @@ public static class CookBookArchive
         Parallelism? parallelism = null)
     {
         using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
-        ArchiveIo.WriteManifest(zip, Stamped(manifest, recipes));
+        ArchiveIo.WriteManifest(zip, Stamped(manifest, recipes) with { SchemaVersion = Schema.ForWrite(manifest.SchemaVersion) });
         foreach (var r in recipes)
             ArchiveIo.WriteNested(zip, $"recipes/{r.Manifest.Id}.rcp",
                 inner => RecipeArchive.Write(inner, r.Manifest, r.Ingredients, parallelism));
@@ -131,7 +131,7 @@ public static class CookBookArchive
         IReadOnlyList<LoadedRecipe> recipes, CancellationToken ct = default, Parallelism? parallelism = null)
     {
         using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
-        await ArchiveIo.WriteManifestAsync(zip, Stamped(manifest, recipes), ct).ConfigureAwait(false);
+        await ArchiveIo.WriteManifestAsync(zip, Stamped(manifest, recipes) with { SchemaVersion = Schema.ForWrite(manifest.SchemaVersion) }, ct).ConfigureAwait(false);
         foreach (var r in recipes)
             await ArchiveIo.WriteNestedAsync(zip, $"recipes/{r.Manifest.Id}.rcp",
                 inner => RecipeArchive.WriteAsync(inner, r.Manifest, r.Ingredients, ct, parallelism), ct).ConfigureAwait(false);

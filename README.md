@@ -242,7 +242,7 @@ The domain is a cooking metaphor, and the words *are* the model — the file ext
 
 | Term | File | What it is |
 | --- | --- | --- |
-| **CookBook** | `.cbk` | The top-level container: canvas size, collection metadata, weighted Recipes |
+| **CookBook** | `.cbk` | The top-level container: default canvas size (a Recipe may state its own), collection metadata, weighted Recipes |
 | **Recipe** | `.rcp` | A complete template for one character *type* — an ordered layer stack plus its incompatibility rules |
 | **Ingredient** | `.igt` | One layer, or trait-category, with its weighted variant images |
 | **Variant** | — | A single image with a weight and a name, held inside an Ingredient |
@@ -381,10 +381,11 @@ dotnet run --project src/Nfty.Cli -- --help
 | `model <png\|igt\|rcp>` | Rise a picture, Ingredient variant or seeded Recipe roll into GLB, glTF + `.bin`, or embedded glTF. `--front N --back M` fills depth on a picture or variant |
 | `export <set>` | Publish a cooked Set: choose what goes with it, and in what shape |
 | `new ingredient\|recipe\|cookbook\|kitchen` | Build an archive from a manifest and its parts |
-| `add variant\|ingredient\|recipe\|rule` | Append to an existing archive |
+| `add variant\|ingredient\|recipe\|rule` | Append to an existing archive. `add recipe` adopts the art's size when it differs from the book's |
 | `move ingredient\|recipe` | Reorder a Recipe's layers, or a book's recipe listing |
 | `remove rule` | Remove one incompatibility rule, addressed by its 1-based position |
 | `set chance\|depth\|variant\|recipe\|cookbook\|voxel-ready` | Change a layer's absent chance, a variant's depth map or weight, a recipe's weight, book metadata; snap partial alpha |
+| `set recipe <cbk> --id <id> --canvas WxH\|default` | Give a Recipe its own canvas, or return it to the book's. Refused while the Recipe holds art of another size |
 | `remove ingredient\|variant\|recipe` | Remove a layer, variant or recipe |
 | `share check <set>` | Check a Set against the community gallery's rules (canvas, assets, size, archive safety) before sharing |
 | `sheet grid <png>` | Read, set or clear the grid a spritesheet carries |
@@ -431,7 +432,7 @@ detail pane, a Set browser over cooked output, and an **Ingredient Editor** with
 - **The community gallery** lists Sets other people shared. Browse from the opening screen, search with
   `#tag`, `@user` or a name, download one into the Set browser, and share your own from **Share…** with a
   connected GitHub account. Details are in the [manual](https://www.vaporsoft.dev/nfty/docs/app/community/).
-- **Pixel art scales with nearest neighbor.** Imports must match the canvas; cooking preserves that
+- **Pixel art scales with nearest neighbor.** Imports must match the Recipe's canvas; cooking preserves that
   size. Previews and the viewer's integer-scale exports keep crisp pixels without smoothing.
 
 ## Performance

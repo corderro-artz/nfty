@@ -34,6 +34,11 @@ public class FixtureFreezeTests
     // because nothing after this point can read the old ones to compare against. From here on the
     // ordinary rule (replace, never rewrite) applies again, against the v2 hashes below.
     //
+    // v3/Mixed.cbk is that ordinary rule at work (2026-12-17): schema 3 added a recipe's optional
+    // canvas, so a NEW fixture went in BESIDE the v2 ones, which did not move. README.md moved a
+    // third time with it, to describe the new file — prose, as above. Keys are paths relative to
+    // tests/fixtures/ with forward slashes, so the subfolder is frozen like the rest.
+    //
     // roll-baseline-chest-demo.txt is a different kind of frozen fixture — TicketFreezeTests's own
     // baseline of the demo book's roll, captured before Nfty.Ticket existed, rather than an archive
     // FixtureArchiveTests reads for format compatibility. It belongs in this set for the same
@@ -51,7 +56,8 @@ public class FixtureFreezeTests
             ["VaporPets.cbk"] = "389266f23b16b24953b228afdbaccbf152ba540cdfd0a812b74dd3897b100459",
             ["cat.rcp"] = "a5f6fc479c45d144e58fd7b8f4a46b65ae943508ee1c9c601d8ebf0ea7a84cad",
             ["aura.igt"] = "3e4561142f7250e0206303d9b470b9d9d2ebe049bee9c85abe7664b9c76f870e",
-            ["README.md"] = "d95bb2bc48d7eb4f12413185c9b8f2df288ed64919172de8792798bc99df3c76",
+            ["README.md"] = "1113fc148b7d50c2fe682ca70ccc19da1576e66fee848f8d7c9a92889b3fec42",
+            ["v3/Mixed.cbk"] = "ae5376bb502f497cd6b4191150aa5863186cf6df908a42bc8991d0e01a0e7b72",
             ["roll-baseline-chest-demo.txt"] =
                 "1041e63fdfad4e2379ca927f2b2198b84a7a47acfa264a20411564aa8619e334",
         };
@@ -67,9 +73,8 @@ public class FixtureFreezeTests
     [Fact]
     public void Fixture_file_list_has_not_changed()
     {
-        var actualFiles = Directory.GetFiles(FixturesDir)
-            .Select(Path.GetFileName)
-            .Cast<string>()
+        var actualFiles = Directory.GetFiles(FixturesDir, "*", SearchOption.AllDirectories)
+            .Select(f => Path.GetRelativePath(FixturesDir, f).Replace('\\', '/'))
             .ToHashSet(StringComparer.Ordinal);
         var expectedFiles = ExpectedHashes.Keys.ToHashSet(StringComparer.Ordinal);
 

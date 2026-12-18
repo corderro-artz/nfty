@@ -719,8 +719,12 @@ public static partial class CommandFactory
                 throw new InvalidOperationException(
                     $"CookBook '{book.Manifest.Id}' already has a recipe '{id}'.");
 
+            // A loose part whose art is not the book's size joins at its own size: stamped, never
+            // refused, never resampled. AdoptCanvas shares ingredients with newRcp, which `using`
+            // above already owns, so only one of the two is ever disposed.
+            var (adoptedRcp, adopted) = CookBookEdits.AdoptCanvas(book, newRcp);
             var weights = new Dictionary<string, double>(book.Manifest.RecipeWeights) { [id] = parse.GetValue(weight) };
-            var recipes = book.Recipes.Append(newRcp).ToList();
+            var recipes = book.Recipes.Append(adoptedRcp).ToList();
             var manifest = book.Manifest with { RecipeWeights = weights };
             var merged = new LoadedCookBook { Manifest = manifest, Recipes = recipes, SourceSha256 = null };
 
@@ -733,7 +737,8 @@ public static partial class CommandFactory
             }
 
             WriteReplacing(path, p => CookBookArchive.Write(p, manifest, recipes));
-            Console.WriteLine($"Added recipe '{id}' (weight {parse.GetValue(weight).ToString(CultureInfo.InvariantCulture)}) to {path}");
+            Console.WriteLine($"Added recipe '{id}' (weight {parse.GetValue(weight).ToString(CultureInfo.InvariantCulture)}"
+                + (adopted is { } size ? $", adopted at {size.Width}x{size.Height}" : string.Empty) + $") to {path}");
             return 0;
         });
         return cmd;

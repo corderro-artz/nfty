@@ -373,6 +373,29 @@ public partial class VisualCapture
                     RisePages.MinArea.Width, RisePages.MinArea.Height);
             }
 
+            // An EMPTY recipe at its own size, with somewhere to save: the size chip without its
+            // "default" suffix and Change size enabled - the one state that offers it.
+            using (var ownBook = new LoadedCookBook
+            {
+                Manifest = new CookBookManifest("cb", "Book", new Dimensions(32, 32),
+                    new Collection("Book", "", "B"), new Dictionary<string, double> { ["bird"] = 1 }),
+                Recipes = new[]
+                {
+                    new LoadedRecipe
+                    {
+                        Manifest = new RecipeManifest("bird", "Bird", Array.Empty<string>(),
+                            Array.Empty<IncompatibilityRule>(), Canvas: new Dimensions(32, 48)),
+                        Ingredients = Array.Empty<LoadedIngredient>(),
+                    },
+                },
+            })
+            using (var vm = new RecipeDetailViewModel(ownBook.Recipes[0], ownBook, new ImageBridge(), _ => { },
+                null, false, null, new FakeDialogs(), _ => { }, changeCanvas: _ => Task.FromResult<LoadedCookBook?>(null)))
+            {
+                Capture(new Views.RecipeDetailView { DataContext = vm }, variant, $"recipe-detail-own-size-min-{key}.png",
+                    RisePages.MinArea.Width, RisePages.MinArea.Height);
+            }
+
             var ingredientBook = ExplorerViewModelTests.TwoRecipeBook();
             var catRecipe = ingredientBook.Recipes.First(r => r.Manifest.Id == "cat");
             var firstIngredient = catRecipe.Ingredients[0];
@@ -914,7 +937,8 @@ public partial class VisualCapture
             var key = variant.Key.ToString()!.ToLowerInvariant();
             var (kitchen, kitchenDir) = IngredientEditorReferencesTests.TempKitchen(
                 ("shades", IngredientEditorReferencesTests.Canvas),
-                ("visor", IngredientEditorReferencesTests.Canvas));
+                ("visor", IngredientEditorReferencesTests.Canvas),
+                ("zbig", 32));   // another size: the unavailable row
             var (book, recipe, eyes) = IngredientEditorReferencesTests.FourLayerStack();
             try
             {
@@ -1004,8 +1028,14 @@ public partial class VisualCapture
             // Siblings, or the "Resulting mix" panel hides and the frame proves nothing about it -
             // a weight is only meaningful RELATIVE to the recipes it is normalized against.
             var siblings = new[] { ("Fox", 45d), ("Owl", 25d) };
-            Capture(new Views.NewRecipeView { DataContext = new NewRecipeViewModel(dialogs, siblings) { Name = "Cat" } },
+            // With a book canvas, as the Explorer opens it, and a size off the default so the
+            // CANVAS note says what the recipe will be.
+            Capture(new Views.NewRecipeView { DataContext = new NewRecipeViewModel(dialogs, siblings, new Nfty.Core.Model.Dimensions(32, 32)) { Name = "Cat", CanvasLinked = false, CanvasHeight = 48 } },
                 variant, $"wizard-recipe-{key}.png");
+
+            // The Recipe pane's Change size card, on a recipe with its own size.
+            Capture(new Views.RecipeCanvasDialogView { DataContext = new RecipeCanvasDialogViewModel(dialogs, "Cat", new Nfty.Core.Model.Dimensions(32, 48), new Nfty.Core.Model.Dimensions(32, 32)) },
+                variant, $"dialog-recipe-canvas-{key}.png");
 
             Capture(new Views.NewIngredientView { DataContext = new NewIngredientViewModel(dialogs) { Name = "Aura" } },
                 variant, $"wizard-ingredient-{key}.png");
@@ -2476,6 +2506,35 @@ public partial class VisualCapture
         }
     }
 
+    /// <summary>The two-recipe fixture made MIXED: <c>cat</c> follows the 8 x 8 default, <c>dog</c>
+    /// states its own 16 x 16 (and its art matches), with supply and a palette. The book settings
+    /// card shows both a muted and a full-ink size on it.</summary>
+    /// <returns>A valid book the caller disposes.</returns>
+    internal static Nfty.Core.Formats.LoadedCookBook MixedSizeBook()
+    {
+        var plain = ExplorerViewModelTests.TwoRecipeBook();
+        var dog = plain.Recipes.Single(r => r.Manifest.Id == "dog");
+        var big = new Nfty.Core.Formats.LoadedRecipe
+        {
+            Manifest = dog.Manifest with { Canvas = new Nfty.Core.Model.Dimensions(16, 16) },
+            Ingredients = dog.Ingredients.Select(i => new Nfty.Core.Formats.LoadedIngredient
+            {
+                Manifest = i.Manifest,
+                VariantImages = i.Manifest.Variants.ToDictionary(v => v.Id,
+                    _ => new SixLabors.ImageSharp.Image<SixLabors.ImageSharp.PixelFormats.Rgba32>(16, 16)),
+            }).ToArray(),
+        };
+        return new Nfty.Core.Formats.LoadedCookBook
+        {
+            Manifest = plain.Manifest with
+            {
+                TargetSupply = 1200,
+                Palette = ["hex:d6249f", "hex:3d7f8f", "hex:2b2b2b", "hex:e8c547", "hex:7fb0c4"],
+            },
+            Recipes = plain.Recipes.Select(r => r.Manifest.Id == "dog" ? big : r).ToArray(),
+        };
+    }
+
     /// <summary>A book with a layerOrder entry naming no ingredient — reported by Validator, so the
     /// detail card takes its invalid branch.</summary>
     /// <summary>The book settings card over the two-recipe fixture with a palette, a weight edited
@@ -2489,16 +2548,7 @@ public partial class VisualCapture
     internal static BookSettingsDialogViewModel BookSettingsCard(IDialogService dialogs,
         out Nfty.Core.Formats.LoadedCookBook book, bool locked, bool refuse)
     {
-        var plain = ExplorerViewModelTests.TwoRecipeBook();
-        book = new Nfty.Core.Formats.LoadedCookBook
-        {
-            Manifest = plain.Manifest with
-            {
-                TargetSupply = 1200,
-                Palette = ["hex:d6249f", "hex:3d7f8f", "hex:2b2b2b", "hex:e8c547", "hex:7fb0c4"],
-            },
-            Recipes = plain.Recipes,
-        };
+        book = MixedSizeBook();
         var live = book;
         var vm = new BookSettingsDialogViewModel(dialogs, book, null, () => !locked,
             edit => System.Threading.Tasks.Task.FromResult(

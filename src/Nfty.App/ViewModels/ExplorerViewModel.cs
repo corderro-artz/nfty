@@ -458,7 +458,8 @@ public partial class ExplorerViewModel : ViewModelBase, IDisposable, IUnsavedWor
                 RuleEditCallback((LoadedRecipe)newValue.Domain!),
                 _dialogs,
                 _riseFactory is null ? null : RiseRecipeCallback(((LoadedRecipe)newValue.Domain!).Manifest.Id),
-                deleteItem: DeleteSelectedCommand),
+                deleteItem: DeleteSelectedCommand,
+                changeCanvas: CanvasEditCallback((LoadedRecipe)newValue.Domain!)),
             ExplorerNodeKind.Ingredient => newValue!.Domain is (LoadedRecipe r, LoadedIngredient i)
                 ? new IngredientDetailViewModel(i, r, _book, _bridge,
                     () => OpenEditor(i, r), () => IsEditing,
@@ -537,8 +538,11 @@ public partial class ExplorerViewModel : ViewModelBase, IDisposable, IUnsavedWor
                 PopOutIngredient(r.Manifest.Id, i.Manifest.Id);
                 break;
             case LoadedRecipe recipe:
-                PopOutSubject(() => BookSubjects.ForRecipe(
-                    _book.Recipes.FirstOrDefault(x => x.Manifest.Id == recipe.Manifest.Id) ?? recipe));
+                PopOutSubject(() =>
+                {
+                    var live = _book.Recipes.FirstOrDefault(x => x.Manifest.Id == recipe.Manifest.Id) ?? recipe;
+                    return BookSubjects.ForRecipe(live, CookBookCanvas.Of(_book.Manifest, live.Manifest));
+                });
                 break;
         }
     }
@@ -766,6 +770,51 @@ public partial class ExplorerViewModel : ViewModelBase, IDisposable, IUnsavedWor
     {
         string recipeId = recipe.Manifest.Id;
         return (edit, what) => EditRulesAsync(recipeId, edit, what);
+    }
+
+    /// <summary>The change-size callback for one recipe, id hoisted out of the closure for the same
+    /// reason <see cref="RuleEditCallback"/> hoists it.</summary>
+    private Func<Dimensions?, Task<LoadedCookBook?>> CanvasEditCallback(LoadedRecipe recipe)
+    {
+        string recipeId = recipe.Manifest.Id;
+        return canvas => SetRecipeCanvasAsync(recipeId, canvas);
+    }
+
+    /// <summary>
+    /// Sets one recipe's canvas and saves the book: the Recipe pane's Change size. Same seam as
+    /// <see cref="EditRulesAsync"/> - the edit lock, one write at a time, the persist, a revalidated
+    /// tree. Core's <see cref="CookBookEdits.SetRecipeCanvas"/> refuses a size the recipe's art does
+    /// not have (nfty never resizes art) in a product sentence, shown on the error card.
+    /// </summary>
+    /// <param name="recipeId">Which recipe.</param>
+    /// <param name="canvas">Its new canvas, or null to follow the book's default.</param>
+    /// <returns>The saved graph, or null when refused or failed - the reason already reported.</returns>
+    internal async Task<LoadedCookBook?> SetRecipeCanvasAsync(string recipeId, Dimensions? canvas)
+    {
+        if (!CanEditBook("change the recipe's size")) return null;
+        using var write = BeginWrite();
+        if (write is null) return null;
+
+        object? askedFrom = CurrentDetail;
+        try
+        {
+            var book2 = CookBookEdits.SetRecipeCanvas(_book, recipeId, canvas);
+            var book3 = await CookBookPersistence.PersistAsync(_session, book2);
+            string? selectId = ReferenceEquals(CurrentDetail, askedFrom) ? recipeId : SelectedNode?.Id;
+            // Not kept: the pane's size chip is projected in its constructor, so the rebuild shows it.
+            ApplyBook(book3, selectId, revalidate: true);
+            var recipe = book3.Recipes.First(r => r.Manifest.Id == recipeId);
+            var size = CookBookCanvas.Of(book3.Manifest, recipe.Manifest);
+            _status.Say(canvas is null
+                ? $"“{recipe.Manifest.Name}” now follows the book's canvas, {CanvasWords.Of(size)}."
+                : $"“{recipe.Manifest.Name}” is now {CanvasWords.Of(size)}.");
+            return book3;
+        }
+        catch (Exception ex)
+        {
+            await _dialogs.ShowErrorAsync("Could not change the size", ErrorText.For(ex));
+            return null;
+        }
     }
 
     /// <summary>
@@ -1029,7 +1078,7 @@ public partial class ExplorerViewModel : ViewModelBase, IDisposable, IUnsavedWor
         var siblings = _book.Recipes
             .Select(r => (r.Manifest.Name, Weight: _book.Manifest.RecipeWeights.GetValueOrDefault(r.Manifest.Id)))
             .ToList();
-        var wizard = new NewRecipeViewModel(_dialogs, siblings);
+        var wizard = new NewRecipeViewModel(_dialogs, siblings, _book.Manifest.Canvas);   // the DEFAULT a new recipe starts at
         var result = await _dialogs.ShowAsync<NewRecipeViewModel>(wizard);
         if (result is null) return;   // canceled
         if (string.IsNullOrWhiteSpace(result.DerivedId))
@@ -1057,7 +1106,11 @@ public partial class ExplorerViewModel : ViewModelBase, IDisposable, IUnsavedWor
             // A fresh recipe is intentionally empty; it is not yet generatable (ValidateRecipe would
             // flag the empty layerOrder), so it is NOT validated here — the user fills it via
             // "Add ingredient" next, and the cook path validates the whole book at generation time.
-            var recipe = LoadedRecipe.Empty(result.DerivedId, result.Name);
+            // Null at the book default: the recipe states no size and follows the book.
+            var empty = LoadedRecipe.Empty(result.DerivedId, result.Name);
+            var recipe = result.Canvas is { } size
+                ? new LoadedRecipe { Manifest = empty.Manifest with { Canvas = size }, Ingredients = empty.Ingredients }
+                : empty;
 
             var book2 = CookBookEdits.UpsertRecipe(_book, recipe, result.Weight);
             await CommitAsync(book2, recipe.Manifest.Id);   // select the new (empty) recipe
@@ -1094,7 +1147,7 @@ public partial class ExplorerViewModel : ViewModelBase, IDisposable, IUnsavedWor
             return;
         }
         recipe = liveRecipe;
-        var newIng = result.Build(_book.Manifest.Canvas);   // owns the blank image until adopted
+        var newIng = result.Build(CookBookCanvas.Of(_book.Manifest, recipe.Manifest));   // owns the blank image until adopted
         var adopted = false;                                 // true once the persisted book owns its image
         try
         {
@@ -1270,12 +1323,19 @@ public partial class ExplorerViewModel : ViewModelBase, IDisposable, IUnsavedWor
                 : 100;
 
             var replaced = _book.Recipes.FirstOrDefault(r => r.Manifest.Id == recipe.Manifest.Id);
-            var next = CookBookEdits.UpsertRecipe(_book, recipe, weight);
+            // A loose recipe of any size joins without a picture being touched: art that is not the
+            // book's default stamps the recipe's own canvas. The adopted recipe SHARES the incoming
+            // one's ingredients, so only `recipe` is ever disposed.
+            var (joining, adopted) = CookBookEdits.AdoptCanvas(_book, recipe);
+            var next = CookBookEdits.UpsertRecipe(_book, joining, weight);
             var saved = await CookBookPersistence.PersistAsync(_session, next);
             recipe = null;   // persistence has adopted the incoming graph
             if (replaced is not null) DisposeOrphans(replaced.Ingredients.SelectMany(i => i.VariantImages.Values), saved);
             ApplyBook(saved, SelectedNode?.Id);
-            _status.Say($"Imported recipe “{Path.GetFileNameWithoutExtension(path)}”.");
+            string name = Path.GetFileNameWithoutExtension(path);
+            _status.Say(adopted is { } size
+                ? $"Imported recipe “{name}” at its own canvas, {CanvasWords.Of(size)}."
+                : $"Imported recipe “{name}”.");
         }
         finally { recipe?.Dispose(); }
     }
@@ -1336,7 +1396,7 @@ public partial class ExplorerViewModel : ViewModelBase, IDisposable, IUnsavedWor
             return;
         }
 
-        using var form = new ImportImageViewModel(_dialogs, path, _book.Manifest.Canvas, _bridge,
+        using var form = new ImportImageViewModel(_dialogs, path, CookBookCanvas.Of(_book.Manifest, target.Manifest), _bridge,
             target.Ingredients.Select(i => i.Manifest.Id).ToList());
 
         // Read and checked BEFORE the form is shown. A dialog that opens onto an unreadable file or

@@ -24,7 +24,9 @@ public static class Validator
         if (problems.Count > 0) return problems;
         CheckCookBook(problems, cb);
         foreach (var r in cb.Recipes)
-            CheckRecipe(problems, r, cb.Manifest.Canvas);
+            // A recipe canvas already refused above is not measured against: every variant would
+            // add an "expected 0x0" line restating the one problem (ValidateRecipe does the same).
+            CheckRecipe(problems, r, CookBookCanvas.Of(cb.Manifest, r.Manifest), LegalStated(r.Manifest));
         return problems;
     }
 
@@ -47,9 +49,10 @@ public static class Validator
     }
 
     /// <summary>
-    /// Validates a standalone recipe — every canvas-independent check, plus that all variant images
-    /// across all its ingredients share one size, so they could match some future canvas. Used by
-    /// the CLI's <c>new recipe</c> / <c>add ingredient</c>.
+    /// Validates a standalone recipe — every canvas-independent check, plus the size of its art. A
+    /// recipe that states its own canvas validates every variant against it; one that states none
+    /// has no book to ask, so its variant images must merely match each other. Used by the CLI's
+    /// <c>new recipe</c> / <c>add ingredient</c>.
     /// </summary>
     /// <param name="r">The recipe to check.</param>
     /// <returns>One sentence per problem; empty when the recipe is valid. Never throws for a bad recipe.</returns>
@@ -60,8 +63,18 @@ public static class Validator
         CheckRecipeStructure(problems, r);
         foreach (var ing in r.Ingredients)
             CheckIngredient(problems, $"Ingredient '{ing.Manifest.Id}' in '{r.Manifest.Id}'", ing);
-        CheckUniformSize(problems, $"Recipe '{r.Manifest.Id}'",
-            r.Ingredients.SelectMany(i => i.VariantImages.Values));
+        if (r.Manifest.Canvas is { } stated)
+        {
+            if (CheckRecipeCanvas(problems, r.Manifest))
+                foreach (var ing in r.Ingredients)
+                    CheckVariantImagesCanvas(problems, $"Ingredient '{ing.Manifest.Id}' in '{r.Manifest.Id}'",
+                        ing, stated, "the recipe's canvas");
+        }
+        else
+        {
+            CheckUniformSize(problems, $"Recipe '{r.Manifest.Id}'",
+                r.Ingredients.SelectMany(i => i.VariantImages.Values));
+        }
         return problems;
     }
 
@@ -96,6 +109,8 @@ public static class Validator
         if (cb.Manifest.Canvas.Width <= 0 || cb.Manifest.Canvas.Height <= 0)
             problems.Add($"CookBook canvas is {cb.Manifest.Canvas.Width}x{cb.Manifest.Canvas.Height}; "
                 + "both canvas dimensions must be positive.");
+        foreach (var r in cb.Recipes)
+            CheckRecipeCanvas(problems, r.Manifest);
 
         // A weight of zero shelves a recipe without deleting it, which is legitimate. A NEGATIVE
         // weight is not: the roller accumulates weights in order and returns the first entry whose
@@ -119,16 +134,43 @@ public static class Validator
                 problems.Add($"Recipe '{r.Manifest.Id}' has no recipe weight.");
     }
 
-    private static void CheckRecipe(List<string> problems, LoadedRecipe r, Dimensions canvas)
+    /// <summary>A canvas a recipe STATES must be one an image can have: positive on both sides and
+    /// no more than <see cref="Dimensions.MaxPixels"/> in area, the cap a recipe canvas is written
+    /// under (<c>CookBookEdits.SetRecipeCanvas</c>). The book's default is checked for positive sides
+    /// only, as it always was. A recipe stating none is fine: it uses the book's.</summary>
+    /// <returns>True when the recipe states no canvas or a legal one.</returns>
+    private static bool CheckRecipeCanvas(List<string> problems, RecipeManifest r)
+    {
+        if (r.Canvas is not { } c) return true;
+        if (c.Width <= 0 || c.Height <= 0)
+        {
+            problems.Add($"Recipe '{r.Id}' has canvas {c.Width}x{c.Height}; "
+                + "both canvas dimensions must be positive.");
+            return false;
+        }
+        if ((long)c.Width * c.Height > Dimensions.MaxPixels)
+        {
+            problems.Add($"Recipe '{r.Id}' has canvas {c.Width}x{c.Height}; a canvas may have at most "
+                + $"{Dimensions.MaxPixels.ToString("N0", CultureInfo.InvariantCulture)} pixels.");
+            return false;
+        }
+        return true;
+    }
+
+    private static void CheckRecipe(List<string> problems, LoadedRecipe r, Dimensions canvas, bool measure)
     {
         CheckRecipeStructure(problems, r);
         foreach (var ing in r.Ingredients)
         {
             string where = $"Ingredient '{ing.Manifest.Id}' in '{r.Manifest.Id}'";
             CheckIngredient(problems, where, ing);
-            CheckVariantImagesCanvas(problems, where, ing, canvas);
+            if (measure) CheckVariantImagesCanvas(problems, where, ing, canvas, "canvas");
         }
     }
+
+    /// <summary>Whether a recipe states no canvas or a legal one (the test <see cref="CheckRecipeCanvas"/>
+    /// reports on, asked without reporting).</summary>
+    private static bool LegalStated(RecipeManifest r) => CheckRecipeCanvas([], r);
 
     /// <summary>Recipe checks that need no canvas: id uniqueness, layerOrder, and rule references.</summary>
     private static void CheckRecipeStructure(List<string> problems, LoadedRecipe r)
@@ -525,23 +567,24 @@ public static class Validator
         }
     }
 
-    /// <summary>The canvas-dependent half: every present variant image must match the CookBook canvas.</summary>
+    /// <summary>The canvas-dependent half: every present variant image must match its recipe's
+    /// effective canvas. <paramref name="what"/> names that canvas in the sentence.</summary>
     private static void CheckVariantImagesCanvas(
-        List<string> problems, string where, LoadedIngredient ing, Dimensions canvas)
+        List<string> problems, string where, LoadedIngredient ing, Dimensions canvas, string what)
     {
         foreach (var v in ing.Manifest.Variants.DistinctBy(v => v.Id, StringComparer.Ordinal))
         {
             if (!ing.VariantImages.TryGetValue(v.Id, out var img)) continue; // presence reported elsewhere
             if (img.Width != canvas.Width || img.Height != canvas.Height)
                 problems.Add($"{where} variant '{v.Id}' has dimensions {img.Width}x{img.Height}, "
-                    + $"expected canvas {canvas.Width}x{canvas.Height}.");
+                    + $"expected {what} {canvas.Width}x{canvas.Height}.");
         }
     }
 
     /// <summary>
-    /// Every image in the set must share one size. Without a canvas (ingredient/recipe authoring),
-    /// this is the closest reachable check: images that already differ from each other can never all
-    /// match a single future canvas.
+    /// Every image in the set must share one size. Without a canvas (ingredient authoring, or a
+    /// recipe that states none), this is the closest reachable check: images that already differ
+    /// from each other can never all be one recipe's art.
     /// </summary>
     private static void CheckUniformSize(List<string> problems, string where, IEnumerable<Image<Rgba32>> images)
     {
@@ -551,8 +594,8 @@ public static class Validator
             string list = string.Join(", ", sizes
                 .OrderBy(s => s.Width).ThenBy(s => s.Height)
                 .Select(s => $"{s.Width}x{s.Height}"));
-            problems.Add($"{where} has variant images of differing sizes ({list}); every image must "
-                + "share one size so they can all match the CookBook canvas.");
+            problems.Add($"{where} has variant images of differing sizes ({list}); variant images "
+                + "must match each other.");
         }
     }
 

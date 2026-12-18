@@ -122,7 +122,7 @@ public partial class ValidityDialogViewModel : ViewModelBase
         // the book it covered, which is what makes a green light mean anything.
         Summary = IsValid
             ? $"Checked {Plural(recipes, "recipe")}, {Plural(layers, "layer")} and "
-              + $"{Plural(variants, "variant")} — ids, layer order, canvas sizes, colorization kinds, "
+              + $"{Plural(variants, "variant")} — ids, layer order, recipe canvas sizes, colorization kinds, "
               + "rules and trait names. Nothing to report."
             : $"Across {Plural(recipes, "recipe")}, {Plural(layers, "layer")} and "
               + $"{Plural(variants, "variant")}. "

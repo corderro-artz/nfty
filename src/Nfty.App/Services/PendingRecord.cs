@@ -16,8 +16,7 @@ namespace Nfty.App.Services;
 /// <param name="Login">The account's login.</param>
 /// <param name="Name">The listing's name, for the pending tile.</param>
 /// <param name="Assets">How many assets the Set holds.</param>
-/// <param name="Width">The canvas width.</param>
-/// <param name="Height">The canvas height.</param>
+/// <param name="Canvases">Every canvas size the Set holds; null in a record an earlier build wrote (it kept one width and height).</param>
 /// <param name="Models">Whether the Set carries 3D models.</param>
 /// <param name="IncludesCookBook">Whether the CookBook ships inside.</param>
 /// <param name="SetBytes">The packed Set's size.</param>
@@ -31,7 +30,7 @@ namespace Nfty.App.Services;
 /// <param name="Tag">The Release tag the share run made (the NEW version), which the scan must not call an extra while the pull request is open; null in a record an earlier build wrote.</param>
 public sealed record PendingRecord(
     string Kind, int PullNumber, string PullUrl, string Slug, long OwnerId, string Login, string Name,
-    int Assets, int Width, int Height, bool Models, bool IncludesCookBook, long SetBytes,
+    int Assets, IReadOnlyList<CommunityCanvas>? Canvases, bool Models, bool IncludesCookBook, long SetBytes,
     string? SupersededTag, string? ReplacedTag, bool ListedAtSubmit, bool Finished, DateTimeOffset SubmittedAt,
     bool Closed, IReadOnlyList<string> ClosedReasons, string? Tag = null)
 {
@@ -61,6 +60,6 @@ public sealed record PendingRecord(
     /// <returns>A stand-in with no downloadable files.</returns>
     public CommunityEntry ToEntry() => new(
         CommunitySchema.Current, Slug, new CommunityOwner(OwnerId, Login), $"{Login}/nfty-public", "", Name, "", "", [],
-        new CommunityCanvas(Width, Height), Assets, Models, IncludesCookBook, null,
+        Canvases ?? [], Assets, Models, IncludesCookBook, null,
         new CommunityFile("", SetBytes, ""), new CommunityFile("", 0, ""), "", "", SubmittedAt, SubmittedAt);
 }

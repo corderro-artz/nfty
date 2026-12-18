@@ -63,7 +63,7 @@ The model is a cooking metaphor and the words are load-bearing.
 
 | Term | File | What it is |
 |------|------|-----------|
-| **CookBook** | `.cbk` | An uncooked Set: canvas, collection metadata, weighted Recipes |
+| **CookBook** | `.cbk` | An uncooked Set: default canvas size (a Recipe may state its own), collection metadata, weighted Recipes |
 | **Recipe** | `.rcp` | A complete template for one character type: an ordered layer stack plus rules |
 | **Ingredient** | `.igt` | One layer / trait-category, with its weighted variant images |
 | **Variant** | — | One image + weight + name, inside an Ingredient |

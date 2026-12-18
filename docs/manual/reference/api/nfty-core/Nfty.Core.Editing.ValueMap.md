@@ -83,7 +83,7 @@ An independent deep copy — cloned value/alpha buffers, same dimensions.
 public static ValueMap ForCanvas(Dimensions canvas);
 ```
 
-A blank map at the CookBook's canvas size.
+A blank map at the recipe's canvas size (`CookBookCanvas.Of`).
 
 **Parameters**
 

@@ -75,7 +75,8 @@ public static class StackPreview
     /// <summary>
     /// Renders a stack of reference layers onto a transparent canvas.
     /// </summary>
-    /// <param name="canvas">The output size. Every layer must match it exactly.</param>
+    /// <param name="canvas">The output size: the recipe's canvas (<c>CookBookCanvas.Of</c>). Every
+    /// layer must match it exactly.</param>
     /// <param name="bottomToTop">The layers in paint order — index 0 paints first and everything after
     /// paints over it. An EMPTY list is legal and yields a fully transparent canvas: "no references on"
     /// is this feature's default state, not an error.</param>

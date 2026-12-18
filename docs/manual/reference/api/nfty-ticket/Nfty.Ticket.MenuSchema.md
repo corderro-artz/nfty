@@ -15,7 +15,7 @@ The Menu schema range this build can read and write — separate from [`Schema`]
 ### Current { #f-current }
 
 ```csharp
-public const int Current = 2;
+public const int Current = 3;
 ```
 
 The schema version this build writes. It reads the inclusive range [`MenuSchema.Oldest`](Nfty.Ticket.MenuSchema.md#f-oldest) through this version.
