@@ -32,7 +32,7 @@ FIGURES = {
     "set-browser":        ("set-browser", None),
     "inspector":          ("inspector", (181, 60, 1213, 719)),
     "rarity":             ("set-browser", (1012, 124, 1372, 714)),
-    "book-settings":      ("book-settings", (169, 96, 1225, 682)),
+    "book-settings":      ("book-settings", (168, 81, 1226, 697)),
     "settings":           ("settings", (438, 271, 954, 507)),
     "export":             ("export", (277, 85, 1117, 693)),
     "new-cookbook":       ("wizard-cookbook", (169, 104, 1225, 674)),
