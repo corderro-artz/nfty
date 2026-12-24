@@ -237,33 +237,15 @@ internal sealed partial class ItemMetadataDialogViewModel : ViewModelBase, IDisp
     [RelayCommand] private async Task Import()
     {
         if(await _picker.OpenFileAsync("Import a portable part",".igt",".rcp") is not {} file || _closedOrDisposed) return;
-        if (await _picker.SaveFileAsync("Save new CookBook", ".cbk") is not {} output || _closedOrDisposed) return;
-        var target = Path.GetExtension(file).Equals(".igt", StringComparison.OrdinalIgnoreCase) ? Recipe : null;
-        if (target is null && Path.GetExtension(file).Equals(".igt",StringComparison.OrdinalIgnoreCase))
+        bool ingredient = Path.GetExtension(file).Equals(".igt", StringComparison.OrdinalIgnoreCase);
+        var target = ingredient ? Recipe : null;
+        if (ingredient && target is null)
         {
             Status="Choose the ingredient's target recipe first.";
             return;
         }
-
-        PortableImportReview? plan=null;
-        try
-        {
-            await Run("Review import",ct=>
-            {
-                plan=PortableImportReview.Open(_path,file,output,target,weight:1,ct:ct);
-                return Task.CompletedTask;
-            });
-            if (plan is null) return;
-            string text=target is null ? "Add Recipe with weight 1." : $"Add Ingredient to '{target}'.";
-            string summary=$"{text} Source: {Path.GetFileName(file)}. New CookBook: {output}. Confirm the exact declarations shown.";
-            string details=JsonSerializer.Serialize(new {
-                schemaIds=plan.MissingSchemas, declarations=plan.Declarations, approvalDigest=plan.ApprovalDigest,
-                sourceBook=_path, portableSource=file, destination=output, targetRecipe=target, weight=target is null ? (double?)1 : null
-            },Json.Options);
-            if (!await _dialogs.ShowAsync<bool>(new ConfirmDialogViewModel(_dialogs,"Review portable import",summary,"Approve and import",details)) || _closedOrDisposed) return;
-            await Run("Import",ct=>{ plan.Write(plan.MissingSchemas,plan.ApprovalDigest,ct); return Task.CompletedTask; });
-        }
-        finally { plan?.Dispose(); }
+        await PortableImportFlow.SaveReviewedCopy(_dialogs, _picker, _path, file, target, 1,
+            () => !_closedOrDisposed, Run);
     }
 
     private long _previewRevision;

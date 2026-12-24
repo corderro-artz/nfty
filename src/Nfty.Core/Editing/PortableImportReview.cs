@@ -18,6 +18,7 @@ internal sealed class PortableImportReview : IDisposable
     internal IReadOnlyList<string> MissingSchemas { get; }
     internal IReadOnlyDictionary<string,ComponentSchema> Declarations { get; }
     internal string ApprovalDigest { get; }
+    internal string SourceBookDigest => book.SourceSha256!;
 
     private PortableImportReview(LoadedCookBook book, IDisposable part, string bookPath, string partPath,
         string destination, string partDigest, string? recipeId, double weight, CancellationToken ct)

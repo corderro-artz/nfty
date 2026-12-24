@@ -63,7 +63,16 @@ internal sealed class ArchiveInputBudget
     // Windows read sharing denies both writes and replacement for the lifetime of our handle.
     // On POSIX, a path can be replaced while open and a writer can ignore cooperative locks.
     // Pin our own private byte snapshot there, so both decoding and provenance use identical bytes.
-    internal async Task<Stream> OpenBookSource(bool asynchronous, CancellationToken ct)
+    internal Task<Stream> OpenBookSource(bool asynchronous, CancellationToken ct) =>
+        OpenPinnedSource(asynchronous, ct, forceSnapshot: false);
+
+    // Unlike a finite cook operation, a gallery may stay open across another editor's atomic
+    // Save. Windows denies replacement even with delete sharing; use a bounded private copy on
+    // every OS for this viewer-only lifetime, and release the original read handle immediately.
+    internal Task<Stream> OpenViewerSource(CancellationToken ct) =>
+        OpenPinnedSource(false, ct, forceSnapshot: true);
+
+    private async Task<Stream> OpenPinnedSource(bool asynchronous, CancellationToken ct, bool forceSnapshot)
     {
         ct.ThrowIfCancellationRequested();
         var source = new FileStream(Source, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024,
@@ -74,7 +83,7 @@ internal sealed class ArchiveInputBudget
         try
         {
             if (source.Length > remaining) throw Failure("snapshot bytes");
-            if (OperatingSystem.IsWindows()) return source;
+            if (OperatingSystem.IsWindows() && !forceSnapshot) return source;
         }
         catch { source.Dispose(); throw; }
         using (source)
@@ -82,9 +91,10 @@ internal sealed class ArchiveInputBudget
             var options = new FileStreamOptions
             {
                 Mode = FileMode.CreateNew, Access = FileAccess.ReadWrite, Share = FileShare.None,
-                BufferSize = 64 * 1024, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
+                BufferSize = 64 * 1024,
                 Options = FileOptions.DeleteOnClose | (asynchronous ? FileOptions.Asynchronous : FileOptions.None)
             };
+            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
             var snapshot = new FileStream(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()), options);
             try
             {

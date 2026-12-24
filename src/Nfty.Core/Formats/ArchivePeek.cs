@@ -87,6 +87,118 @@ public static class ArchivePeek
         return InspectRecipeAsync(zip, scope, inspectRich, false, ct).GetAwaiter().GetResult();
     }
 
+    // These are local, private source viewers, not permissions to generate, export or publish.
+    // Art-only callers keep their old routes; rich roots must bind the complete manifest graph
+    // on the held native source before any tile can ask for pixels.
+    internal static ViewerSource<PeekedCookBook> OpenCookBookForViewer(string path) =>
+        ForViewer<CookBookManifest, PeekedCookBook>(path, CookBookTree, BindBookTree);
+
+    internal static ViewerSource<PeekedRecipe> OpenRecipeForViewer(string path) =>
+        ForViewer<RecipeManifest, PeekedRecipe>(path, RecipeTree, BindRecipeTree);
+
+    internal static ViewerSource<IngredientManifest> OpenIngredientForViewer(string path) =>
+        ForViewer<IngredientManifest, IngredientManifest>(path, Ingredient, BindIngredient);
+
+    // Use the same bounded rich graph/owner checks for a short-lived private shelf summary.
+    // The shelf reads no images or source snapshot; the selection's full native reader still
+    // independently admits the actual archive before any editor can work on it.
+    internal static PeekedCookBook CookBookForShelf(string path)
+    {
+        if (!AuthoringContract.HasBlock(Peek<CookBookManifest>(path, true))) return CookBookTree(path);
+        var scope = new ArchiveInputBudget(path);
+        using var zip = scope.OpenFile();
+        return BindBookTree(zip, scope);
+    }
+
+    internal static RecipeManifest RecipeForShelf(string path)
+    {
+        var root = Peek<RecipeManifest>(path, true);
+        if (!AuthoringContract.HasBlock(root)) return root;
+        var scope = new ArchiveInputBudget(path);
+        using var zip = scope.OpenFile();
+        return BindRecipeTree(zip, scope).Manifest;
+    }
+
+    internal static IngredientManifest IngredientForShelf(string path)
+    {
+        var root = Peek<IngredientManifest>(path, true);
+        AuthoringContract.Bind(ItemSchemaValidator.ValidateStandalone(root));
+        return root;
+    }
+
+    // Classification is only routing; it is never approval to edit, import or publish. The
+    // standalone readers/review still bind the actual bytes on their own held source.
+    internal static bool IsRichRecipe(string path) => AuthoringContract.HasBlock(Peek<RecipeManifest>(path, true));
+    internal static bool IsRichIngredient(string path) => AuthoringContract.HasBlock(Peek<IngredientManifest>(path, true));
+
+    private static PeekedCookBook BindBookTree(ZipArchive zip, ArchiveInputBudget scope)
+    {
+        var tree = InspectBookAsync(zip, scope, true, true, default).GetAwaiter().GetResult();
+        AuthoringContract.Bind(ItemSchemaValidator.ValidateBook(tree));
+        return tree;
+    }
+
+    private static PeekedRecipe BindRecipeTree(ZipArchive zip, ArchiveInputBudget scope)
+    {
+        var tree = InspectRecipeAsync(zip, scope, true, true, default).GetAwaiter().GetResult();
+        AuthoringContract.Bind(ItemSchemaValidator.ValidateStandalone(tree));
+        return tree;
+    }
+
+    private static IngredientManifest BindIngredient(ZipArchive zip, ArchiveInputBudget scope)
+    {
+        var manifest = ArchiveIo.ReadManifest<IngredientManifest>(zip, scope, true);
+        AuthoringContract.Bind(ItemSchemaValidator.ValidateStandalone(manifest));
+        return manifest;
+    }
+
+    private static ViewerSource<TTree> ForViewer<TManifest, TTree>(string path, Func<string, TTree> artOnly,
+        Func<ZipArchive, ArchiveInputBudget, TTree> native) where TManifest : ISchemaVersioned
+    {
+        // A bounded root peek distinguishes the paths without reading a second complete tree.
+        // Valid descendants cannot declare rich metadata without a rich root. If a loose art-only
+        // file changes before its legacy read, that read still refuses any rich declarations.
+        if (!AuthoringContract.HasBlock(Peek<TManifest>(path, true))) return new(path, artOnly(path), null);
+        var scope = new ArchiveInputBudget(path);
+        var held = scope.OpenViewerSource(default).GetAwaiter().GetResult();
+        try
+        {
+            using var zip = scope.Open(held, leaveOpen: true);
+            // Validate the actual held bytes; the earlier routing peek is not a source proof.
+            return new(path, native(zip, scope), held);
+        }
+        catch { held.Dispose(); throw; }
+    }
+
+    // No images are decoded at admission. A private native viewer keeps the exact source checked
+    // above in a private snapshot, leaving the source editable. Each lazy read has its own budget
+    // and BCL ZIP, but shares the stream, so extraction and disposal must be serialized. Art-only
+    // source viewers retain the old per-tile path reads and no long-lived file handle.
+    internal sealed class ViewerSource<T>(string path, T tree, Stream? held) : IDisposable
+    {
+        private readonly bool _native = held is not null;
+        private Stream? _held = held;
+        private readonly object _sync = new();
+        internal T Tree { get; } = tree;
+
+        internal byte[] VariantPng(string? recipeId, string? ingredientId, string variantId)
+        {
+            if (!_native) return ArchivePeek.VariantPng(path, recipeId, ingredientId, variantId);
+            lock (_sync)
+            {
+                var source = _held ?? throw new ObjectDisposedException(nameof(ViewerSource<T>));
+                var scope = new ArchiveInputBudget(path);
+                using var zip = scope.Open(source, leaveOpen: true);
+                return ReadVariantPng(zip, scope, recipeId, ingredientId, variantId, true);
+            }
+        }
+
+        public void Dispose()
+        {
+            lock (_sync) { _held?.Dispose(); _held = null; }
+        }
+    }
+
     /// <summary>
     /// One variant's stored PNG bytes, read out of a <c>.igt</c>, a <c>.rcp</c> or a <c>.cbk</c>
     /// without opening any other variant: only the nested archives on the way to it are read.
@@ -101,6 +213,12 @@ public static class ArchivePeek
     {
         var scope = new ArchiveInputBudget(path);
         using var zip = scope.OpenFile();
+        return ReadVariantPng(zip, scope, recipeId, ingredientId, variantId, false);
+    }
+
+    private static byte[] ReadVariantPng(ZipArchive zip, ArchiveInputBudget scope, string? recipeId,
+        string? ingredientId, string variantId, bool nativeItems)
+    {
         static void CheckId(string id)
         {
             if (!ArchiveInputBudget.IsRelativeName(id) || id.Contains('/'))
@@ -109,14 +227,24 @@ public static class ArchivePeek
         CheckId(variantId);
         byte[] FromIngredient(ZipArchive ingredient, ArchiveInputBudget budget)
         {
-            var manifest = ArchiveIo.ReadManifest<IngredientManifest>(ingredient, budget);
+            var manifest = ArchiveIo.ReadManifest<IngredientManifest>(ingredient, budget, nativeItems);
             if (!manifest.Variants.Any(v => v.Id == variantId))
                 throw new InvalidDataException($"Archive is missing variants/{variantId}.png.");
-            return ArchiveIo.ReadImageBytes(ingredient, $"variants/{variantId}.png");
+            string member = $"variants/{variantId}.png";
+            // The rich source has been bound. Check just the requested still PNG's envelope and
+            // decoded-size budget before the viewer allocates or decodes its image bytes.
+            if (nativeItems)
+            {
+                var entry = ingredient.GetEntry(member)
+                    ?? throw new InvalidDataException($"Archive is missing {member}.");
+                using var image = entry.Open();
+                IngredientArchive.CheckNativePng(image, entry.Length, budget, default);
+            }
+            return ArchiveIo.ReadImageBytes(ingredient, member);
         }
         byte[] FromRecipe(ZipArchive recipe, ArchiveInputBudget budget)
         {
-            ArchiveIo.ReadManifest<RecipeManifest>(recipe, budget);
+            ArchiveIo.ReadManifest<RecipeManifest>(recipe, budget, nativeItems);
             if (ingredientId is null) throw new InvalidDataException("An ingredient id is required.");
             CheckId(ingredientId);
             string name = $"ingredients/{ingredientId}.igt";
@@ -124,7 +252,7 @@ public static class ArchivePeek
         }
         if (recipeId is null) return ingredientId is null ? FromIngredient(zip, scope) : FromRecipe(zip, scope);
         CheckId(recipeId);
-        ArchiveIo.ReadManifest<CookBookManifest>(zip, scope);
+        ArchiveIo.ReadManifest<CookBookManifest>(zip, scope, nativeItems);
         string entry = $"recipes/{recipeId}.rcp";
         return ArchiveIo.ReadNested(zip, entry, scope.Child(entry), FromRecipe);
     }
@@ -143,13 +271,21 @@ public static class ArchivePeek
     /// supported range is NOT swallowed: it raises <see cref="UnsupportedSchemaVersionException"/>
     /// exactly as every other peek does.</returns>
     /// <exception cref="UnsupportedSchemaVersionException">The archive declares an unsupported schema.</exception>
-    public static IReadOnlyList<Dimensions>? IngredientSizes(string path)
+    public static IReadOnlyList<Dimensions>? IngredientSizes(string path) => IngredientSizes(path, false);
+
+    // A local reference is preview-only. Admit rich declarations through the standalone binder,
+    // then keep the cheap all-variant header probe; toggle-time read validates and decodes the art.
+    internal static IReadOnlyList<Dimensions>? IngredientSizesForReference(string path) => IngredientSizes(path, true);
+
+    private static IReadOnlyList<Dimensions>? IngredientSizes(string path, bool localReference)
     {
         try
         {
             var scope = new ArchiveInputBudget(path);
             using var zip = scope.OpenFile();
-            var manifest = ArchiveIo.ReadManifest<IngredientManifest>(zip, scope);
+            var manifest = ArchiveIo.ReadManifest<IngredientManifest>(zip, scope, localReference);
+            if (localReference && AuthoringContract.HasBlock(manifest))
+                AuthoringContract.Bind(ItemSchemaValidator.ValidateStandalone(manifest));
             var sizes = new List<Dimensions>();
             foreach (var variant in manifest.Variants)
             {

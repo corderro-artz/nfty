@@ -43,6 +43,7 @@ public static class ModelSubjects
             new("SIZE", string.Create(CultureInfo.InvariantCulture, $"{art.Width} x {art.Height}")),
         };
         bool allow = set is not SealedSet;
+        SetItemViewerFacts.Add(facts, item, local: allow);
 
         var recorded = RecordedModel(set, item);
         if (recorded is not null)

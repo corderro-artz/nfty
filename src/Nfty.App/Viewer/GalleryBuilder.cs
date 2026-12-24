@@ -65,20 +65,25 @@ public static class GalleryBuilder
     public static ArchiveGalleryViewModel ForCookBook(string path, ThumbnailGate? gate = null)
     {
         gate ??= DefaultGate();
-        var tree = ArchivePeek.CookBookTree(path);
-        var items = new List<GalleryItem>();
-        foreach (var recipe in tree.Recipes)
-            AddRecipe(items, path, recipe, recipe.Manifest.Id, tree.Manifest.Name, gate);
-        var facts = new List<ViewerFact>
+        var source = ArchivePeek.OpenCookBookForViewer(path);
+        try
         {
-            new("COOKBOOK", tree.Manifest.Name),
-            new("RECIPES", tree.Recipes.Count.ToString(CultureInfo.InvariantCulture)),
-            // Every distinct recipe canvas: a book whose recipes state their own sizes is several.
-            new("CANVAS", string.Join(", ", CookBookCanvas.Distinct(tree)
-                .Select(c => string.Create(CultureInfo.InvariantCulture, $"{c.Width} x {c.Height}")))),
-            new("VARIANTS", items.Count.ToString(CultureInfo.InvariantCulture)),
-        };
-        return new ArchiveGalleryViewModel(tree.Manifest.Name, facts, items, gate);
+            var tree = source.Tree;
+            var items = new List<GalleryItem>();
+            foreach (var recipe in tree.Recipes)
+                AddRecipe(items, path, recipe, recipe.Manifest.Id, tree.Manifest.Name, gate, source.VariantPng);
+            var facts = new List<ViewerFact>
+            {
+                new("COOKBOOK", tree.Manifest.Name),
+                new("RECIPES", tree.Recipes.Count.ToString(CultureInfo.InvariantCulture)),
+                // Every distinct recipe canvas: a book whose recipes state their own sizes is several.
+                new("CANVAS", string.Join(", ", CookBookCanvas.Distinct(tree)
+                    .Select(c => string.Create(CultureInfo.InvariantCulture, $"{c.Width} x {c.Height}")))),
+                new("VARIANTS", items.Count.ToString(CultureInfo.InvariantCulture)),
+            };
+            return new ArchiveGalleryViewModel(tree.Manifest.Name, facts, items, gate, [source]);
+        }
+        catch { source.Dispose(); throw; }
     }
 
     /// <summary>A Recipe: one tile per variant of every ingredient.</summary>
@@ -88,16 +93,21 @@ public static class GalleryBuilder
     public static ArchiveGalleryViewModel ForRecipe(string path, ThumbnailGate? gate = null)
     {
         gate ??= DefaultGate();
-        var recipe = ArchivePeek.RecipeTree(path);
-        var items = new List<GalleryItem>();
-        AddRecipe(items, path, recipe, null, null, gate);
-        var facts = new List<ViewerFact>
+        var source = ArchivePeek.OpenRecipeForViewer(path);
+        try
         {
-            new("RECIPE", recipe.Manifest.Name),
-            new("LAYERS", recipe.Manifest.LayerOrder.Count.ToString(CultureInfo.InvariantCulture)),
-            new("VARIANTS", items.Count.ToString(CultureInfo.InvariantCulture)),
-        };
-        return new ArchiveGalleryViewModel(recipe.Manifest.Name, facts, items, gate);
+            var recipe = source.Tree;
+            var items = new List<GalleryItem>();
+            AddRecipe(items, path, recipe, null, null, gate, source.VariantPng);
+            var facts = new List<ViewerFact>
+            {
+                new("RECIPE", recipe.Manifest.Name),
+                new("LAYERS", recipe.Manifest.LayerOrder.Count.ToString(CultureInfo.InvariantCulture)),
+                new("VARIANTS", items.Count.ToString(CultureInfo.InvariantCulture)),
+            };
+            return new ArchiveGalleryViewModel(recipe.Manifest.Name, facts, items, gate, [source]);
+        }
+        catch { source.Dispose(); throw; }
     }
 
     /// <summary>An Ingredient: one tile per variant.</summary>
@@ -107,30 +117,36 @@ public static class GalleryBuilder
     public static ArchiveGalleryViewModel ForIngredient(string path, ThumbnailGate? gate = null)
     {
         gate ??= DefaultGate();
-        var ing = ArchivePeek.Ingredient(path);
-        var items = new List<GalleryItem>();
-        AddIngredient(items, path, null, null, ing, ing.Name, gate);
-        var facts = new List<ViewerFact>
+        var source = ArchivePeek.OpenIngredientForViewer(path);
+        try
         {
-            new("LAYER", ing.Name),
-            new("KIND", ing.Kind.ToString()),
-            new("VARIANTS", ing.Variants.Count.ToString(CultureInfo.InvariantCulture)),
-        };
-        return new ArchiveGalleryViewModel(ing.Name, facts, items, gate);
+            var ing = source.Tree;
+            var items = new List<GalleryItem>();
+            AddIngredient(items, path, null, null, ing, ing.Name, gate, source.VariantPng);
+            var facts = new List<ViewerFact>
+            {
+                new("LAYER", ing.Name),
+                new("KIND", ing.Kind.ToString()),
+                new("VARIANTS", ing.Variants.Count.ToString(CultureInfo.InvariantCulture)),
+            };
+            return new ArchiveGalleryViewModel(ing.Name, facts, items, gate, [source]);
+        }
+        catch { source.Dispose(); throw; }
     }
 
     private static void AddRecipe(List<GalleryItem> items, string path, PeekedRecipe recipe, string? recipeId,
-        string? bookName, ThumbnailGate gate)
+        string? bookName, ThumbnailGate gate, Func<string?, string?, string, byte[]> readVariant)
     {
         // Paint order where the recipe names the layer; an ingredient it does not name goes last.
         var order = recipe.Manifest.LayerOrder.ToList();
         foreach (var ing in recipe.Ingredients.OrderBy(i =>
                  { var at = order.IndexOf(i.Id); return at < 0 ? int.MaxValue : at; }))
-            AddIngredient(items, path, recipeId, ing.Id, ing, recipe.Manifest.Name, gate);
+            AddIngredient(items, path, recipeId, ing.Id, ing, recipe.Manifest.Name, gate, readVariant);
     }
 
     private static void AddIngredient(List<GalleryItem> items, string path, string? recipeId,
-        string? ingredientId, IngredientManifest ing, string context, ThumbnailGate gate)
+        string? ingredientId, IngredientManifest ing, string context, ThumbnailGate gate,
+        Func<string?, string?, string, byte[]> readVariant)
     {
         foreach (var v in ing.Variants)
         {
@@ -139,10 +155,10 @@ public static class GalleryBuilder
                 ? variant.Name
                 : $"{ing.Name} / {variant.Name}";   // the recipe is the rail's and the tooltip's business
             items.Add(new GalleryItem(caption,
-                () => ArchivePeek.VariantPng(path, recipeId, ingredientId, variant.Id),
+                () => readVariant(recipeId, ingredientId, variant.Id),
                 () => Task.Run<ViewerSubject>(() =>
                 {
-                    using var art = ImageFormats.Load(ArchivePeek.VariantPng(path, recipeId, ingredientId, variant.Id));
+                    using var art = ImageFormats.Load(readVariant(recipeId, ingredientId, variant.Id));
                     var facts = new List<ViewerFact>
                     {
                         new("VARIANT", variant.Name),

@@ -9,8 +9,12 @@ public enum ViewerFactGroup
 {
     /// <summary>What the subject IS: its number, name, recipe, size, DNA, description.</summary>
     Item,
-    /// <summary>The published traits, one row per layer (and its rolled color).</summary>
+    /// <summary>Visual/public traits and recorded rarity, when available.</summary>
     Traits,
+    /// <summary>Verified private native typed component attributes.</summary>
+    Attributes,
+    /// <summary>Private generation, source Set observation and scoped game rate snapshots.</summary>
+    Rates,
     /// <summary>Where it points: image fields, links, cover, payee and royalty.</summary>
     Links,
     /// <summary>Where it came from: the file, the archive, how its model was found.</summary>
@@ -33,6 +37,8 @@ public sealed record ViewerFact(string Label, string Value, bool Banner = false,
     public static string GroupTitle(ViewerFactGroup group) => group switch
     {
         ViewerFactGroup.Traits => "TRAITS",
+        ViewerFactGroup.Attributes => "ATTRS",
+        ViewerFactGroup.Rates => "RATES",
         ViewerFactGroup.Links => "LINKS",
         ViewerFactGroup.File => "FILE",
         _ => "ITEM",
@@ -43,9 +49,12 @@ public sealed record ViewerFact(string Label, string Value, bool Banner = false,
     /// so the rail never wraps a value into a narrow column five lines deep.</summary>
     public const int InlineChars = 15;
 
-    /// <summary>The label as drawn: always the rail's small caps, whatever case a source spelled it in
+    /// <summary>The label as drawn: by default the rail's small caps, whatever case a source spelled it in
     /// (a metadata file's <c>trait_type</c> arrives as "Lock").</summary>
-    public string LabelText => Label.ToUpperInvariant();
+    public string LabelText => PreserveLabelCase ? Label : Label.ToUpperInvariant();
+
+    /// <summary>Keep case-sensitive native field paths exactly as recorded.</summary>
+    public bool PreserveLabelCase { get; init; }
 
     /// <summary>Short: label and value side by side on one line.</summary>
     public bool IsInline => !Banner && Value.Length <= InlineChars && Label.Length <= InlineLabelChars;
@@ -128,7 +137,7 @@ public sealed record ViewerFact(string Label, string Value, bool Banner = false,
     {
         ArgumentNullException.ThrowIfNull(facts);
         var all = facts.ToList();
-        var rows = all.Where(f => !f.Banner).Select(f => (Label: Word(f.Label) + ":", f.Value)).ToList();
+        var rows = all.Where(f => !f.Banner).Select(f => (Label: (f.PreserveLabelCase ? f.Label : Word(f.Label)) + ":", f.Value)).ToList();
         int width = rows.Count == 0 ? 0 : rows.Max(r => r.Label.Length);
         var lines = new List<string>();
         if (!string.IsNullOrWhiteSpace(title))

@@ -1287,12 +1287,14 @@ public partial class ExplorerViewModel : ViewModelBase, IDisposable, IUnsavedWor
 
         try
         {
-            if (path.EndsWith(".rcp", StringComparison.OrdinalIgnoreCase))
-                await ImportRecipe(path);
-            else if (path.EndsWith(".igt", StringComparison.OrdinalIgnoreCase))
-                await ImportIngredient(path);
-            else
-                await ImportImage(path);
+            bool recipe = path.EndsWith(".rcp", StringComparison.OrdinalIgnoreCase);
+            bool ingredient = path.EndsWith(".igt", StringComparison.OrdinalIgnoreCase);
+            if ((recipe || ingredient) && (_book.Manifest.ItemMetadata is not null
+                || (recipe ? ArchivePeek.IsRichRecipe(path) : ArchivePeek.IsRichIngredient(path))))
+                await ImportReviewedCopy(path, ingredient);
+            else if (recipe) await ImportRecipe(path);
+            else if (ingredient) await ImportIngredient(path);
+            else await ImportImage(path);
         }
         catch (Exception ex) when (!path.EndsWith(".rcp", StringComparison.OrdinalIgnoreCase)
             && !path.EndsWith(".igt", StringComparison.OrdinalIgnoreCase)
@@ -1305,6 +1307,33 @@ public partial class ExplorerViewModel : ViewModelBase, IDisposable, IUnsavedWor
         {
             await _dialogs.ShowErrorAsync("Could not import", ErrorText.For(ex));
         }
+    }
+
+    // A metadata-aware part or destination must not take the old in-place upsert path, which can
+    // replace an owner and erase its declarations. Freeze the selected recipe and the open book's
+    // source identity; use the exact same review/digest/fresh-copy workflow as the metadata editor.
+    private async Task ImportReviewedCopy(string path, bool ingredient)
+    {
+        string? target = !ingredient ? null : SelectedNode?.Domain switch
+        {
+            LoadedRecipe r => r.Manifest.Id,
+            (LoadedRecipe r, LoadedIngredient _) => r.Manifest.Id,
+            _ => null,
+        };
+        if (ingredient && target is null)
+        {
+            _status.Warn("Select the recipe to import the layer into first - a layer belongs to one recipe.");
+            return;
+        }
+        var book = _book;
+        string source = _session.SourcePath ?? throw new InvalidOperationException("Open a saved CookBook before importing a part.");
+        string digest = book.SourceSha256 ?? throw new InvalidOperationException("Reopen this CookBook before reviewing a new-copy import.");
+        double weight = book.Manifest.RecipeWeights.Count > 0 ? book.Manifest.RecipeWeights.Values.Average() : 100;
+        bool Current() => IsEditing && ReferenceEquals(_session.Current, book) && _session.SourcePath == source;
+        Task Run(string job, Func<CancellationToken, Task> work) => BusyViewModel.RunAsync(_dialogs, job,
+            Path.GetFileName(source), (_, ct) => Task.Run(async () => { await work(ct); return true; }, ct), cancellable: true);
+        string? saved = await PortableImportFlow.SaveReviewedCopy(_dialogs, _picker, source, path, target, weight, Current, Run, digest);
+        if (saved is not null) _status.Say($"Saved reviewed new CookBook {Path.GetFileName(saved)}. The original stays open and unchanged.");
     }
 
     /// <summary>Adds a loose recipe to the book, at the weight its siblings average.</summary>
