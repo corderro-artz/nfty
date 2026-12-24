@@ -1,0 +1,43 @@
+# A tag is a version: v<major>.<minor>.<patch>, optionally followed by -alpha, -beta or -rc, with
+# .2, .3 and so on to repeat one. GitHub cannot match a tag name against a pattern on this plan, so
+# this is the check that says so: a pushed tag that is not a valid version, is not the version in
+# Directory.Build.props, or does not point at a commit on main fails here and shows red on the
+# Actions tab. Create the GitHub release only from a tag that passed.
+name: Version tag
+
+on:
+  push:
+    tags: ['**']
+
+permissions:
+  contents: read
+
+jobs:
+  valid-version-tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check the tag is a valid version that matches the project and main
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)(\.([2-9]|[1-9][0-9]+))?)?$'
+          if ! printf '%s' "$TAG" | grep -Eq "$pattern"; then
+            echo "::error::Tag '$TAG' is not a valid version. Use v<major>.<minor>.<patch>, optionally followed by -alpha, -beta or -rc, and .2, .3 and so on to repeat one."
+            exit 1
+          fi
+
+          version=$(sed -n 's|.*<Version>\(.*\)</Version>.*|\1|p' Directory.Build.props | head -n 1)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::Tag '$TAG' does not match the version in Directory.Build.props ('v$version')."
+            exit 1
+          fi
+
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::Tag '$TAG' does not point at a commit on main."
+            exit 1
+          fi

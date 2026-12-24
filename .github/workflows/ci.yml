@@ -269,3 +269,42 @@ jobs:
           dotnet run --project samples/Nfty.Embedding.Sample -c Release --             "$RUNNER_TEMP/demo/ChestDemo.cbk" "$RUNNER_TEMP/demo/chest.mnu" "$RUNNER_TEMP/demo/out"
           test -s "$RUNNER_TEMP/demo/out/0001.glb"
           test -s "$RUNNER_TEMP/demo/out/ticket.png"
+
+  # Every commit that reaches main has to pass all of the jobs above. The "Protect main" ruleset
+  # requires one status check, `ci`, rather than one per job, so adding a job here means listing it
+  # in `needs` below and nothing in the ruleset changes. A job that fails, is cancelled or is skipped
+  # makes `ci` fail; `always()` is what lets it report that instead of being skipped itself.
+  semver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the project version is strict SemVer
+        shell: bash
+        run: |
+          version=$(sed -n 's|.*<Version>\(.*\)</Version>.*|\1|p' Directory.Build.props | head -n 1)
+          echo "Directory.Build.props Version: $version"
+          pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)(\.([2-9]|[1-9][0-9]+))?)?$'
+          if ! printf '%s' "$version" | grep -Eq "$pattern"; then
+            echo "::error file=Directory.Build.props::Version '$version' is not a valid version. Use MAJOR.MINOR.PATCH, optionally followed by -alpha, -beta or -rc, and .2, .3 and so on to repeat one."
+            exit 1
+          fi
+
+  ci:
+    if: ${{ always() }}
+    needs:
+      - build-and-test
+      - vulnerable-packages
+      - core-cross-platform
+      - app-linux
+      - generated-and-docs
+      - samples
+      - semver
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail if any job did not pass
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
+        run: exit 1
+
+      - name: Every job passed
+        run: echo "All jobs passed."
