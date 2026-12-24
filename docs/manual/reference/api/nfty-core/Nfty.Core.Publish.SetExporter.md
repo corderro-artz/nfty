@@ -18,6 +18,24 @@ Publishes a cooked Set: decides what leaves the machine, and in what shape.
 
 ## Methods
 
+### CommitCurrentAsync(NativePublishPlan, NativeDisclosureApproval, string?, CancellationToken, IProgress&lt;ExportProgress&gt;?) { #m-commitcurrentasync-nfty-core-publish-nativepublishplan-0b6939 }
+
+```csharp
+public static Task<string> CommitCurrentAsync(NativePublishPlan plan, NativeDisclosureApproval approval, string? passphrase = null, CancellationToken ct = default, IProgress<ExportProgress>? progress = null);
+```
+
+Write only the held and approved local bytes. Never substitute a destination or re-read the source.
+
+**Parameters**
+
+- `plan` (`NativePublishPlan`) - Plan from the local planning operation.
+- `approval` (`NativeDisclosureApproval`) - Independent approval of this same plan's receipt.
+- `passphrase` (`string?`) - Required only to seal the approved public payload; not part of the receipt.
+- `ct` (`CancellationToken`) - Cancellation signal.
+- `progress` (`IProgress<ExportProgress>?`) - Optional progress for actual staged members and the verified final move.
+
+**Returns.** The committed local destination.
+
 ### Export(string, string, ExportOptions, string?, string?, Parallelism?) { #m-export-system-string-system-string-nfty-core-publish-e-9832ef }
 
 ```csharp
@@ -96,3 +114,20 @@ Works out what an export would contain, without writing anything.
 
 - `ArgumentException` - The options ask for something that cannot be built.
 - [`CorruptSetException`](Nfty.Core.Output.CorruptSetException.md) - The source is not a readable Set.
+
+### PlanCurrentAsync(string, NativePublishRequest, CancellationToken, IProgress&lt;ExportProgress&gt;?) { #m-plancurrentasync-system-string-nfty-core-publish-nativ-2fe221 }
+
+```csharp
+public static Task<NativePublishPlan> PlanCurrentAsync(string source, NativePublishRequest request, CancellationToken ct = default, IProgress<ExportProgress>? progress = null);
+```
+
+Read verified current input and hold the exact local output; does not write the destination or upload.
+
+**Parameters**
+
+- `source` (`string`) - Working Set folder, manifest, packed Set or standalone native record.
+- `request` (`NativePublishRequest`) - Explicit recipient, options and unused destination.
+- `ct` (`CancellationToken`) - Cancellation signal.
+- `progress` (`IProgress<ExportProgress>?`) - Optional progress for actual projected items and the finished disclosure.
+
+**Returns.** Receipt and inventory for review before committing.

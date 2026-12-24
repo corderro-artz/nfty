@@ -69,12 +69,11 @@ public class SetProvenanceTests
             WriteBook(cbk, ["body", "hat"]);
             string setDir = Path.Combine(tmp.FullName, "set");
 
-            using (var book = CookBookArchive.Read(cbk))
-            using (var set = Generator.Generate(book, new GenerateOptions(2, "s")))
-                SetWriter.Write(set, setDir, pack: false);
+            SetWriter.CookCurrent(cbk,new GenerateOptions(2,"s"),setDir);
 
             using var reopened = CookBookArchive.Read(cbk);
-            var existing = SetWriter.ReadExisting(setDir);
+            using var snapshot=SetReader.ReadCurrent(setDir);
+            var existing=snapshot.Manifest;
 
             Assert.Equal(reopened.SourceSha256, existing.CookbookSha256);
             Assert.Null(SetProvenance.Warning(existing.CookbookSha256, reopened.SourceSha256));
@@ -99,25 +98,20 @@ public class SetProvenanceTests
             WriteBook(reordered, ["hat", "body"]);
             string setDir = Path.Combine(tmp.FullName, "set");
 
-            using (var book = CookBookArchive.Read(original))
-            using (var set = Generator.Generate(book, new GenerateOptions(2, "s")))
-                SetWriter.Write(set, setDir, pack: false);
+            SetWriter.CookCurrent(original,new GenerateOptions(2,"s"),setDir);
 
             using var other = CookBookArchive.Read(reordered);
-            var existing = SetWriter.ReadExisting(setDir);
+            using var snapshot=SetReader.ReadCurrent(setDir);
+            var existing=snapshot.Manifest;
 
             Assert.NotNull(SetProvenance.Warning(existing.CookbookSha256, other.SourceSha256));
         }
         finally { tmp.Delete(recursive: true); }
     }
 
-    /// <summary>
-    /// The stamp is read best-effort, because it only decorates the run. Extend's real inputs are the
-    /// per-item files; a <c>set.json</c> that is missing or unparseable must cost the warning and
-    /// nothing else, or a cosmetic check would start failing operations.
-    /// </summary>
+    /// <summary>Working Set identity must be established before reading extension inputs.</summary>
     [Fact]
-    public void An_unreadable_set_json_costs_the_warning_and_not_the_extend()
+    public void An_unreadable_manifest_refuses_extension_without_mutation()
     {
         var tmp = Directory.CreateTempSubdirectory();
         try
@@ -126,17 +120,16 @@ public class SetProvenanceTests
             WriteBook(cbk, ["body", "hat"]);
             string setDir = Path.Combine(tmp.FullName, "set");
 
-            using (var book = CookBookArchive.Read(cbk))
-            using (var set = Generator.Generate(book, new GenerateOptions(2, "s")))
-                SetWriter.Write(set, setDir, pack: false);
+            SetWriter.CookCurrent(cbk,new GenerateOptions(2,"s"),setDir);
 
             File.WriteAllText(Path.Combine(setDir, "set.json"), "{ this is not json");
 
-            var existing = SetWriter.ReadExisting(setDir);
-
-            Assert.Null(existing.CookbookSha256);        // cannot tell
-            Assert.Equal(2, existing.Dnas.Count);        // but the extend inputs still read
-            Assert.Equal(3, existing.NextNumber);
+            string dest=Path.Combine(tmp.FullName,"grown");
+            var ex=Assert.Throws<CorruptSetException>(()=>SetWriter.ExtendCurrent(cbk,setDir,dest,new GenerateOptions(1,"next")));
+            Assert.False(Directory.Exists(dest));
+            Assert.Contains("set.json", ex.Message);
+            Assert.Equal("{ this is not json", File.ReadAllText(Path.Combine(setDir, "set.json")));
+            Assert.Equal(2, Directory.GetFiles(Path.Combine(setDir, "nfty"), "*.json").Length);
         }
         finally { tmp.Delete(recursive: true); }
     }
@@ -147,11 +140,8 @@ public class SetProvenanceTests
         var tmp = Directory.CreateTempSubdirectory();
         try
         {
-            var existing = SetWriter.ReadExisting(tmp.FullName);
-
-            Assert.Null(existing.CookbookSha256);
-            Assert.Empty(existing.Dnas);
-            Assert.Equal(1, existing.NextNumber);
+            Assert.False(SetReader.IsCurrentFolder(tmp.FullName));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(tmp.FullName));
         }
         finally { tmp.Delete(recursive: true); }
     }
@@ -179,25 +169,15 @@ public class SetProvenanceTests
             WriteBook(reordered, ["hat", "body"]);
             string setDir = Path.Combine(tmp.FullName, "set");
 
-            string originalSha;
-            using (var book = CookBookArchive.Read(original))
-            {
-                originalSha = book.SourceSha256!;
-                using var set = Generator.Generate(book, new GenerateOptions(2, "s"));
-                SetWriter.Write(set, setDir, pack: false);
-            }
-
-            // Extend with the WRONG book — the operation the warning exists to flag, done anyway.
-            using (var wrong = CookBookArchive.Read(reordered))
-            {
-                var before = SetWriter.ReadExisting(setDir);
-                using var more = Generator.Generate(wrong, new GenerateOptions(1, "s2"),
-                    before.Dnas, before.NextNumber);
-                SetWriter.Write(more, setDir, pack: false);
-            }
-
-            var after = SetWriter.ReadExisting(setDir);
-            Assert.Equal(originalSha, after.CookbookSha256);
+            var issued=SetWriter.CookCurrent(original,new GenerateOptions(2,"s"),setDir);
+            var before=Wave3SliceHarness.Tree(setDir);
+            string dest=Path.Combine(tmp.FullName,"grown");
+            Assert.Throws<InvalidDataException>(()=>SetWriter.ExtendCurrent(reordered,setDir,dest,new GenerateOptions(1,"s2")));
+            Assert.False(Path.Exists(dest));
+            Assert.Equal(before,Wave3SliceHarness.Tree(setDir));
+            using var read=SetReader.ReadCurrent(setDir);
+            var after=read.Manifest;
+            Assert.Equal(issued.CookbookSha256,after.CookbookSha256);
 
             // The check still works afterwards, and still points the same way.
             using var wrongAgain = CookBookArchive.Read(reordered);
@@ -208,47 +188,22 @@ public class SetProvenanceTests
         finally { tmp.Delete(recursive: true); }
     }
 
-    /// <summary>
-    /// The other side of "first one wins": a Set whose origin was never recorded — cooked from an
-    /// in-memory book that had no file to hash — <i>gains</i> a stamp on its first extend from a real
-    /// archive. Freezing must not mean staying unknowable forever; null is an absence to fill, not a
-    /// value to preserve.
-    /// </summary>
+    /// <summary>Missing provenance is never proof: do not backfill a file from an approved source.</summary>
     [Fact]
-    public void A_set_that_recorded_no_origin_takes_one_from_the_first_book_that_extends_it()
+    public void A_set_that_recorded_no_origin_cannot_be_extended_or_backfilled()
     {
-        var tmp = Directory.CreateTempSubdirectory();
-        try
-        {
-            string cbk = Path.Combine(tmp.FullName, "book.cbk");
-            WriteBook(cbk, ["body", "hat"]);
-            string setDir = Path.Combine(tmp.FullName, "set");
-
-            // Read, then strip the source hash: a book that never came from a file cooks a Set with
-            // nothing to record, which is exactly the SourceSha256-is-null case.
-            using (var onDisk = CookBookArchive.Read(cbk))
-            {
-                var inMemory = new LoadedCookBook
-                {
-                    Manifest = onDisk.Manifest,
-                    Recipes = onDisk.Recipes,
-                    SourceSha256 = null,
-                };
-                using var set = Generator.Generate(inMemory, new GenerateOptions(2, "s"));
-                SetWriter.Write(set, setDir, pack: false);
-            }
-
-            Assert.Null(SetWriter.ReadExisting(setDir).CookbookSha256);
-
-            using var book = CookBookArchive.Read(cbk);
-            var before = SetWriter.ReadExisting(setDir);
-            using (var more = Generator.Generate(book, new GenerateOptions(1, "s2"),
-                       before.Dnas, before.NextNumber))
-                SetWriter.Write(more, setDir, pack: false);
-
-            Assert.Equal(book.SourceSha256, SetWriter.ReadExisting(setDir).CookbookSha256);
-        }
-        finally { tmp.Delete(recursive: true); }
+        using var tmp=new Wave3SliceHarness();
+        string cbk=tmp.PathTo("book.cbk"),dir=tmp.PathTo("set"),dest=tmp.PathTo("grown");
+        WriteBook(cbk,["body","hat"]);
+        SetWriter.CookCurrent(cbk,new GenerateOptions(2,"s"),dir);
+        string header=SetLayout.ManifestPath(dir);
+        var json=System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(header))!.AsObject();
+        json["cookbookSha256"]=null;
+        File.WriteAllText(header,json.ToJsonString(Json.Options));
+        var before=Wave3SliceHarness.Tree(dir);
+        Assert.ThrowsAny<Exception>(()=>SetWriter.ExtendCurrent(cbk,dir,dest,new GenerateOptions(1,"s2")));
+        Assert.False(Path.Exists(dest));
+        Assert.Equal(before,Wave3SliceHarness.Tree(dir));
     }
 
     /// <summary>A 1x1 two-layer book, written to <paramref name="path"/> with the given layer order —

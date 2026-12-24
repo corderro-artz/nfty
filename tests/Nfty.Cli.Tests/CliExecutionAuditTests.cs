@@ -45,7 +45,7 @@ public sealed class CliExecutionAuditTests : IDisposable
         string output = Path.Combine(_root, "set");
         using var book = CookBookArchive.Read(bookPath);
         using var original = Generator.Generate(book, new GenerateOptions(2, "first"));
-        SetWriter.Write(original, output, pack: false);
+        SetWriter.CookCurrent(bookPath, new GenerateOptions(2, "first"), output);
         string tail = original.Assets[1].Dna;
         string? matchingSeed = null;
         for (int i = 0; i < 32; i++)
@@ -83,7 +83,7 @@ public sealed class CliExecutionAuditTests : IDisposable
     }
 
     [Fact]
-    public void Generate_allows_unrelated_kitchen_files_and_empty_set_directories()
+    public void Generate_preserves_unrelated_kitchen_files_and_cooks_into_an_explicit_new_child()
     {
         string book = WriteBook();
         Directory.CreateDirectory(Path.Combine(_root, SetLayout.ImagesDir));
@@ -93,7 +93,11 @@ public sealed class CliExecutionAuditTests : IDisposable
         File.WriteAllText(Path.Combine(_root, "notes.txt"), "author notes");
         byte[] originalBook = File.ReadAllBytes(book);
 
-        Assert.Equal(0, Run("generate", book, "--count", "1", "--out", _root));
+        Assert.Throws<InvalidOperationException>(() => Run("generate", book, "--count", "1", "--out", _root));
+        string child = Path.Combine(_root, "cooked");
+        Assert.Equal(0, Run("generate", book, "--count", "1", "--out", child));
+        Assert.True(File.Exists(Path.Combine(child, "nfty", "0001.json")));
+        Assert.False(Directory.Exists(Path.Combine(child, "metadata")));
 
         Assert.Equal("author notes", File.ReadAllText(Path.Combine(_root, "notes.txt")));
         Assert.Equal("unrelated model", File.ReadAllText(model));
@@ -116,8 +120,8 @@ public sealed class CliExecutionAuditTests : IDisposable
             "--count", "1", "--models", "--out", output));
 
         Assert.Equal(before, Snapshot(output));
-        File.Delete(collision);
-        Assert.Equal(0, Run("generate", book, "--count", "1", "--models", "--out", output));
+        Assert.Equal(0, Run("generate", book, "--count", "1", "--models", "--out", Path.Combine(output, "fresh")));
+        Assert.Equal("previous numbered model", File.ReadAllText(collision));
         Assert.Equal("unrelated model", File.ReadAllText(Path.Combine(models, "sculpture.glb")));
     }
 
@@ -127,17 +131,17 @@ public sealed class CliExecutionAuditTests : IDisposable
         string book = WriteBook();
         string output = Path.Combine(_root, "set");
         Directory.CreateDirectory(output);
-        string packed = Path.Combine(output, "set.set");
+        string child = Path.Combine(output, "fresh");
+        string packed = child + ".set";
         File.WriteAllText(packed, "previous packed output");
         File.WriteAllText(Path.Combine(output, "other.set"), "unrelated packed set");
         var before = Snapshot(output);
 
-        Assert.Throws<InvalidOperationException>(() => Run("generate", book,
-            "--count", "1", "--pack", "--out", output));
-
+        Assert.Throws<IOException>(() => Run("generate", book, "--count", "1", "--pack", "--out", child));
         Assert.Equal(before, Snapshot(output));
         File.Delete(packed);
-        Assert.Equal(0, Run("generate", book, "--count", "1", "--pack", "--out", output));
+        Assert.Equal(0, Run("generate", book, "--count", "1", "--pack", "--out", child));
+        Assert.True(File.Exists(packed));
         Assert.Equal("unrelated packed set", File.ReadAllText(Path.Combine(output, "other.set")));
     }
 

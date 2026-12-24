@@ -167,7 +167,10 @@ public class GenerateModelsCommandTests
         Assert.Equal(0, Run("generate", cbk, "--count", "2", "--out", outDir, "--models",
             "--model-format", "gltf", "--pivot", "center", "--voxel-size", "0.5"));
 
-        var (code, text, _) = RunCaptured("extend", cbk, outDir, "--to", "4");
+        string original = outDir;
+        outDir = Path.Combine(root, "grown");
+        var (code, text, _) = RunCaptured("extend", cbk, original, "--out", outDir, "--to", "4");
+        Assert.False(File.Exists(Path.Combine(original, "models", "0003.gltf")));
 
         Assert.Equal(0, code);
         foreach (int n in new[] { 3, 4 })
@@ -247,7 +250,7 @@ public class GenerateModelsCommandTests
         string outDir = Path.Combine(root, "set");
         Assert.Equal(0, Run("generate", cbk, "--count", "1", "--out", outDir, "--models", "--unlimited"));
 
-        var (code, text, _) = RunCaptured("extend", cbk, outDir, "--to", "2", "--unlimited");
+        var (code, text, _) = RunCaptured("extend", cbk, outDir, "--out", Path.Combine(root,"grown"), "--to", "2", "--unlimited");
 
         Assert.Equal(0, code);
         Assert.Contains("#0002", text);

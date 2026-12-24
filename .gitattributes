@@ -20,3 +20,7 @@ docs/manual/reference/api/** text eol=lf
 
 # The expected index is compared byte-for-byte (no trailing newline, LF) by IndexFixtureTests and test_gallery.py.
 tools/tests/gallery_fixtures/index.expected.json -text
+
+# The sample consumer and public token examples ship with exact byte digests.
+samples/Nfty.ItemReader.Sample/data/** -text
+samples/Nfty.ItemReader.Sample/SHA256SUMS text eol=lf

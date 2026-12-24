@@ -186,7 +186,7 @@ public record ExportProgress(int Done, int Total, string Phase)
 /// seal declines, and this is where that policy lives — not in a front-end, which would leave the
 /// CLI able to launder a sealed Set back into an open one in a single command.</para>
 /// </remarks>
-public static class SetExporter
+public static partial class SetExporter
 {
     /// <summary>
     /// Works out what an export would contain, without writing anything.
@@ -636,10 +636,11 @@ public static class SetExporter
         if (!File.Exists(setPath))
             throw new CorruptSetException(setPath, $"There is no Set at '{setPath}'.");
 
+        using var zip = NativeSetContract.OpenArchive(setPath);
         var temp = Directory.CreateTempSubdirectory("nfty-export-").FullName;
         try
         {
-            ZipFile.ExtractToDirectory(setPath, temp);
+            zip.ExtractToDirectory(temp);
             if (!SetReader.IsSetFolder(temp))
                 throw new CorruptSetException(setPath,
                     $"'{setPath}' unpacks to something without a {SetLayout.ManifestFile} in it, so "
@@ -1003,15 +1004,7 @@ public static class SetExporter
     private static SetManifest ReadManifest(string setDir)
     {
         string path = SetLayout.ManifestPath(setDir);
-        try
-        {
-            return JsonSerializer.Deserialize<SetManifest>(File.ReadAllText(path), Json.Options)
-                ?? throw new CorruptSetException(path, $"'{path}' is empty.");
-        }
-        catch (JsonException ex)
-        {
-            throw new CorruptSetException(path, $"'{path}' is not a readable Set manifest: {ex.Message}");
-        }
+        return NativeSetContract.Read(path);
     }
 
     private static void WriteFolder(ExportPlan plan, string destination,

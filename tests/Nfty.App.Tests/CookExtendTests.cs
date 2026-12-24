@@ -5,119 +5,74 @@ using System.Threading.Tasks;
 using Avalonia.Headless.XUnit;
 using Nfty.App.Services;
 using Nfty.App.ViewModels;
+using Nfty.Core.Formats;
+using Nfty.Core.Output;
 using Xunit;
 
 namespace Nfty.App.Tests;
 
-/// <summary>Cooking into a folder that already holds a Set must ADD to it.
-///
-/// The GUI never passed <c>existingDnas</c>/<c>startNumber</c> to the generator, which was not just
-/// the `extend` command being unavailable from the UI. SetWriter names files by
-/// <c>asset.SetNumber</c>, so generating from 1 into a folder that already contained 0001.png
-/// silently OVERWROTE the previous assets — and with no existing DNAs supplied, the replacements
-/// could duplicate them. The writer was already extend-aware; only the generator was told nothing.
-///
-/// These tests are written against the observable artifacts on disk, because that is where the data
-/// loss would have happened.</summary>
+/// <summary>Extending a selected working Set writes a new checked copy without changing its source.</summary>
 public class CookExtendTests
 {
-    private sealed class FixedFolder : IFilePickerService
-    {
-        private readonly string _dir;
-        public FixedFolder(string dir) => _dir = dir;
-        public Task<string?> OpenFileAsync(string t, params string[] e) => Task.FromResult<string?>(null);
-        public Task<string?> SaveFileAsync(string t, string e) => Task.FromResult<string?>(null);
-        public Task<string?> PickFolderAsync(string t) => Task.FromResult<string?>(_dir);
-    }
-
     private sealed class NoReveal : IFolderRevealer { public void Reveal(string path) { } }
 
-    private static CookDialogViewModel Cook(Nfty.Core.Formats.LoadedCookBook book, string dir) =>
-        new(book, new FixedFolder(dir), new NoReveal(), new FakeDialogs());
+    private static CookDialogViewModel Cook(LoadedCookBook book,string dir,params string[] folders)
+    {
+        var source=Path.Combine(dir,"source.cbk");
+        if(!File.Exists(source))CookBookArchive.WriteForNativeItems(source,book);
+        return new(book,new CurrentSetFixtures.FolderSequence(folders.Length==0?[dir]:folders),new NoReveal(),
+            new CookToExportJourneyTests.PathDialogs(true),sourcePath:source);
+    }
 
-    private static int PngCount(string dir) =>
-        Directory.Exists(dir) ? Directory.GetFiles(dir, "*.png", SearchOption.AllDirectories).Length : 0;
-
-    private static string[] Dnas(string dir) =>
-        Directory.GetFiles(Path.Combine(dir, "nfty"), "*.json")
-            .Select(File.ReadAllText)
-            .Select(t => System.Text.Json.JsonDocument.Parse(t).RootElement.GetProperty("dna").GetString()!)
-            .ToArray();
+    private static Dictionary<string,byte[]> Contents(string folder) =>
+        Directory.GetFiles(folder,"*",SearchOption.AllDirectories).ToDictionary(f=>Path.GetRelativePath(folder,f),File.ReadAllBytes);
+    private static void Unchanged(string folder,Dictionary<string,byte[]> original)
+    {
+        var actual=Contents(folder);
+        Assert.Equal(original.Keys.Order(),actual.Keys.Order());
+        foreach(var entry in original)Assert.Equal(entry.Value,actual[entry.Key]);
+    }
 
     [AvaloniaFact]
     public async Task A_second_cook_adds_to_the_set_instead_of_overwriting_it()
     {
-        var dir = Directory.CreateTempSubdirectory().FullName;
+        var dir=Directory.CreateTempSubdirectory("nfty-app-extend-");
         try
         {
-            using (var book = ExplorerViewModelTests.TwoRecipeBook())
-            {
-                var first = Cook(book, dir);
-                first.Count = 1; first.Seed = "seed-a";
-                await first.CookCommand.ExecuteAsync(null);
-                Assert.True(first.IsDone);
-                Assert.False(first.IsExtending);      // nothing was there
-            }
-
-            var afterFirst = PngCount(dir);
-            var dnasAfterFirst = Dnas(dir);
-            Assert.Equal(1, afterFirst);
-
-            using (var book = ExplorerViewModelTests.TwoRecipeBook())
-            {
-                var second = Cook(book, dir);
-                second.Count = 1; second.Seed = "seed-b";
-                await second.CookCommand.ExecuteAsync(null);
-                Assert.True(second.IsDone);
-                Assert.True(second.IsExtending);      // it noticed
-            }
-
-            // The assertion the old code would have failed: the first asset is still there.
-            Assert.Equal(afterFirst + 1, PngCount(dir));
-
-            var all = Dnas(dir);
-            Assert.Equal(2, all.Length);
-            Assert.All(dnasAfterFirst, d => Assert.Contains(d, all));   // originals survived
-            Assert.Equal(all.Length, all.Distinct(StringComparer.Ordinal).Count());   // and no duplicate DNA
+            using var book=ExplorerViewModelTests.TwoRecipeBook();
+            var first=Cook(book,dir.FullName);first.Count=1;first.Seed="seed-a";await first.CookCommand.ExecuteAsync(null);
+            Assert.True(first.IsDone);Assert.False(first.IsExtending);
+            string source=first.OutputPath!;var before=Contents(source);
+            using var original=SetReader.ReadCurrent(source);var row=Assert.Single(original.Items);
+            var second=Cook(book,dir.FullName,source,dir.FullName);
+            second.Count=1;second.Seed="seed-b";await second.CookCommand.ExecuteAsync(null);
+            Assert.True(second.IsDone);Assert.True(second.IsExtending);Assert.NotEqual(source,second.OutputPath);
+            Unchanged(source,before);using var extended=SetReader.ReadCurrent(second.OutputPath!);
+            Assert.Equal(2,extended.Items.Count);Assert.Equal(2,extended.Items.Select(x=>x.Dna).Distinct().Count());
+            Assert.Equal(row.Dna,extended.Items[0].Dna);Assert.Equal(row.Number,extended.Items[0].Number);
+            Assert.Equal(File.ReadAllBytes(row.ImagePath),File.ReadAllBytes(extended.Items[0].ImagePath));
         }
-        finally { Directory.Delete(dir, recursive: true); }
+        finally {dir.Delete(true);}
     }
 
     [AvaloniaFact]
     public async Task Extending_numbers_the_new_assets_after_the_existing_ones()
     {
-        var dir = Directory.CreateTempSubdirectory().FullName;
+        var dir=Directory.CreateTempSubdirectory("nfty-app-number-");
         try
         {
-            using (var book = ExplorerViewModelTests.TwoRecipeBook())
-            {
-                var first = Cook(book, dir);
-                first.Count = 1; first.Seed = "s1";
-                await first.CookCommand.ExecuteAsync(null);
-            }
-            using (var book = ExplorerViewModelTests.TwoRecipeBook())
-            {
-                var second = Cook(book, dir);
-                second.Count = 1; second.Seed = "s2";
-                await second.CookCommand.ExecuteAsync(null);
-                // Reported as an addition, not as a fresh set of one.
-                Assert.Contains("+1", second.ResultText);
-                Assert.Contains("2 total", second.ResultText);
-                // And it counts in the singular when it added one. The sentence was
-                // "Added 1 assets" for exactly as long as nothing read it.
-                Assert.Contains("1 asset ", second.ResultText);
-            }
-
-            var numbers = Directory.GetFiles(Path.Combine(dir, "nfty"), "*.json")
-                .Select(p => Path.GetFileNameWithoutExtension(p))
-                .OrderBy(n => n, StringComparer.Ordinal)
-                .ToArray();
-
-            // Distinct numbering is the thing that stops the second write clobbering the first.
-            Assert.Equal(2, numbers.Length);
-            Assert.Equal(numbers.Length, numbers.Distinct(StringComparer.Ordinal).Count());
+            using var book=ExplorerViewModelTests.TwoRecipeBook();
+            var first=Cook(book,dir.FullName);first.Count=1;first.Seed="s1";await first.CookCommand.ExecuteAsync(null);
+            Assert.True(first.IsDone);var source=first.OutputPath!;var before=Contents(source);
+            var second=Cook(book,dir.FullName,source,dir.FullName);second.Count=1;second.Seed="s2";
+            await second.CookCommand.ExecuteAsync(null);
+            Assert.True(second.IsDone);Assert.Contains("+1",second.ResultText);Assert.Contains("2 total",second.ResultText);
+            Assert.Contains("1 asset ",second.ResultText);Unchanged(source,before);
+            using var result=SetReader.ReadCurrent(second.OutputPath!);Assert.Equal(new[]{1,2},result.Items.Select(x=>x.Number));
+            Assert.Equal(new[]{"0001.json","0002.json"},Directory.GetFiles(Path.Combine(second.OutputPath!,"nfty"),"*.json")
+                .Select(Path.GetFileName).Order(StringComparer.Ordinal));
         }
-        finally { Directory.Delete(dir, recursive: true); }
+        finally {dir.Delete(true);}
     }
 
     [AvaloniaFact]
@@ -131,6 +86,11 @@ public class CookExtendTests
             vm.Count = 1; vm.Seed = "only";
             await vm.CookCommand.ExecuteAsync(null);
 
+            Assert.True(vm.IsDone);
+            Assert.Equal(Path.Combine(dir,"items"),vm.OutputPath);
+            using var actual=SetReader.ReadCurrent(vm.OutputPath!);
+            Assert.Equal(1,Assert.Single(actual.Items).Number);
+            Assert.False(File.Exists(SetLayout.ManifestPath(dir)));
             Assert.False(vm.IsExtending);
             Assert.DoesNotContain("+", vm.ResultText);
             Assert.DoesNotContain("total", vm.ResultText);

@@ -1,0 +1,17 @@
+[
+  {
+    "id": "empty",
+    "bytesUtf8": "{\"components\":{},\"format\":1}",
+    "sha256": "0377f1c0970f9950fe7b6bebe8876e7d5e7042c9181612fe75a9aa1225cffc70"
+  },
+  {
+    "id": "typed",
+    "bytesUtf8": "{\"components\":{\"example:types\":{\"value\":{\"absentIsNotEmpty\":[],\"bool\":false,\"dec\":0.5,\"empty\":\"\",\"i\":-9223372036854775808,\"ordered\":[3,2,1],\"string\":\"line\\nquote\\\"\",\"zero\":0},\"version\":1}},\"format\":1}",
+    "sha256": "004275e0b06e45aad70aae855cce0ada6022f280f213446179bf122d7c89abdf"
+  },
+  {
+    "id": "gpu",
+    "bytesUtf8": "{\"components\":{\"game:item\":{\"value\":{\"tier\":\"Common\"},\"version\":1},\"pc:gpu\":{\"value\":{\"boardW\":115,\"fans\":3,\"lengthMm\":285,\"memoryGB\":8},\"version\":1}},\"format\":1}",
+    "sha256": "e56b6225f6a5e71b9863bdaafe718481d8066798c9108eeaaa661525b8866342"
+  }
+]

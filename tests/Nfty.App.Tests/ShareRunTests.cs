@@ -73,7 +73,7 @@ internal sealed class ScriptedBackend : IShareBackend
 }
 
 /// <summary>The share run, pending shares on the Community page, finishing merged ones, and Unshare.</summary>
-public class ShareRunTests
+public class ShareRunTests : IDisposable
 {
     private const long Me = 7;
 
@@ -99,8 +99,18 @@ public class ShareRunTests
         public void Dispose() { }
     }
 
-    private static ShareRequest Request(string name = "New Pets", bool replace = false) =>
-        new("set", false, null, false, name, "", [], null, replace);
+    private string? ordinarySet;
+    private ShareRequest Request(string name = "New Pets", bool replace = false)
+    {
+        // The service admits a real local Set before it touches even a fake account.
+        if (ordinarySet is null) _ = ShareFixtures.Source(out ordinarySet);
+        return new(ordinarySet, false, null, false, name, "", [], null, replace);
+    }
+
+    public void Dispose()
+    {
+        if (ordinarySet is not null) Directory.Delete(ordinarySet, recursive: true);
+    }
 
     private static ShareRunInfo Info(string name = "New Pets", bool listed = false) => new(name, 40, [new CommunityCanvas(16, 16)], false, false, 1_000_000, listed);
 

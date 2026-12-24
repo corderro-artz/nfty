@@ -24,7 +24,7 @@ public static class CookBookPersistence
     {
         if (session.SourcePath is not string dest)
             throw new InvalidOperationException("The cookbook has no source file to save to.");
-        await AtomicFile.ReplaceAsync(dest, tmp => CookBookArchive.WriteAsync(tmp, book2.Manifest, book2.Recipes, ct));
+        await AtomicFile.ReplaceAsync(dest, tmp => CookBookArchive.WriteForNativeItemsAsync(tmp, book2, ct));
         string sha = await CookBookArchive.HashOfAsync(dest, ct);
         var book3 = new LoadedCookBook { Manifest = book2.Manifest, Recipes = book2.Recipes, SourceSha256 = sha };
         session.Replace(book3);
@@ -39,6 +39,6 @@ public static class CookBookPersistence
     /// <param name="recipes">Borrowed recipes to serialize; their images are not disposed.</param>
     public static void WriteNew(string path, CookBookManifest manifest, IReadOnlyList<LoadedRecipe> recipes)
     {
-        AtomicFile.Replace(path, tmp => CookBookArchive.Write(tmp, manifest, recipes));
+        AtomicFile.Replace(path, tmp => CookBookArchive.WriteForNativeItems(tmp, new LoadedCookBook { Manifest=manifest, Recipes=recipes }));
     }
 }

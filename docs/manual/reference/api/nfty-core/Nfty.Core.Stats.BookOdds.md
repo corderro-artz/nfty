@@ -40,8 +40,24 @@ The chance of rolling a selection, named the way a Set's metadata names one.
 
 **Parameters**
 
-- `recipeId` (`string`) - The recipe's **id** — what `nfty/NNNN.json` records.
+- `recipeId` (`string`) - The recipe's **id** - what `nfty/NNNN.json` records.
 - `traits` (`IReadOnlyDictionary<string, string>`) - Variant NAME per layer NAME, for the layers that are present. Names rather than ids because names are all a Set records; a layer carrying two variants of one name is scored as either of them, which is the event the metadata actually describes.
 - `absentLayers` (`IReadOnlyCollection<string>`) - The layer names this selection leaves out entirely.
 
 **Returns.** Its chance, or [`SelectionChance.Nothing`](Nfty.Core.Stats.SelectionChance.md#p-nothing) when the selection cannot be mapped onto this book.
+
+### Of(string, IReadOnlyList&lt;ExactLayerSelection&gt;, CancellationToken) { #m-of-system-string-system-collections-generic-ireadonlyl-aa9ce8 }
+
+```csharp
+public SelectionChance Of(string recipeId, IReadOnlyList<ExactLayerSelection> layers, CancellationToken cancellationToken = default);
+```
+
+Prices exactly the recorded recipe and ingredient/variant IDs including every omission. Colors and labels never participate. Duplicate, extra, or missing layer IDs are not a draw.
+
+**Parameters**
+
+- `recipeId` (`string`) - The accepted recipe's stable ID, never its display label.
+- `layers` (`IReadOnlyList<ExactLayerSelection>`) - Complete ingredient IDs and selected variant IDs; null marks an explicit omission.
+- `cancellationToken` (`CancellationToken`) - Cancels preparation or scoring without advancing the generator.
+
+**Returns.** The exact price, a proven floor, or an unknown result.

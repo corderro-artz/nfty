@@ -32,8 +32,7 @@ public class SetRiseSourceTests
         var (s, path) = RiseFixtures.OnDisk(book ?? RiseFixtures.ChestBook(FlatDepth(2)));
         bookPath = path;
         var setDir = Path.Combine(Path.GetDirectoryName(path)!, "Chest Set");
-        using (var cooked = Generator.Generate(s.Current!, new GenerateOptions(20, "launch", EnforceUniqueDna: false)))
-            SetWriter.Write(cooked, setDir, pack: false);
+        SetWriter.CookCurrent(s.SourcePath!, new GenerateOptions(20, "launch", EnforceUniqueDna: false), setDir);
         s.Dispose();
         return setDir;
     }
@@ -46,7 +45,7 @@ public class SetRiseSourceTests
     public void An_open_set_says_which_asset_it_is_viewing_and_that_it_is_read_only()
     {
         var setDir = CookedBesideBook(out _);
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         var chosen = set.Items[3].Number;
         using var src = new SetRiseSource(set, chosen, () => Array.Empty<string>(), new ImageBridge());
         Assert.Equal($"Viewing #{chosen:D4} of a cooked Set. Read-only.", src.OpeningLine);
@@ -61,7 +60,7 @@ public class SetRiseSourceTests
         // An export waits for ExportReady behind a busy card nothing but the job can close: if the
         // arrival threw before saying so, every later export would wait forever.
         var setDir = CookedBesideBook(out _);
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         using var src = new SetRiseSource(set, set.Items[0].Number, () => Array.Empty<string>(), new ImageBridge());
         var expected = new InvalidOperationException("a listener failed");
         var observed = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -91,7 +90,7 @@ public class SetRiseSourceTests
     public async Task A_found_book_gives_each_asset_its_combined_depth()
     {
         var setDir = CookedBesideBook(out _);
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         using var src = new SetRiseSource(set, set.Items[0].Number, () => Array.Empty<string>(), new ImageBridge());
 
         Assert.StartsWith("Looking for", src.DepthNote);
@@ -110,7 +109,7 @@ public class SetRiseSourceTests
     public async Task A_book_arriving_after_an_asset_is_loaded_reseeds_it()
     {
         var setDir = CookedBesideBook(out _);
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         using var src = new SetRiseSource(set, set.Items[0].Number, () => Array.Empty<string>(), new ImageBridge());
         var oak = WithBody(src, set, "Oak");
         var subject = src.Open(oak);               // opened while the search is still out: paper
@@ -134,10 +133,9 @@ public class SetRiseSourceTests
     {
         var (s, _) = RiseFixtures.OnDisk(RiseFixtures.ChestBook(FlatDepth(2)));
         var elsewhere = Path.Combine(Directory.CreateTempSubdirectory("nfty-rise-set-").FullName, "Chest Set");
-        using (var cooked = Generator.Generate(s.Current!, new GenerateOptions(3, "launch", EnforceUniqueDna: false)))
-            SetWriter.Write(cooked, elsewhere, pack: false);
+        SetWriter.CookCurrent(s.SourcePath!, new GenerateOptions(3, "launch", EnforceUniqueDna: false), elsewhere);
         s.Dispose();
-        using var set = SetReader.Read(elsewhere);
+        using var set = SetReader.ReadCurrent(elsewhere);
         using var src = new SetRiseSource(set, set.Items[0].Number, () => Array.Empty<string>(), new ImageBridge());
 
         await src.BookSearch;
@@ -153,7 +151,7 @@ public class SetRiseSourceTests
     public async Task A_source_disposed_before_the_search_lands_drops_the_book()
     {
         var setDir = CookedBesideBook(out _);
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         LoadedCookBook? read = null;
         var src = new SetRiseSource(set, set.Items[0].Number, () => Array.Empty<string>(), new ImageBridge(),
             p => read = CookBookArchive.Read(p));
@@ -183,7 +181,7 @@ public class SetRiseSourceTests
     public void Disposing_a_source_frees_a_queued_book_without_draining_the_dispatcher()
     {
         var setDir = CookedBesideBook(out _);
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         LoadedCookBook? read = null;
         using var src = new SetRiseSource(set, set.Items[0].Number, () => Array.Empty<string>(), new ImageBridge(),
             p => read = CookBookArchive.Read(p));
@@ -205,7 +203,7 @@ public class SetRiseSourceTests
     public async Task A_book_that_reads_as_corrupt_is_not_found_and_never_faults_the_search()
     {
         var setDir = CookedBesideBook(out _);
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         using var src = new SetRiseSource(set, set.Items[0].Number, () => Array.Empty<string>(), new ImageBridge(),
             _ => throw new System.Text.Json.JsonException("bad manifest"));
 
@@ -221,7 +219,7 @@ public class SetRiseSourceTests
     public void Constructing_a_source_decodes_no_thumbnail_until_one_is_read()
     {
         var setDir = CookedBesideBook(out _);
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         using var src = new SetRiseSource(set, set.Items[0].Number, null, new ImageBridge());
 
         PumpFor(150);
@@ -238,7 +236,7 @@ public class SetRiseSourceTests
     public void A_landed_thumbnail_is_announced_so_a_bound_tile_repaints()
     {
         var setDir = CookedBesideBook(out _);
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         using var src = new SetRiseSource(set, set.Items[0].Number, null, new ImageBridge());
         var item = src.Items[2];
         int told = 0;
@@ -266,40 +264,25 @@ public class SetRiseSourceTests
     }
 
     [AvaloniaFact]
-    public async Task The_unmatched_note_follows_the_selected_asset_and_selection_is_announced()
+    public async Task The_partial_alpha_refusal_follows_the_selected_asset_and_selection_is_announced()
     {
-        var setDir = CookedBesideBook(out _);
-        using var real = SetReader.Read(setDir);
-        var odd = real.Items[0] with
-        {
-            Rarity = real.Items[0].Rarity.Select(r => r.Trait_type == "Body" ? r with { Value = "Mahogany" } : r).ToList(),
-        };
-        using var set = new LoadedSet
-        {
-            Manifest = real.Manifest, SourceDirectory = real.SourceDirectory,
-            Items = new[] { odd }.Concat(real.Items.Skip(1)).ToList(),
-        };
-        using var src = new SetRiseSource(set, odd.Number, () => Array.Empty<string>(), new ImageBridge());
-        await src.BookSearch;
-        await src.ExportReady;   // the observable handle for the posted arrival; RunJobs is not a wait
-        Dispatcher.UIThread.RunJobs();
-        src.Open(src.Items[0]);
-        Assert.Contains("could not be matched", src.DepthNote);
-        int raised = 0;
-        src.Changed += () => raised++;
-
-        src.Items[0].IsSelected = false;
-        src.Items[1].IsSelected = true;           // selection moves; nothing is opened
-
-        Assert.DoesNotContain("could not be matched", src.DepthNote);
-        Assert.True(raised >= 1);
+        string dir=CookedBesideBook(out _);
+        using var set=SetReader.ReadCurrent(dir);
+        using var src=new SetRiseSource(set,set.Items[0].Number,()=>[],new ImageBridge());
+        await src.BookSearch;await src.ExportReady;Dispatcher.UIThread.RunJobs();
+        var ghost=WithBody(src,set,"Ghost");var oak=WithBody(src,set,"Oak");
+        src.InitialItem.IsSelected=false;ghost.IsSelected=true;src.Open(ghost);
+        Assert.Contains("partly transparent",src.DepthNote);
+        int raised=0;src.Changed+=()=>raised++;
+        ghost.IsSelected=false;oak.IsSelected=true;src.Open(oak);
+        Assert.DoesNotContain("partly transparent",src.DepthNote);Assert.True(raised>0);
     }
 
     [AvaloniaFact]
     public async Task An_asset_with_a_partial_alpha_layer_says_which_layer_in_the_note()
     {
         var setDir = CookedBesideBook(out _);
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         var ghost = set.Items.First(i => i.Rarity.Any(r => r.Trait_type == "Body" && r.Value == "Ghost"));
         using var src = new SetRiseSource(set, ghost.Number, () => Array.Empty<string>(), new ImageBridge());
         await src.BookSearch;
@@ -316,108 +299,66 @@ public class SetRiseSourceTests
     [AvaloniaFact]
     public async Task An_all_absent_roll_rises_as_nothing_and_never_throws()
     {
-        var setDir = CookedBesideBook(out _);
-        using var real = SetReader.Read(setDir);
-        var bare = real.Items[0] with
-        {
-            ImagePath = Path.Combine(setDir, "gone.png"),
-            Rarity = real.Items[0].Rarity.Where(r => r.Trait_type == "Type").ToList(),
-            AbsentLayers = new[] { "Body", "Lock" },
-        };
-        using var set = new LoadedSet
-        {
-            Manifest = real.Manifest, SourceDirectory = real.SourceDirectory,
-            Items = new[] { bare }.Concat(real.Items.Skip(1)).ToList(),
-        };
-        using var src = new SetRiseSource(set, bare.Number, () => Array.Empty<string>(), new ImageBridge());
-        await src.BookSearch;
-        await src.ExportReady;   // the observable handle for the posted arrival; RunJobs is not a wait
-        Dispatcher.UIThread.RunJobs();
-
-        var subject = src.Open(src.InitialItem);
-
-        Assert.False(subject.IsRisable);
-        Assert.Equal("empty", src.InitialItem.DepthChip);
-        Assert.DoesNotContain("could not be matched", src.DepthNote);
+        using var authored=RiseFixtures.ChestBook(withGhost:false);
+        var recipe=authored.Recipes.Single();
+        var book=new LoadedCookBook {Manifest=authored.Manifest,Recipes=[new LoadedRecipe {
+            Manifest=recipe.Manifest with {AbsentPercent=recipe.Ingredients.ToDictionary(x=>x.Manifest.Id,_=>85d)},
+            Ingredients=recipe.Ingredients
+        }]};
+        string dir=CookedBesideBook(out _,book);
+        using var set=SetReader.ReadCurrent(dir);
+        // An all-absent *roll* of an optionally populated recipe is valid. A recipe forced
+        // empty on every possible roll is not; use an actual emitted row, never invent one.
+        var row=set.Items.First(i=>i.AbsentLayers is {} absent && absent.Contains("Body") && absent.Contains("Lock"));
+        using var src=new SetRiseSource(set,row.Number,()=>[],new ImageBridge());
+        await src.BookSearch;await src.ExportReady;Dispatcher.UIThread.RunJobs();
+        var subject=src.Open(src.InitialItem);
+        Assert.False(subject.IsRisable);Assert.Equal("empty",src.InitialItem.DepthChip);
+        Assert.DoesNotContain("could not be matched",src.DepthNote);
     }
 
     [AvaloniaFact]
-    public async Task An_asset_whose_layers_match_two_variants_by_name_is_paper_and_the_note_says_so()
+    public async Task A_misleading_public_label_cannot_change_the_native_variant_used_to_rise()
     {
-        var setDir = CookedBesideBook(out _);
-        using var real = SetReader.Read(setDir);
-        var odd = real.Items[0] with
-        {
-            Rarity = real.Items[0].Rarity.Select(r => r.Trait_type == "Body" ? r with { Value = "Mahogany" } : r).ToList(),
-        };
-        using var set = new LoadedSet
-        {
-            Manifest = real.Manifest, SourceDirectory = real.SourceDirectory,
-            Items = new[] { odd }.Concat(real.Items.Skip(1)).ToList(),
-        };
-        using var src = new SetRiseSource(set, odd.Number, () => Array.Empty<string>(), new ImageBridge());
-        await src.BookSearch;
-        await src.ExportReady;   // the observable handle for the posted arrival; RunJobs is not a wait
-        Dispatcher.UIThread.RunJobs();
-
-        var subject = src.Open(src.InitialItem);
-
-        Assert.True(subject.Depth.SameDepthAs(null));
-        Assert.Contains("could not be matched to that book by name, so it is paper", src.DepthNote);
-    }
-
-    private static SealedSet OpenSealed()
-    {
-        var ids = new[] { "a", "b", "c", "d" };
-        var ing = new LoadedIngredient
-        {
-            Manifest = new IngredientManifest("bg", "Background", LayerKind.Custom, null,
-                ids.Select(v => new Variant(v, v.ToUpperInvariant(), 1)).ToList()),
-            VariantImages = ids.ToDictionary(v => v, v => new Image<Rgba32>(4, 4, new Rgba32((byte)v[0], 2, 3, 255))),
-        };
-        using var book = new LoadedCookBook
-        {
-            Manifest = new CookBookManifest("cb", "Chest Demo", new Dimensions(4, 4),
-                new Collection("Chest Demo", "d", "CHST"), new Dictionary<string, double> { ["chest"] = 100 }),
-            Recipes = new[]
-            {
-                new LoadedRecipe
-                {
-                    Manifest = new RecipeManifest("chest", "Chest", new[] { "bg" }, Array.Empty<IncompatibilityRule>()),
-                    Ingredients = new[] { ing },
-                },
-            },
-        };
-        var dir = Path.Combine(Directory.CreateTempSubdirectory("nfty-seal-").FullName, "Chest Demo");
-        using (var cooked = Generator.Generate(book, new GenerateOptions(3, "launch")))
-            SetWriter.Write(cooked, dir, pack: false);
-        var outDir = Directory.CreateTempSubdirectory("nfty-tin-").FullName;
-        var result = SetExporter.Export(dir, outDir, ExportOptions.For(ExportPreset.SealedCritique), passphrase: Pass);
-        return SealedSetReader.Open(result.Path, Pass);
+        string dir=CookedBesideBook(out _);
+        // A lossy public sibling may say anything; the working item's typed identity is authoritative.
+        Directory.CreateDirectory(Path.Combine(dir,"metadata"));
+        foreach(var file in Directory.GetFiles(Path.Combine(dir,"nfty"),"*.json"))
+            File.WriteAllText(Path.Combine(dir,"metadata",Path.GetFileName(file)),
+                """{"attributes":[{"trait_type":"Body","value":"Mahogany"}]}""");
+        using var set=SetReader.ReadCurrent(dir);
+        using var src=new SetRiseSource(set,set.Items[0].Number,()=>[],new ImageBridge());
+        await src.BookSearch;await src.ExportReady;Dispatcher.UIThread.RunJobs();
+        var oak=WithBody(src,set,"Oak");
+        var subject=src.Open(oak);Assert.Equal(new DepthPixel(2,0),subject.Depth.Get(1,2));
+        Assert.DoesNotContain("could not be matched",src.DepthNote);
     }
 
     [AvaloniaFact]
-    public void A_sealed_set_is_viewable_and_refuses_export()
+    public async Task A_sealed_set_is_viewable_and_refuses_working_set_and_model_export()
     {
-        using var set = OpenSealed();
-        using var src = new SetRiseSource(set, set.Items[0].Number, null, new ImageBridge());
-
-        Assert.True(src.IsSealed);
-        Assert.Equal($"Viewing #{set.Items[0].Number:D4} of a cooked Set. Read-only. Sealed: it can be viewed here, not exported.",
-            src.OpeningLine);
-        Assert.NotNull(src.ExportRefusal);
-        var art = src.Open(src.InitialItem).Art;
-        using var onDisk = Image.Load<Rgba32>(set.Items[0].ImagePath);
-        Assert.Equal(onDisk[0, 0], art[0, 0]);
-        // Refused by the source itself, not only where a button is enabled.
-        Assert.Throws<InvalidOperationException>(() => src.SnapshotExport(src.Items));
+        string dir = CurrentSetFixtures.FreshDestination();
+        using var book = RiseFixtures.ChestBook(FlatDepth(2), withGhost: false);
+        CurrentSetFixtures.Cook(book, new GenerateOptions(3, "launch", EnforceUniqueDna: false), dir, models: true);
+        string file = await CurrentSetFixtures.SealCritique(dir, Pass);
+        using var gallery = await CurrentSetFixtures.OpenCritique(file, Pass);
+        using var tile = await gallery.Gallery.Items[0].Open();
+        using var onDisk = Image.Load<Rgba32>(Path.Combine(dir, "images", "0001.png"));
+        Assert.NotNull(tile.Art);
+        Assert.Equal(onDisk[0, 0], tile.Art![0, 0]);
+        Assert.False(tile.AllowExport);
+        Assert.DoesNotContain(tile.Facts, fact => fact.Label == "DNA");
+        string unused = Path.Combine(Path.GetDirectoryName(file)!, "should-not-exist");
+        await Assert.ThrowsAsync<InvalidDataException>(() => SetExporter.PlanCurrentAsync(file,
+            new(NativePackage.ModelsOnly, new(Nfty.Core.Publish.Profiles.PublicTarget.OpenSea), unused)));
+        Assert.False(Directory.Exists(unused));
     }
 
     [AvaloniaFact]
     public async Task Unloaded_assets_are_decoded_for_export_and_not_kept()
     {
         var setDir = CookedBesideBook(out _);
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         using var src = new SetRiseSource(set, set.Items[0].Number, () => Array.Empty<string>(), new ImageBridge());
         await src.BookSearch;
         await src.ExportReady;   // the observable handle for the posted arrival; RunJobs is not a wait
@@ -444,7 +385,7 @@ public class SetRiseSourceTests
     public void The_rail_facts_pill_and_export_names_follow_the_set()
     {
         var setDir = CookedBesideBook(out _);
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         using var src = new SetRiseSource(set, set.Items[2].Number, null, new ImageBridge());
 
         Assert.Equal(set.Items.Select(i => i.Number.ToString("D4")), src.Items.Select(i => i.Id));
@@ -461,7 +402,7 @@ public class SetRiseSourceTests
     public async Task A_set_asset_front_owner_colors_are_the_sets_own_pixels()
     {
         var setDir = CookedBesideBook(out _, RiseFixtures.StrapOverBody());
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         using var src = new SetRiseSource(set, set.Items[0].Number, () => Array.Empty<string>(), new ImageBridge());
         await src.BookSearch;
         await src.ExportReady;
@@ -482,7 +423,7 @@ public class SetRiseSourceTests
     public async Task An_unloaded_set_asset_exports_its_owner_colored_faces()
     {
         var setDir = CookedBesideBook(out _, RiseFixtures.StrapOverBody());
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         using var src = new SetRiseSource(set, set.Items[0].Number, () => Array.Empty<string>(), new ImageBridge());
         await src.BookSearch;
         await src.ExportReady;
@@ -503,7 +444,7 @@ public class SetRiseSourceTests
     public async Task A_book_arriving_gives_the_open_page_the_owner_colored_texture_and_mesh()
     {
         var setDir = CookedBesideBook(out _, RiseFixtures.StrapOverBody());
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         using var src = new SetRiseSource(set, set.Items[0].Number, () => Array.Empty<string>(), new ImageBridge());
         using var vm = new Nfty.App.ViewModels.RiseViewModel(src, new ImageBridge(), new FakeNav(), new FakeDialogs(),
             new FilePickerService(), new StatusService());
@@ -522,7 +463,7 @@ public class SetRiseSourceTests
     public async Task A_picture_that_does_not_match_its_layers_is_paper_with_no_faces_and_says_so()
     {
         var setDir = CookedBesideBook(out _, RiseFixtures.StrapOverBody());
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         using var src = new SetRiseSource(set, set.Items[0].Number, () => Array.Empty<string>(), new ImageBridge());
         var item = WithBody(src, set, "Oak");
         // Clear a pixel the layers make solid: the book did not cook this picture.

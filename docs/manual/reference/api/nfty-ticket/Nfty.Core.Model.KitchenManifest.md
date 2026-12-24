@@ -33,6 +33,24 @@ public KitchenManifest(string Id, string Name, string Description = "", int Sche
 
 This manifest deliberately does NOT list what the Kitchen contains. Membership is whatever sits in the folder beside the .ktn, discovered on open — see `Formats.Kitchen`. A recorded list would go stale the moment a file was renamed or moved outside the app, and the Kitchen would then be describing a workspace that no longer exists.
 
+## Fields
+
+### CurrentVersion { #f-currentversion }
+
+```csharp
+public const int CurrentVersion = 3;
+```
+
+The unchanged Kitchen marker format this build writes.
+
+### OldestVersion { #f-oldestversion }
+
+```csharp
+public const int OldestVersion = 2;
+```
+
+The earliest supported Kitchen marker version.
+
 ## Properties
 
 ### Description { #p-description }

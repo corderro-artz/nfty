@@ -1,8 +1,14 @@
 using Nfty.Core.Model;
+using Nfty.Core.Items;
+using Nfty.Core.Stats;
+using Nfty.Ticket;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 
 namespace Nfty.Core.Generation;
+
+internal sealed record NativeAssetDraft(AssetTicket Ticket, IReadOnlyList<ExactLayerSelection> Selection,
+    ResolvedItemComponents Item, NativeRateCalculator Rates);
 
 /// <summary>One layer's contribution as published metadata.</summary>
 /// <param name="IngredientId">The layer's id.</param>
@@ -43,6 +49,7 @@ public record AbsentLayer(string IngredientId, string IngredientName);
 /// </summary>
 public class GeneratedAsset : IDisposable
 {
+    internal NativeAssetDraft? Native { get; set; }
     /// <summary>The asset's number within the Set.</summary>
     public required int SetNumber { get; init; }
     /// <summary>Its identity hash.</summary>

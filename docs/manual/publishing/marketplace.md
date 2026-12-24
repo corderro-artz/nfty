@@ -1,16 +1,8 @@
 # Prepare marketplace metadata
 
-A cooked Set cannot go straight to OpenSea, on purpose. It links files by their paths inside the Set
-(`images/0001.png`), but a marketplace needs **addresses** it can fetch (`ipfs://<CID>/1.png`), file
-names a contract can compute (`1`, not `0001.json`), and a collection file for the contract itself.
-The export card's **MARKETPLACE** tab and the matching `nfty export` options write all of that into
-the *export*. The cooked Set is never changed.
-
-**Before you start:** open the Set, press **Export…**, choose the **Marketplace** preset, and open the
-**MARKETPLACE** tab.
-
-![The Export card's Marketplace tab, filled in as a seller would](../images/export-marketplace-light.png#only-light)
-![The Export card's Marketplace tab, filled in as a seller would](../images/export-marketplace-dark.png#only-dark)
+The current working Set is private and contains no authoritative public token JSON.
+Choose **Marketplace** in **Export…**, the desired public profile, and real media
+addresses. Review the exact public projection before writing it. The source never changes.
 
 ## The fields
 
@@ -25,11 +17,10 @@ the *export*. The cooked Set is never changed.
 | **EXTERNAL LINK** | `--external-link` | `collection.json`'s `external_link`. |
 | **ROYALTY %** | `--royalty` | `seller_fee_basis_points` (2.5% becomes `250`). 0 to 100, at most two decimals. Needs a fee recipient. |
 | **FEE RECIPIENT** | `--fee-recipient` | `0x` and 40 hexadecimal digits. |
-| *(CLI only)* | `--collection-image` | `collection.json`'s `image`, if not the first token's. |
+| Cover item number | `--cover-item N` | Logical source item for the collection cover. |
 
 **Art only** (`--art-only`) is step one of a by-hand upload: see
-[Upload by hand](ipfs.md#upload-by-hand). If you use the **UPLOAD** tab, leave both base URIs empty;
-the upload fills them in.
+[Upload by hand](ipfs.md#upload-by-hand). If you choose **Upload marketplace to IPFS**, leave base URIs empty; the approved upload substitutes acquired addresses.
 
 Each base URI must be absolute (`ipfs`, `https`, `http` or `ar`) and **end with a slash**. nfty refuses
 anything else and names the rule, rather than repairing it. An uploaded folder's CID addresses its
@@ -45,10 +36,12 @@ contract counts; id = set number − 1 + first id.
 The Marketplace preset starts at **Token id**. **Padded** (`0001.json`, `0001.png`) is the Set's own
 naming, byte for byte. `nfty/` always keeps the Set's names.
 
-An export that keeps `set.json` records its naming (a `files` block) so nfty reopens it as a Set, and
-exporting it again renames correctly. Such an export cannot be **extended**; extend the source Set and
-export again. Models cooked as `.gltf` plus `.bin` are renamed as a pair, with the link inside the
-`.gltf` rewritten.
+Public exports do not carry a working `set.json` or private native records.
+Repeat from the original current Set to change naming or publish a new projection.
+Models cooked as glTF + BIN use matching renamed resources and validated references.
+The explicit Marketplace preset uses token-ID naming; the ordinary default public
+profile without an explicit preset keeps padded names. ERC-1155 uses its selected
+profile's template rules.
 
 ## Describe the collection for the contract
 
@@ -71,9 +64,10 @@ base URI is set and the art is included, unless you give one. Empty fields are l
 
 ## Keep the seed to yourself
 
-`set.json` records the seed and the book's hash. The Marketplace preset turns it off so a public drop
-does not publish them. An export without it is not a Set (it records no seed, rarity or DNA) and
-cannot be sealed.
+Every public projection excludes working manifest, seed, DNA, private schema and
+component facts, and generation, observed and game rates. Explicitly allowed typed
+display traits may be numeric; an unsupported target/value or unclear conversion
+is refused. A sealed critique is also public-display-only.
 
 ## What a finished item looks like
 
@@ -101,24 +95,17 @@ cannot be sealed.
 ```
 
 `Type` is the Recipe; the `… Color` traits and `None` are explained in
-[Color traits and None](../reference/set-contents.md#color-traits-and-none). nfty writes no
-`display_type` or numeric traits: its traits are categories, not numbers.
+[Color traits and None](../reference/set-contents.md#color-traits-and-none). The current OpenSea profile supports both art-derived categories and explicitly mapped typed numeric traits.
 
 ## Check the bundle before you upload it
 
-The panel at the foot of the card (and the terminal) lists every file and every warning: relative
-links, metadata whose images are not in the export, a collection with no image. An export of nothing
-is refused.
-
-To look at the result as a marketplace would, open it: **Open a cooked .set…** for a packed one, or
-start the app on a folder with `Nfty.Desktop "<folder>"`. It opens in the viewer's gallery marked
-**upload bundle, not a Set**, one tile per item with its picture, name and traits, and the rail shows
-what `collection.json` says. Pictures are found inside the bundle only (an `ipfs://…/1.png` link is
-matched to the bundle's own `images/1.png`); nothing is fetched from the network. From a terminal,
-`nfty inspect <folder>` prints the same check.
-
-A folder counts as a bundle when it has no `set.json`, has `metadata/`, and its first item has a
-`name`, an `image` and an `attributes` list.
+Review the exact public token bytes, complete member inventory, hashes, notices
+and disclosure digest. Relative link warnings mean the local preview is not a
+release URI configuration. Use a fresh destination and approve only that plan.
+For a local OpenSea bundle, open the resulting folder in nfty's viewer gallery
+to review the admitted display fields and local images; it is not a working Set.
+Other profiles should be checked by their intended consumers. Validate an exact
+public token via `nfty validate path.json --profile openSea --json`.
 
 ## Next
 

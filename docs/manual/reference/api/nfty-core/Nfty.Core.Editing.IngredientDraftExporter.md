@@ -33,3 +33,17 @@ Turns a draft into the manifest and images an `.igt` is written from.
 **Exceptions**
 
 - `InvalidOperationException` - Two variants share an id, or a Custom variant has no color raster to write.
+
+### ExportLoaded(IngredientDraft) { #m-exportloaded-nfty-core-editing-ingredientdraft }
+
+```csharp
+public static LoadedIngredient ExportLoaded(IngredientDraft draft);
+```
+
+Materialize a complete ingredient including painted depth; caller owns the new images.
+
+**Parameters**
+
+- `draft` (`IngredientDraft`) - Editable layer graph.
+
+**Returns.** Owned ingredient with all surviving variant metadata and depth payloads.

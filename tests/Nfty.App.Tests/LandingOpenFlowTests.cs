@@ -91,12 +91,12 @@ public class LandingOpenFlowTests
     /// path against the real fixture archive on disk, so a change to how Explorer builds its tree
     /// from a genuine multi-kind/multi-layer CookBook (not just the tests' own minimal builder)
     /// would be caught. Expectations are read from the archive itself, not hard-coded, so the test
-    /// can't silently drift from tests/fixtures/VaporPets.cbk.
+    /// can't silently drift from tests/fixtures/v4/VaporPets.cbk.
     /// </summary>
     [Fact]
     public async Task Opening_the_real_VaporPets_fixture_renders_its_actual_tree_in_Explorer()
     {
-        string path = FixturePath("VaporPets.cbk");
+        string path = FixturePath(Path.Combine("v4", "VaporPets.cbk"));
         using var reference = CookBookArchive.Read(path);
         string expectedCookBookName = reference.Manifest.Name;
         var expectedRecipes = reference.Recipes.Select(r => new

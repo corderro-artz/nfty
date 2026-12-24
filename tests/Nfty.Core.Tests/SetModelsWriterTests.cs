@@ -1,314 +1,217 @@
 using System.IO.Compression;
 using System.Text.Json;
+using Nfty.Core.Formats;
 using Nfty.Core.Generation;
 using Nfty.Core.Output;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
 
 namespace Nfty.Core.Tests;
 
-/// <summary>The models seam of <see cref="SetWriter"/>: <c>models/</c> in a Set and the
-/// <c>models</c> block in <c>set.json</c>.</summary>
+// The fake is ONLY a model adapter; the saved authoring archive, rolls, PNGs, item IDs,
+// output resources, receipts and source authentication all go through the actual writer.
 public class SetModelsWriterTests
 {
-    private sealed class FakeModeler(SetModels options, params int[] nullFor) : IAssetModeler
+    private static readonly SetModels Mode=new("glb","center",0.5f);
+    private sealed class FakeModeler(SetModels options,params int[] skipped):IAssetModeler
     {
-        public string? NameOverride { get; init; }
-        public SetModels Options { get; } = options;
-        public Action? OnModel { get; init; }
-        public IReadOnlyList<string> FileNames(string baseName) => [NameOverride ?? $"{baseName}.glb"];
-
-        public IReadOnlyList<SetFile>? Model(GeneratedAsset asset, string baseName)
+        internal Func<string,string> Name { get; init; } = stem=>stem+".glb";
+        internal Action<int>? OnModel { get; init; }
+        public SetModels Options=>options;
+        public IReadOnlyList<string> FileNames(string baseName)=>[Name(baseName)];
+        public IReadOnlyList<SetFile>? Model(GeneratedAsset asset,string baseName)
         {
-            OnModel?.Invoke();
-            if (Array.IndexOf(nullFor, asset.SetNumber) >= 0) return null;
-            return [new SetFile(NameOverride ?? $"{baseName}.glb", [(byte)asset.SetNumber])];
+            OnModel?.Invoke(asset.SetNumber);
+            return skipped.Contains(asset.SetNumber) ? null : [new(Name(baseName),[(byte)asset.SetNumber])];
         }
     }
 
-    private sealed class BadOnModeler(SetModels options, int badNumber) : IAssetModeler
+    private sealed class Rig:IDisposable
     {
-        public SetModels Options { get; } = options;
-        public IReadOnlyList<string> FileNames(string baseName) =>
-            [baseName == badNumber.ToString("D4") ? "../x" : $"{baseName}.glb"];
-        public IReadOnlyList<SetFile>? Model(GeneratedAsset asset, string baseName) =>
-            [new SetFile(FileNames(baseName)[0], [1])];
-    }
-
-    private static readonly SetModels Fake = new("glb", "center", 0.5f);
-
-    private static GeneratedSet SetOf(params int[] numbers) => new(
-        "Col", "desc", "COL", "seed",
-        numbers.Select(n => new GeneratedAsset
+        internal readonly Wave3SliceHarness H=new();
+        internal string Source=>H.PathTo("art.cbk");
+        internal string Dir=>H.PathTo("set");
+        internal string Grown=>H.PathTo("grown");
+        internal Rig()
         {
-            SetNumber = n,
-            Dna = $"dna{n}",
-            RecipeId = "r",
-            RecipeName = "R",
-            Image = new Image<Rgba32>(2, 2, new Rgba32(10, 20, 30, 255)),
-            Traits = [new TraitSelection("i", "Body", "v", "V")],
-            ColorRolls = [],
-        }).ToList());
-
-    private static string Tmp() => Directory.CreateTempSubdirectory().FullName;
-
-    private static SetManifest ManifestAt(string dir) =>
-        JsonSerializer.Deserialize<SetManifest>(File.ReadAllText(Path.Combine(dir, "set.json")), Nfty.Core.Formats.Json.Options)!;
-
-    private static Dictionary<string, byte[]> Snapshot(string dir) =>
-        Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)
-            .ToDictionary(f => Path.GetRelativePath(dir, f), File.ReadAllBytes);
+            using var graph=Wave3SliceHarness.Hardware(false);
+            CurrentSetFixture.Save(graph,Source);
+        }
+        internal SetManifest Cook(int count,IAssetModeler? model=null,string? dest=null)=>
+            SetWriter.CookCurrent(Source,Wave3SliceHarness.Options(count),dest??Dir,
+                modelerFactory:model is null ? null : (_,_)=>model);
+        internal SetManifest Extend(int count,IAssetModeler? model=null)=>SetWriter.ExtendCurrent(Source,Dir,Grown,
+            Wave3SliceHarness.Options(count),modelerFactory:model is null ? null : (_,_)=>model);
+        public void Dispose()=>H.Dispose();
+    }
+    private static string FileOf(string dir,int n)=>Path.Combine(dir,"models",SetLayout.Stem(n)+".glb");
 
     [Fact]
     public void A_cook_with_a_modeler_writes_one_model_per_asset_beside_its_image()
     {
-        string dir = Tmp();
-        using (var set = SetOf(1, 2, 3)) SetWriter.Write(set, dir, false, new FakeModeler(Fake));
-
-        for (int n = 1; n <= 3; n++)
-            Assert.Equal(new[] { (byte)n }, File.ReadAllBytes(Path.Combine(dir, "models", $"{n:D4}.glb")));
+        using var r=new Rig(); r.Cook(3,new FakeModeler(Mode));
+        using var set=SetReader.ReadCurrent(r.Dir);
+        foreach(var item in set.Items)
+        {
+            Assert.Equal(new[]{(byte)item.Number},File.ReadAllBytes(FileOf(r.Dir,item.Number)));
+            Assert.True(File.Exists(item.ImagePath));
+            Assert.Equal(Wave3SliceHarness.Digest(FileOf(r.Dir,item.Number)),item.Native!.ResourceHashes["models/"+SetLayout.Stem(item.Number)+".glb"]);
+        }
     }
 
     [Fact]
     public void The_manifest_records_the_model_options()
     {
-        string dir = Tmp();
-        using (var set = SetOf(1, 2)) SetWriter.Write(set, dir, false, new FakeModeler(Fake));
-
-        Assert.Equal(new SetModels("glb", "center", 0.5f, null), ManifestAt(dir).Models);
+        using var r=new Rig(); Assert.Equal(Mode,r.Cook(2,new FakeModeler(Mode)).Models);
     }
 
     [Fact]
     public void A_cook_without_a_modeler_writes_no_models_folder_and_no_block()
     {
-        string dir = Tmp();
-        using (var set = SetOf(1)) SetWriter.Write(set, dir, false);
-
-        Assert.False(Directory.Exists(Path.Combine(dir, "models")));
-        Assert.Null(ManifestAt(dir).Models);
+        using var r=new Rig(); Assert.Null(r.Cook(1).Models);
+        Assert.False(Directory.Exists(Path.Combine(r.Dir,"models")));
     }
 
     [Fact]
     public void A_fully_transparent_asset_is_skipped_and_recorded()
     {
-        string dir = Tmp();
-        using (var set = SetOf(1, 2, 3)) SetWriter.Write(set, dir, false, new FakeModeler(Fake, 2));
-
-        Assert.False(File.Exists(Path.Combine(dir, "models", "0002.glb")));
-        Assert.True(File.Exists(Path.Combine(dir, "models", "0003.glb")));
-        Assert.Equal([2], ManifestAt(dir).Models!.Skipped);
+        using var r=new Rig(); var result=r.Cook(3,new FakeModeler(Mode,2));
+        Assert.False(File.Exists(FileOf(r.Dir,2))); Assert.True(File.Exists(FileOf(r.Dir,3)));
+        Assert.Equal([2],result.Models!.Skipped);
     }
 
     [Fact]
     public void Pack_carries_the_models()
     {
-        string dir = Tmp();
-        using (var set = SetOf(1)) SetWriter.Write(set, dir, true, new FakeModeler(Fake));
-
-        using var zip = ZipFile.OpenRead(Directory.EnumerateFiles(dir, "*.set").Single());
-        Assert.Contains(zip.Entries, e => e.FullName == "models/0001.glb");
+        using var r=new Rig(); r.Cook(1,new FakeModeler(Mode));
+        string packed=r.H.PathTo("out.set"); SetWriter.PackCurrent(r.Dir,packed);
+        using var zip=ZipFile.OpenRead(packed); Assert.NotNull(zip.GetEntry("models/0001.glb"));
     }
 
     [Fact]
     public void Extending_a_modeled_set_models_only_the_new_assets()
     {
-        string dir = Tmp();
-        using (var set = SetOf(1, 2)) SetWriter.Write(set, dir, false, new FakeModeler(Fake, 2));
-        File.WriteAllBytes(Path.Combine(dir, "models", "0001.glb"), [99]);   // would be overwritten if re-modeled
-
-        using (var more = SetOf(3, 4, 5)) SetWriter.Write(more, dir, false, new FakeModeler(Fake, 5, 4));
-
-        Assert.Equal(new byte[] { 99 }, File.ReadAllBytes(Path.Combine(dir, "models", "0001.glb")));
-        Assert.True(File.Exists(Path.Combine(dir, "models", "0003.glb")));
-        Assert.Equal([2, 4, 5], ManifestAt(dir).Models!.Skipped);
+        using var r=new Rig();r.Cook(2,new FakeModeler(Mode,2));
+        var old=Wave3SliceHarness.Tree(r.Dir); var built=new List<int>();
+        var result=r.Extend(3,new FakeModeler(Mode,4,5){OnModel=built.Add});
+        Assert.Equal([3,4,5],built);
+        Assert.Equal(File.ReadAllBytes(FileOf(r.Dir,1)),File.ReadAllBytes(FileOf(r.Grown,1)));
+        Assert.True(File.Exists(FileOf(r.Grown,3))); Assert.Equal([2,4,5],result.Models!.Skipped);
+        Assert.Equal(old,Wave3SliceHarness.Tree(r.Dir));
     }
 
     [Fact]
     public void Extending_a_modeled_set_without_a_modeler_is_refused_before_writing()
     {
-        string dir = Tmp();
-        using (var set = SetOf(1)) SetWriter.Write(set, dir, false, new FakeModeler(Fake));
-        var before = Snapshot(dir);
-
-        using var more = SetOf(2);
-        var ex = Assert.Throws<InvalidOperationException>(() => SetWriter.Write(more, dir, false));
-
-        Assert.Contains("glb", ex.Message, StringComparison.Ordinal);
-        Assert.Contains("center", ex.Message, StringComparison.Ordinal);
-        Assert.Contains(dir, ex.Message, StringComparison.Ordinal);
-        var after = Snapshot(dir);
-        Assert.Equal(before.Keys.Order(StringComparer.Ordinal), after.Keys.Order(StringComparer.Ordinal));
-        foreach (var (k, v) in before) Assert.Equal(v, after[k]);
+        using var r=new Rig();r.Cook(1,new FakeModeler(Mode)); var before=Wave3SliceHarness.Tree(r.Dir);
+        var error=Assert.Throws<InvalidDataException>(()=>r.Extend(1));
+        Assert.Contains("glb",error.Message);Assert.Contains("center",error.Message);
+        Assert.Equal(before,Wave3SliceHarness.Tree(r.Dir)); Assert.False(Path.Exists(r.Grown));
     }
 
     [Fact]
     public void Extending_an_unmodeled_set_with_a_modeler_is_refused()
     {
-        string dir = Tmp();
-        using (var set = SetOf(1)) SetWriter.Write(set, dir, false);
-        var before = Snapshot(dir);
-
-        using var more = SetOf(2);
-        var ex = Assert.Throws<InvalidOperationException>(
-            () => SetWriter.Write(more, dir, false, new FakeModeler(Fake)));
-
-        Assert.Contains("without 3D models", ex.Message, StringComparison.Ordinal);
-        Assert.Equal(before.Count, Snapshot(dir).Count);
-        Assert.False(Directory.Exists(Path.Combine(dir, "models")));
+        using var r=new Rig();r.Cook(1);var before=Wave3SliceHarness.Tree(r.Dir);
+        var ex=Assert.Throws<InvalidDataException>(()=>r.Extend(1,new FakeModeler(Mode)));
+        Assert.Contains("without 3D models",ex.Message);
+        Assert.Equal(before,Wave3SliceHarness.Tree(r.Dir));Assert.False(Path.Exists(r.Grown));
     }
 
     [Theory]
-    [InlineData("gltf", "center", 0.5f)]    // format only
-    [InlineData("glb", "bottom-center", 0.5f)]   // pivot only
-    [InlineData("glb", "center", 2f)]     // voxel size only
-    public void Extending_with_different_options_is_refused_naming_both(string format, string pivot, float voxel)
+    [InlineData("gltf","center",0.5f)]
+    [InlineData("glb","bottom-center",0.5f)]
+    [InlineData("glb","center",2f)]
+    public void Extending_with_different_options_is_refused_naming_both(string format,string pivot,float voxel)
     {
-        string dir = Tmp();
-        using (var set = SetOf(1)) SetWriter.Write(set, dir, false, new FakeModeler(Fake));
-
-        using var more = SetOf(2);
-        var ex = Assert.Throws<InvalidOperationException>(() => SetWriter.Write(
-            more, dir, false, new FakeModeler(new SetModels(format, pivot, voxel))));
-
-        Assert.Contains("glb, center, voxel 0.5", ex.Message, StringComparison.Ordinal);
-        Assert.Contains($"{format}, {pivot}, voxel", ex.Message, StringComparison.Ordinal);
-        Assert.False(File.Exists(Path.Combine(dir, "images", "0002.png")));
+        using var r=new Rig(); r.Cook(1,new FakeModeler(Mode));
+        var ex=Assert.Throws<InvalidDataException>(()=>r.Extend(1,new FakeModeler(new(format,pivot,voxel))));
+        Assert.Contains("glb, center, voxel 0.5",ex.Message); Assert.Contains($"{format}, {pivot}, voxel",ex.Message);
+        Assert.False(Path.Exists(r.Grown)); Assert.False(File.Exists(Path.Combine(r.Dir,"images","0002.png")));
     }
 
-    [Fact]
-    public void A_bad_model_file_name_on_a_late_asset_leaves_nothing_new_on_disk()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void A_bad_model_file_name_on_any_asset_leaves_nothing_new_on_disk(int bad)
     {
-        string dir = Path.Combine(Tmp(), "fresh");
-        using var set = SetOf(1, 2, 3);
-
-        Assert.Throws<InvalidOperationException>(() =>
-            SetWriter.Write(set, dir, false, new BadOnModeler(Fake, 3)));
-
-        Assert.False(Directory.Exists(dir));
+        using var r=new Rig(); var badStem=SetLayout.Stem(bad);
+        var model=new FakeModeler(Mode){ Name=stem=>stem==badStem ? "../x" : stem+".glb" };
+        Assert.Throws<InvalidOperationException>(()=>r.Cook(3,model));
+        Assert.False(Path.Exists(r.Dir));Assert.False(File.Exists(r.H.PathTo("x")));
+        Assert.Empty(Directory.EnumerateDirectories(r.H.Dir,".nfty-stage-*"));
     }
 
     [Fact]
     public void Models_are_built_and_written_one_at_a_time_never_held_for_the_whole_set()
     {
-        string dir = Tmp();
-        int started = 0, worst = 0;
-        string models = Path.Combine(dir, "models");
-        var modeler = new FakeModeler(Fake)
+        using var r=new Rig(); int outstanding=0;
+        var model=new FakeModeler(Mode){OnModel=n=>
         {
-            OnModel = () =>
-            {
-                int begun = Interlocked.Increment(ref started);
-                int onDisk = Directory.Exists(models) ? Directory.GetFiles(models).Length : 0;
-                int outstanding = begun - onDisk;
-                int seen;
-                while (outstanding > (seen = Volatile.Read(ref worst))
-                       && Interlocked.CompareExchange(ref worst, outstanding, seen) != seen) { }
-            },
-        };
-        using (var set = SetOf(Enumerable.Range(1, 400).ToArray())) SetWriter.Write(set, dir, false, modeler);
-
-        // Eager building would peak near 400 here; one-at-a-time is bounded by the worker count.
-        Assert.True(worst <= Environment.ProcessorCount * 2 + 2, $"outstanding peaked at {worst}");
+            var stage=Directory.EnumerateDirectories(r.H.Dir,".nfty-stage-*").Single();
+            int prior=Directory.EnumerateFiles(Path.Combine(stage,"models")).Count();
+            outstanding=Math.Max(outstanding,n-prior);
+            Assert.False(Path.Exists(r.Dir));
+        }};
+        r.Cook(400,model);Assert.Equal(1,outstanding);
     }
 
     [Fact]
-    public void Re_making_a_modeled_number_as_a_skip_removes_its_stale_model()
+    public void A_new_cook_that_skips_a_model_never_replaces_an_issued_model()
     {
-        string dir = Tmp();
-        using (var set = SetOf(1, 2)) SetWriter.Write(set, dir, false, new FakeModeler(Fake));
-        Assert.True(File.Exists(Path.Combine(dir, "models", "0002.glb")));
-
-        using (var again = SetOf(2)) SetWriter.Write(again, dir, false, new FakeModeler(Fake, 2));
-
-        Assert.False(File.Exists(Path.Combine(dir, "models", "0002.glb")));
-        Assert.True(File.Exists(Path.Combine(dir, "models", "0001.glb")));
-        Assert.Equal([2], ManifestAt(dir).Models!.Skipped);
+        using var r=new Rig();r.Cook(2,new FakeModeler(Mode));
+        var old=Wave3SliceHarness.Tree(r.Dir);
+        Assert.Throws<IOException>(()=>r.Cook(2,new FakeModeler(Mode,2)));
+        Assert.Equal(old,Wave3SliceHarness.Tree(r.Dir));
+        var next=r.Cook(2,new FakeModeler(Mode,2),r.Grown);
+        Assert.True(File.Exists(FileOf(r.Dir,2)));Assert.False(File.Exists(FileOf(r.Grown,2)));
+        Assert.True(File.Exists(FileOf(r.Grown,1)));Assert.Equal([2],next.Models!.Skipped);
     }
 
     [Fact]
     public async Task Sync_and_async_writers_produce_identical_bytes()
     {
-        string a = Tmp(), b = Tmp();
-        using (var s1 = SetOf(1, 2, 3, 4)) SetWriter.Write(s1, a, false, new FakeModeler(Fake, 3));
-        using (var s2 = SetOf(1, 2, 3, 4)) await SetWriter.WriteAsync(s2, b, false, models: new FakeModeler(Fake, 3));
-
-        var sa = Snapshot(a);
-        var sb = Snapshot(b);
-        Assert.Equal(sa.Keys.Order(StringComparer.Ordinal), sb.Keys.Order(StringComparer.Ordinal));
-        foreach (var (k, v) in sa) Assert.Equal(v, sb[k]);
+        using var r=new Rig();r.Cook(4,new FakeModeler(Mode,3));
+        await SetWriter.CookCurrentAsync(r.Source,Wave3SliceHarness.Options(4),r.Grown,modelerFactory:(_,_)=>new FakeModeler(Mode,3));
+        Assert.Equal(Wave3SliceHarness.Tree(r.Dir),Wave3SliceHarness.Tree(r.Grown));
     }
 
-    [Fact]
-    public void A_model_file_name_that_leaves_the_folder_is_refused()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Sync_and_async_readers_report_the_recorded_models(bool async)
     {
-        string dir = Tmp();
-        using var set = SetOf(1);
-
-        Assert.Throws<InvalidOperationException>(() =>
-            SetWriter.Write(set, dir, false, new FakeModeler(Fake) { NameOverride = "../x" }));
-        Assert.False(File.Exists(Path.Combine(dir, "x")));
-    }
-
-    [Fact]
-    public void ReadExisting_reports_the_recorded_models()
-    {
-        string dir = Tmp();
-        using (var set = SetOf(1, 2)) SetWriter.Write(set, dir, false, new FakeModeler(Fake, 2));
-
-        Assert.Equal(new SetModels("glb", "center", 0.5f, [2]), SetWriter.ReadExisting(dir).Models, ModelsComparer.Instance);
-    }
-
-    [Fact]
-    public async Task ReadExistingAsync_reports_the_recorded_models()
-    {
-        string dir = Tmp();
-        using (var set = SetOf(1)) SetWriter.Write(set, dir, false, new FakeModeler(Fake));
-
-        Assert.Equal(Fake, (await SetWriter.ReadExistingAsync(dir)).Models, ModelsComparer.Instance);
+        using var r=new Rig();r.Cook(2,new FakeModeler(Mode,2));
+        using var set=async ? await SetReader.ReadCurrentAsync(r.Dir) : SetReader.ReadCurrent(r.Dir);
+        Assert.Equal(Mode,set.Manifest.Models! with {Skipped=null});Assert.Equal([2],set.Manifest.Models!.Skipped);
     }
 
     [Fact]
     public void An_unmodeled_set_json_has_no_models_key()
     {
-        string dir = Tmp();
-        using (var set = SetOf(1)) SetWriter.Write(set, dir, false);
-
-        Assert.DoesNotContain("models", File.ReadAllText(Path.Combine(dir, "set.json")), StringComparison.Ordinal);
-    }
-
-    private sealed class ModelsComparer : IEqualityComparer<SetModels?>
-    {
-        public static readonly ModelsComparer Instance = new();
-        public bool Equals(SetModels? x, SetModels? y) =>
-            x is not null && y is not null && x.Format == y.Format && x.Pivot == y.Pivot
-            && x.VoxelSize == y.VoxelSize
-            && (x.Skipped ?? []).SequenceEqual(y.Skipped ?? []);
-        public int GetHashCode(SetModels? o) => 0;
+        using var r=new Rig(); r.Cook(1);
+        using var json=JsonDocument.Parse(File.ReadAllBytes(SetLayout.ManifestPath(r.Dir)));
+        Assert.False(json.RootElement.TryGetProperty("models",out _));
     }
 
     [Fact]
     public void Pack_with_models_takes_only_the_files_the_set_names()
     {
-        string dir = Tmp();
-        Directory.CreateDirectory(Path.Combine(dir, "models"));
-        File.WriteAllText(Path.Combine(dir, "models", "secret-source.blend"), "source");
-        using (var set = SetOf(1)) SetWriter.Write(set, dir, true, new FakeModeler(Fake));
-
-        using var zip = ZipFile.OpenRead(Directory.EnumerateFiles(dir, "*.set").Single());
-        Assert.Equal(["models/0001.glb"],
-            zip.Entries.Select(e => e.FullName).Where(n => n.StartsWith("models/", StringComparison.Ordinal)));
+        using var r=new Rig();r.Cook(1,new FakeModeler(Mode));
+        string privateFile=Path.Combine(r.Dir,"models","secret-source.blend");
+        File.WriteAllText(privateFile,"source");
+        string packed=r.H.PathTo("out.set");SetWriter.PackCurrent(r.Dir,packed);
+        using var zip=ZipFile.OpenRead(packed);
+        Assert.Equal(["models/0001.glb"],zip.Entries.Select(e=>e.FullName).Where(n=>n.StartsWith("models/",StringComparison.Ordinal)));
+        Assert.Equal("source",File.ReadAllText(privateFile));
     }
 
     [Fact]
-    public void Re_skipping_an_asset_removes_only_its_own_model_not_a_users_file_of_the_same_number()
+    public void Re_skipping_publishes_to_a_new_destination_and_never_touches_unrelated_files()
     {
-        string dir = Tmp();
-        using (var set = SetOf(1, 2)) SetWriter.Write(set, dir, false, new FakeModeler(Fake));
-        File.WriteAllText(Path.Combine(dir, "models", "0002.blend"), "the user's own");
-
-        using (var again = SetOf(2)) SetWriter.Write(again, dir, false, new FakeModeler(Fake, 2));
-
-        Assert.False(File.Exists(Path.Combine(dir, "models", "0002.glb")));
-        Assert.True(File.Exists(Path.Combine(dir, "models", "0002.blend")));
+        using var r=new Rig(); r.Cook(2,new FakeModeler(Mode));
+        string other=Path.Combine(r.Dir,"models","0002.blend"); File.WriteAllText(other,"user source");
+        r.Cook(2,new FakeModeler(Mode,2),r.Grown);
+        Assert.True(File.Exists(FileOf(r.Dir,2)));Assert.Equal("user source",File.ReadAllText(other));
+        Assert.False(File.Exists(FileOf(r.Grown,2)));
+        Assert.False(File.Exists(Path.Combine(r.Grown,"models","0002.blend")));
     }
 }

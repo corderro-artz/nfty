@@ -10,6 +10,56 @@ namespace Nfty.Core.Editing;
 /// </summary>
 public static class CookBookEdits
 {
+    // Legacy art-only draft edits may be temporarily incomplete. Validate the item domain only.
+    // Future owners cannot be "fixed" by deleting their unsupported block with an older editor.
+    private static LoadedCookBook Checked(LoadedCookBook before, LoadedCookBook result)
+    {
+        static IEnumerable<ItemMetadataBlock> Blocks(LoadedCookBook b) => b.Recipes.SelectMany(r =>
+            r.Ingredients.SelectMany(i => i.Manifest.Variants.Select(v => v.ItemMetadata).Prepend(i.Manifest.ItemMetadata))
+                .Prepend(r.Manifest.ItemMetadata)).Prepend(b.Manifest.ItemMetadata).OfType<ItemMetadataBlock>();
+        // Inspect the *source* even when edits remove a subtree. Otherwise the candidate can
+        // look perfectly current precisely because its unreadable owner was discarded.
+        RequireCurrentVersions(before);
+        RequireCurrentVersions(result);
+        RequireUniqueEntries(result.Recipes.Select(r => r.Manifest.Id), "recipe");
+        foreach (var recipe in result.Recipes)
+        {
+            RequireUniqueEntries(recipe.Ingredients.Select(i => i.Manifest.Id), "ingredient");
+            foreach (var layer in recipe.Ingredients) IngredientArchive.EnsureUniqueVariantIds(layer.Manifest);
+        }
+        if (Blocks(before).Any(b => b.Format is not (null or 1)))
+            throw new InvalidDataException("A future metadata grammar cannot be edited.");
+        return Blocks(result).Any() ? MetadataEdits.Validated(result) : result;
+    }
+
+    private static void RequireCurrentVersions(LoadedCookBook graph)
+    {
+        UnsupportedSchemaVersionException.Require(graph.Manifest);
+        foreach (var r in graph.Recipes)
+        {
+            UnsupportedSchemaVersionException.Require(r.Manifest);
+            foreach (var i in r.Ingredients) UnsupportedSchemaVersionException.Require(i.Manifest);
+        }
+    }
+
+    private static void RequireUniqueEntries(IEnumerable<string> ids, string kind)
+    {
+        var seen = new HashSet<string>(ArchiveInputBudget.MemberComparer);
+        foreach (var id in ids)
+            if (!AuthoringContract.IsMemberId(id, kind) || !seen.Add(id))
+                throw new InvalidDataException($"An invalid or duplicate {kind} ID cannot form a distinct archive member.");
+    }
+
+    private static void AssertNotDropped(IngredientManifest? before, IngredientManifest next)
+    {
+        if (before is null) return;
+        if (before.ItemMetadata is not null && next.ItemMetadata is null)
+            throw new InvalidDataException("Replacing this ingredient would discard its metadata. Use a whole-block clear.");
+        var previous = before.Variants.Where(v => v.ItemMetadata is not null).Select(v => v.Id).ToHashSet(StringComparer.Ordinal);
+        if (next.Variants.Any(v => v.ItemMetadata is null && previous.Contains(v.Id)))
+            throw new InvalidDataException("Replacing this variant would discard its metadata. Use a whole-block clear.");
+    }
+
     /// <summary>Returns a book with one ingredient replaced or added.</summary>
     /// <exception cref="KeyNotFoundException">No recipe has <paramref name="recipeId"/>.</exception>
     /// <param name="book">The book to edit.</param>
@@ -27,6 +77,7 @@ public static class CookBookEdits
         {
             if (r.Manifest.Id != recipeId) return r;
 
+            AssertNotDropped(r.Ingredients.FirstOrDefault(i => i.Manifest.Id == ingredient.Manifest.Id)?.Manifest, ingredient.Manifest);
             var ings = r.Ingredients
                 .Where(i => i.Manifest.Id != ingredient.Manifest.Id)
                 .Append(ingredient)
@@ -39,12 +90,12 @@ public static class CookBookEdits
             return new LoadedRecipe { Manifest = r.Manifest with { LayerOrder = order }, Ingredients = ings };
         }).ToList();
 
-        return new LoadedCookBook
+        return Checked(book, new LoadedCookBook
         {
             Manifest = book.Manifest,
             Recipes = recipes,
             SourceSha256 = book.SourceSha256
-        };
+        });
     }
 
     /// <summary>
@@ -58,6 +109,7 @@ public static class CookBookEdits
     /// <returns>The edited manifest; the input is unchanged.</returns>
     public static RecipeManifest WithoutLayer(RecipeManifest manifest, string ingredientId)
     {
+        UnsupportedSchemaVersionException.Require(manifest);
         var absent = manifest.AbsentPercent?
             .Where(kv => kv.Key != ingredientId)
             .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
@@ -94,7 +146,7 @@ public static class CookBookEdits
             return new LoadedRecipe { Manifest = WithoutLayer(r.Manifest, ingredientId), Ingredients = ings };
         }).ToList();
 
-        return new LoadedCookBook { Manifest = book.Manifest, Recipes = recipes, SourceSha256 = book.SourceSha256 };
+        return Checked(book, new LoadedCookBook { Manifest = book.Manifest, Recipes = recipes, SourceSha256 = book.SourceSha256 });
     }
 
     /// <summary>
@@ -125,12 +177,12 @@ public static class CookBookEdits
             Ingredients = r.Ingredients,
         }).ToList();
 
-        return new LoadedCookBook
+        return Checked(book, new LoadedCookBook
         {
             Manifest = book.Manifest,
             Recipes = recipes,
             SourceSha256 = book.SourceSha256,
-        };
+        });
     }
 
     /// <summary>
@@ -152,20 +204,21 @@ public static class CookBookEdits
         if (!book.Recipes.Any(r => r.Manifest.Id == recipeId))
             throw new KeyNotFoundException($"No recipe '{recipeId}' in cookbook '{book.Manifest.Id}'.");
 
-        var recipes = book.Recipes.Select(r => r.Manifest.Id != recipeId ? r : new LoadedRecipe
+        var recipes = book.Recipes.Select(r =>
         {
-            Manifest = edit(r.Manifest),
-            // Reused wholesale: a manifest edit touches no artwork, and rebuilding the collection
-            // would hand the new graph images the old one still believes it owns.
-            Ingredients = r.Ingredients,
+            if (r.Manifest.Id != recipeId) return r;
+            var next = edit(r.Manifest);
+            if (!ReferenceEquals(next.ItemMetadata, r.Manifest.ItemMetadata))
+                throw new InvalidDataException("Recipe identity edits must retain the authored block. Use MetadataEdits for an explicit metadata edit.");
+            return new LoadedRecipe { Manifest = next, Ingredients = r.Ingredients };
         }).ToList();
 
-        return new LoadedCookBook
+        return Checked(book, new LoadedCookBook
         {
             Manifest = book.Manifest,
             Recipes = recipes,
             SourceSha256 = book.SourceSha256,
-        };
+        });
     }
 
     /// <summary>Adds a recipe to a cookbook (or replaces one with the same id) and sets its selection
@@ -176,17 +229,24 @@ public static class CookBookEdits
     /// <returns>A new book holding <paramref name="recipe"/> with <paramref name="weight"/>; every other recipe is shared.</returns>
     public static LoadedCookBook UpsertRecipe(LoadedCookBook book, LoadedRecipe recipe, double weight)
     {
+        if (book.TryRecipe(recipe.Manifest.Id, out var previous))
+        {
+            if (previous.Manifest.ItemMetadata is not null && recipe.Manifest.ItemMetadata is null)
+                throw new InvalidDataException("Replacing this recipe would discard its metadata. Use a whole-block clear.");
+            foreach (var i in recipe.Ingredients)
+                if (previous.TryIngredient(i.Manifest.Id, out var old)) AssertNotDropped(old.Manifest, i.Manifest);
+        }
         var recipes = book.Recipes.Where(r => r.Manifest.Id != recipe.Manifest.Id).Append(recipe).ToList();
         var weights = book.Manifest.RecipeWeights
             .Where(kv => kv.Key != recipe.Manifest.Id)
             .ToDictionary(kv => kv.Key, kv => kv.Value);
         weights[recipe.Manifest.Id] = weight;
-        return new LoadedCookBook
+        return Checked(book, new LoadedCookBook
         {
             Manifest = book.Manifest with { RecipeWeights = weights },
             Recipes = recipes,
             SourceSha256 = book.SourceSha256,
-        };
+        });
     }
 
     /// <summary>
@@ -256,7 +316,7 @@ public static class CookBookEdits
             return new LoadedRecipe { Manifest = r.Manifest, Ingredients = ings };
         }).ToList();
 
-        return new LoadedCookBook { Manifest = book.Manifest, Recipes = recipes, SourceSha256 = book.SourceSha256 };
+        return Checked(book, new LoadedCookBook { Manifest = book.Manifest, Recipes = recipes, SourceSha256 = book.SourceSha256 });
     }
 
     /// <summary>
@@ -299,7 +359,7 @@ public static class CookBookEdits
         recipes.RemoveAt(from);
         recipes.Insert(to, moved);
 
-        return new LoadedCookBook
+        return Checked(book, new LoadedCookBook
         {
             Manifest = book.Manifest with
             {
@@ -307,7 +367,7 @@ public static class CookBookEdits
             },
             Recipes = recipes,
             SourceSha256 = book.SourceSha256,
-        };
+        });
     }
 
     /// <summary>
@@ -330,12 +390,12 @@ public static class CookBookEdits
         ArgumentNullException.ThrowIfNull(book);
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(collection);
-        return new LoadedCookBook
+        return Checked(book, new LoadedCookBook
         {
             Manifest = book.Manifest with { Name = name, Collection = collection, TargetSupply = targetSupply },
             Recipes = book.Recipes,
             SourceSha256 = book.SourceSha256,
-        };
+        });
     }
 
     /// <summary>
@@ -356,12 +416,12 @@ public static class CookBookEdits
             throw new KeyNotFoundException($"No recipe '{recipeId}' in cookbook '{book.Manifest.Id}'.");
         var weights = book.Manifest.RecipeWeights.ToDictionary(kv => kv.Key, kv => kv.Value);
         weights[recipeId] = weight;
-        return new LoadedCookBook
+        return Checked(book, new LoadedCookBook
         {
             Manifest = book.Manifest with { RecipeWeights = weights },
             Recipes = book.Recipes,
             SourceSha256 = book.SourceSha256,
-        };
+        });
     }
 
     /// <summary>Replaces the swatches the book carries.</summary>
@@ -374,12 +434,12 @@ public static class CookBookEdits
     {
         ArgumentNullException.ThrowIfNull(book);
         ArgumentNullException.ThrowIfNull(swatches);
-        return new LoadedCookBook
+        return Checked(book, new LoadedCookBook
         {
             Manifest = book.Manifest with { Palette = swatches.Count == 0 ? null : swatches.ToArray() },
             Recipes = book.Recipes,
             SourceSha256 = book.SourceSha256,
-        };
+        });
     }
 
     /// <summary>Removes a recipe from a cookbook (and its selection-weight entry). Reuses every surviving
@@ -396,12 +456,12 @@ public static class CookBookEdits
         var recipes = book.Recipes.Where(r => r.Manifest.Id != recipeId).ToList();
         var weights = book.Manifest.RecipeWeights.Where(kv => kv.Key != recipeId)
             .ToDictionary(kv => kv.Key, kv => kv.Value);
-        return new LoadedCookBook
+        return Checked(book, new LoadedCookBook
         {
             Manifest = book.Manifest with { RecipeWeights = weights },
             Recipes = recipes,
             SourceSha256 = book.SourceSha256,
-        };
+        });
     }
     /// <summary>
     /// Sets (or clears) one recipe's own canvas.

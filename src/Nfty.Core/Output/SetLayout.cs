@@ -26,6 +26,84 @@ namespace Nfty.Core.Output;
 /// </remarks>
 public static class SetLayout
 {
+    // These paths are for the private current native lifecycle only. Public transport never
+    // inherits a directory walk, an index file, or an unlisted model companion.
+    internal const string LinkedPathMessage = "Linked native paths are not allowed.";
+
+    internal static void NoLinks(string path)
+    {
+        for (var entry = NativeLocalPath.Canonicalize(path); entry is not null; entry = Path.GetDirectoryName(entry))
+        {
+            try
+            {
+                // A dangling symlink can make both Exists calls false. Inspect the entry
+                // itself and report only the redacted link refusal; genuine missing paths
+                // are permitted here for an unused destination.
+                if ((File.GetAttributes(entry) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException(LinkedPathMessage);
+            }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
+        }
+    }
+
+    internal static string NewDestination(string path,string? sourceDirectory=null)
+    {
+        string destination=Path.TrimEndingDirectorySeparator(NativeLocalPath.Canonicalize(path));
+        NoLinks(destination);
+        if (Directory.Exists(destination) || File.Exists(destination))
+            throw new IOException("Native cook requires a new destination. Existing content was not opened for writing.");
+        string parent=Path.GetDirectoryName(destination) ?? throw new InvalidDataException("Invalid native destination.");
+        if (!Directory.Exists(parent)) throw new DirectoryNotFoundException("Native staging requires an existing parent directory.");
+        NoLinks(parent);
+        if (sourceDirectory is not null)
+        {
+            string source=NativeLocalPath.Canonicalize(sourceDirectory);
+            NoLinks(source);
+            string relative=Path.GetRelativePath(source,destination);
+            if (!Path.IsPathRooted(relative) && relative!=".." && !relative.StartsWith(".."+Path.DirectorySeparatorChar,StringComparison.Ordinal))
+                throw new IOException("The new native output must be outside the original Set.");
+        }
+        return destination;
+    }
+
+    internal static async Task CopyExactly(Stream input,Stream output,long expected,CancellationToken ct,string? expectedHash=null)
+    {
+        using var hash=expectedHash is null ? null : System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        NativeItemCodec.Check(expected is >=0 and <=NativeItemCodec.MaxTotal);
+        byte[] buffer=System.Buffers.ArrayPool<byte>.Shared.Rent(65536);
+        try
+        {
+            long left=expected;
+            while(left>0)
+            {
+                int n=await input.ReadAsync(buffer.AsMemory(0,(int)Math.Min(left,buffer.Length)),ct).ConfigureAwait(false);
+                NativeItemCodec.Check(n>0);
+                hash?.AppendData(buffer,0,n);
+                await output.WriteAsync(buffer.AsMemory(0,n),ct).ConfigureAwait(false); left-=n;
+            }
+            NativeItemCodec.Check(await input.ReadAsync(buffer.AsMemory(0,1),ct).ConfigureAwait(false)==0);
+            if(hash is not null) NativeItemCodec.Check(Convert.ToHexStringLower(hash.GetHashAndReset())==expectedHash);
+        }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer); }
+    }
+
+    internal static bool HasModels(NftyMetadata m,SetModels? options)
+    {
+        var stem=Stem(m.SetNumber);
+        var suffixes=m.Resources!.Where(r=>r.Path.StartsWith("models/",StringComparison.Ordinal))
+            .Select(r=>r.Path).Order(StringComparer.Ordinal).ToArray();
+        if (options is null) { NativeItemCodec.Check(suffixes.Length==0); return false; }
+        NativeItemCodec.Check(float.IsFinite(options.VoxelSize) && options.VoxelSize>0 &&
+            options.Pivot is "center" or "bottom-center" or "min-corner" && options.Format is "glb" or "gltf" or "gltf-embedded");
+        if (suffixes.Length==0) return false;
+        string prefix="models/"+stem;
+        string[] expected=options.Format switch {
+            "glb"=>[prefix+".glb"], "gltf-embedded"=>[prefix+".gltf"], _=>[prefix+".bin",prefix+".gltf"] };
+        NativeItemCodec.Check(suffixes.SequenceEqual(expected,StringComparer.Ordinal));
+        return true;
+    }
+
     /// <summary>The name an asset's files share, without extension: its set number padded to four
     /// digits (growing past 9,999), invariant so no culture's digits or sign ever reach a file name.</summary>
     /// <param name="number">The asset's number within the Set.</param>
@@ -58,12 +136,12 @@ public static class SetLayout
     public const string NftyDir = "nfty";
 
     /// <summary>The 3D models a modeled cook writes, one per fully-opaque asset. Absent from a Set
-    /// cooked without models. NOT taken whole: see <see cref="ModelFilesIn"/>.</summary>
+    /// cooked without models. NOT taken whole: see <see cref="ModelFilesIn(string)"/>.</summary>
     public const string ModelsDir = "models";
 
     /// <summary>The subdirectories taken whole, in the order a listing reads best. <c>models/</c> is
     /// deliberately NOT here: it belongs to a Set only as far as <c>set.json</c> says
-    /// (<see cref="ModelFilesIn"/>), because a folder named <c>models</c> is a name an art workspace
+    /// (<see cref="ModelFilesIn(string)"/>), because a folder named <c>models</c> is a name an art workspace
     /// plausibly already uses.</summary>
     public static IReadOnlyList<string> Directories { get; } =
         [ImagesDir, MetadataDir, NftyDir];
@@ -105,10 +183,30 @@ public static class SetLayout
         return files;
     }
 
+    /// <summary>Model members of a loaded Set. A current working view uses only the verified
+    /// positive resource inventory and its owned snapshot, never nearby files or its original location.</summary>
+    /// <param name="set">The open Set; the returned paths belong to its lifetime.</param>
+    /// <returns>Verified native model member paths, or the established historical listing for a historical view.</returns>
+    public static IReadOnlyList<string> ModelFilesIn(LoadedSet set)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        if (set.CookbookSearchDirectory is not null)
+        {
+            if (set.TempDir is null || !string.Equals(set.SourceDirectory,set.TempDir,StringComparison.Ordinal))
+                throw new InvalidDataException("Working Set has no owned media snapshot.");
+            return set.Items.SelectMany(i=>(i.Native ?? throw new InvalidDataException("Working item has no verified media record."))
+                        .ResourceHashes.Keys.Where(name=>name.StartsWith("models/",StringComparison.Ordinal)))
+                .Order(StringComparer.Ordinal).Select(name=>Path.Combine(set.SourceDirectory,name.Replace('/',Path.DirectorySeparatorChar))).ToArray();
+        }
+        if (set.Items.Any(i=>i.Native is not null))
+            throw new InvalidDataException("Native media paths require the original verified view.");
+        return set.SourceDirectory.Length==0 ? [] : ModelFilesIn(set.SourceDirectory);
+    }
+
     /// <summary>How many assets have a model in <paramref name="setDir"/> - a <c>.gltf</c> with its
     /// <c>.bin</c> is one model, not two.</summary>
     /// <param name="setDir">The Set folder.</param>
-    /// <returns>The count of distinct numbered assets among <see cref="ModelFilesIn"/>.</returns>
+    /// <returns>The count of distinct numbered assets among <see cref="ModelFilesIn(string)"/>.</returns>
     public static int ModelCountIn(string setDir) =>
         ModelFilesIn(setDir).Select(f => Path.GetFileNameWithoutExtension(f)).Distinct(StringComparer.Ordinal).Count();
 
@@ -131,8 +229,7 @@ public static class SetLayout
     {
         string path = ManifestPath(setDir);
         if (!File.Exists(path)) return null;
-        try { return System.Text.Json.JsonSerializer.Deserialize<SetManifest>(File.ReadAllText(path), Formats.Json.Options); }
-        catch (System.Text.Json.JsonException) { return null; }
+        return NativeSetContract.Read(path);
     }
 
     /// <summary>Where a Set folder keeps its manifest.</summary>

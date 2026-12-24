@@ -45,7 +45,7 @@ import sys
 import zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-EMBEDDED = os.path.join(ROOT, "src", "Nfty.Core", "Demo", "ChestDemo.cbk")
+EMBEDDED = os.path.join(ROOT, "src", "Nfty.Core", "Demo", "ChestDemo-v4.cbk")
 CLI = ["dotnet", "run", "--project", os.path.join("src", "Nfty.Cli"), "--no-build", "--"]
 
 # ---------------------------------------------------------------------------- colorization
@@ -148,7 +148,7 @@ BOOK = {
     # The book carries its own colors, so a collection handed on brings its palette with it.
     "palette": ["hex:8a5a2b", "hex:c9a227", "hex:5c6a78",
                 "hex:ce3648", "hex:4884d6", "hex:1a1a24"],
-    "schemaVersion": 2,
+    "schemaVersion": 4,
 }
 
 
@@ -175,7 +175,7 @@ def build(work):
         with open(p, "w", encoding="utf-8") as f:
             json.dump({"id": iid, "name": name, "kind": kind, "colorization": col,
                        "variants": [{"id": v, "name": n, "weight": w} for v, n, w in variants],
-                       "schemaVersion": 2}, f, indent=2)
+                       "schemaVersion": 4}, f, indent=2)
         igt_path = os.path.join(igt, iid + ".igt")
         run(["new", "ingredient", igt_path, "--manifest", p, "--images", os.path.join(art, iid)])
         depth_dir = os.path.join(art, "depth", iid)
@@ -189,7 +189,7 @@ def build(work):
         p = os.path.join(man, rid + ".rcp.json")
         with open(p, "w", encoding="utf-8") as f:
             json.dump({"id": rid, "name": name, "layerOrder": order, "rules": rules,
-                       "absentPercent": absent, "schemaVersion": 2}, f, indent=2)
+                       "absentPercent": absent, "schemaVersion": 4}, f, indent=2)
         run(["new", "recipe", os.path.join(rcp, rid + ".rcp"), "--manifest", p, "--ingredients", igt])
 
     p = os.path.join(man, "book.json")

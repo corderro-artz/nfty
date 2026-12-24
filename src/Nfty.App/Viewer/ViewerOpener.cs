@@ -95,7 +95,7 @@ public static class ViewerOpener
     {
         if (Directory.Exists(path))
         {
-            if (SetReader.IsSetFolder(path)) return await OpenSetAsync(path, dialogs, ct, bookCandidates);
+            if (File.Exists(Path.Combine(path, SetLayout.ManifestFile))) return await OpenSetAsync(path, dialogs, ct, bookCandidates);
             if (MarketplaceBundle.IsBundle(path)) return await OpenBundleAsync(path, dialogs, ct);
             await dialogs.ShowErrorAsync("Could not open", $"“{path}” is a folder, but not a cooked Set.");
             return null;
@@ -148,7 +148,7 @@ public static class ViewerOpener
                     return null;
                 }
             case ".json":
-                var meta = await Task.Run(() => MetadataSubject.Open(path), ct);
+                var meta = await Task.Run(() => MetadataSubject.Open(path, ct), ct);
                 if (meta is null) await dialogs.ShowErrorAsync("Could not open", NotMetadata);
                 return meta;
         }
@@ -157,7 +157,7 @@ public static class ViewerOpener
         // what is inside (an OpenSea item: a JSON object with a string name and image), never by name.
         if (Path.GetExtension(path).Length == 0 && LooksLikeMetadata(path))
         {
-            var bare = await Task.Run(() => MetadataSubject.Open(path), ct);
+            var bare = await Task.Run(() => MetadataSubject.Open(path, ct), ct);
             if (bare is null) await dialogs.ShowErrorAsync("Could not open", NotMetadata);
             return bare;
         }
@@ -175,13 +175,13 @@ public static class ViewerOpener
     {
         try
         {
-            if (new FileInfo(path).Length is 0 or > 1_048_576) return false;
-            using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
+            if (new FileInfo(path).Length is 0 or > Nfty.Core.Publish.Profiles.PublicToken.MaxBytes) return false;
+            using var doc = JsonDocument.Parse(NativePublication.Read(path, Nfty.Core.Publish.Profiles.PublicToken.MaxBytes));
             return doc.RootElement is { ValueKind: JsonValueKind.Object } root
                 && root.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String
                 && root.TryGetProperty("image", out var image) && image.ValueKind == JsonValueKind.String;
         }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { return false; }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or InvalidDataException) { return false; }
     }
 
     private static GallerySubject Gallery(ArchiveGalleryViewModel g) => new(g);
@@ -199,13 +199,21 @@ public static class ViewerOpener
         CancellationToken ct, Func<IEnumerable<string>>? bookCandidates)
     {
         var set = await BusyViewModel.RunAsync(dialogs, "Opening Set", "Reading the Set…",
-            (busy, token) => SetReader.ReadAsync(path, token, progress: busy.Counting("assets")), cancellable: true);
+            (busy, token) => SetReader.ReadCurrentAsync(path, token), cancellable: true);
         ct.ThrowIfCancellationRequested();
         return Gallery(GalleryBuilder.ForSet(set, null, bookCandidates));
     }
 
     /// <summary>Shows what the sealed file is, asks for its passphrase, and asks again while it is
     /// wrong. Canceling the card opens nothing.</summary>
+    internal static async Task<GallerySubject> OpenNativeCritiqueAsync(string path, string passphrase,
+        Nfty.Core.Publish.Profiles.PublicTarget target, IDialogService dialogs)
+    {
+        var view = await BusyViewModel.RunAsync(dialogs, "Opening public critique", "Verifying display files.",
+            (_, _) => Task.Run(() => SealedSetReader.OpenNativePublic(path, passphrase, target)));
+        return new GallerySubject(GalleryBuilder.ForCritique(view));
+    }
+
     private static async Task<ViewerSubject?> OpenSealedAsync(string path, IDialogService dialogs,
         Func<IEnumerable<string>>? bookCandidates)
     {
@@ -217,6 +225,8 @@ public static class ViewerOpener
             if (string.IsNullOrEmpty(passphrase)) return null;
             try
             {
+                if (prompt.Payload?.Target is {} target)
+                    return await OpenNativeCritiqueAsync(path, passphrase, target, dialogs);
                 var set = await BusyViewModel.RunAsync(dialogs, "Opening sealed export", "Decrypting…",
                     (_, _) => Task.Run(() => SealedSetReader.Open(path, passphrase)));
                 return Gallery(GalleryBuilder.ForSet(set, null, bookCandidates));
@@ -227,96 +237,5 @@ public static class ViewerOpener
                 prompt.Passphrase = "";
             }
         }
-    }
-}
-
-/// <summary>A single asset's metadata file (<c>nfty/NNNN.json</c> or <c>metadata/NNNN.json</c>) shown
-/// with the picture it describes, found through <see cref="SetLayout"/> beside it.</summary>
-internal static class MetadataSubject
-{
-    /// <summary>Reads a metadata file.</summary>
-    /// <param name="path">The JSON file.</param>
-    /// <returns>A subject, or null when the file is not one of the two shapes or does not sit in a
-    /// Set's <c>nfty/</c> or <c>metadata/</c> folder.</returns>
-    public static ViewerSubject? Open(string path)
-    {
-        string json;
-        try { json = File.ReadAllText(path); } catch (IOException) { return null; }
-
-        var facts = new List<ViewerFact>();
-        if (Try<NftyMetadata>(json) is { Dna: not null, Rarity: not null } rich)
-        {
-            facts.Add(new("ASSET", "#" + SetLayout.Stem(rich.SetNumber)));
-            facts.Add(new("RECIPE", rich.Recipe));
-            facts.Add(new("DNA", rich.Dna));
-            foreach (var r in rich.Rarity)
-                facts.Add(new(r.Trait_type.ToUpperInvariant(),
-                    string.Create(CultureInfo.InvariantCulture, $"{r.Value} ({r.RarityPct:0.##}%)"), Group: ViewerFactGroup.Traits));
-        }
-        else if (Try<OpenSeaMetadata>(json) is { Image: not null, Attributes: not null } open)
-        {
-            facts.Add(new("NAME", open.Name));
-            foreach (var a in open.Attributes) facts.Add(new(a.Trait_type.ToUpperInvariant(), a.Value, Group: ViewerFactGroup.Traits));
-        }
-        else return null;
-
-        string folder = Path.GetDirectoryName(Path.GetFullPath(path)) ?? "";
-        string kind = Path.GetFileName(folder);
-        if (kind is not (SetLayout.NftyDir or SetLayout.MetadataDir)) return null;
-        string root = Path.GetDirectoryName(folder) ?? "";
-        // The picture is named by the Set's own naming (an export may use token ids), or - in an upload
-        // bundle with no set.json - by the metadata's own image field.
-        string png;
-        if (File.Exists(SetLayout.ManifestPath(root)))
-        {
-            var naming = SetLayout.NamingOf(root);
-            int? number = kind == SetLayout.NftyDir && Try<NftyMetadata>(json) is { } n ? n.SetNumber
-                : naming.NumberOf(path);
-            png = Path.Combine(root, SetLayout.ImagesDir,
-                number is { } known ? naming.ImageFile(known) : Path.GetFileNameWithoutExtension(path) + ".png");
-        }
-        else
-        {
-            png = Try<OpenSeaMetadata>(json) is { } meta
-                ? MarketplaceBundle.ResolveImage(root, meta.Image) ?? Path.Combine(root, SetLayout.ImagesDir, "missing.png")
-                : Path.Combine(root, SetLayout.ImagesDir, Path.GetFileNameWithoutExtension(path) + ".png");
-        }
-
-        Image<Rgba32>? art = null;
-        try { art = ImageFormats.Load(png); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or UnknownImageFormatException
-                                       or InvalidImageContentException) { /* the missing mark says so */ }
-
-        // An OpenSea item that links a model (animation_url) shows it in 3D when the file sits in the
-        // export's own models/ folder - mapped by file name, never fetched.
-        var model = AnimationUrl(json) is { Length: > 0 } link
-            && MarketplaceBundle.ResolveModel(root, link) is { } modelPath
-                ? ModelSubjects.TryModel(modelPath) : null;
-
-        // The title is the item's published name ("Chest Demo #1"), not the file's ("1").
-        string title = Try<OpenSeaMetadata>(json) is { Name: { Length: > 0 } name } ? name : Path.GetFileName(path);
-        using (art)
-        using (model?.Texture)
-            return new SnapshotSubject(title, facts, art, model) { ImageMissing = art is null };
-    }
-
-    // OpenSeaMetadata is the standards-pure record nfty WRITES and carries no animation_url; an
-    // export's item does when its models were linked, so it is read straight off the JSON.
-    private static string? AnimationUrl(string json)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(json);
-            return doc.RootElement.ValueKind == JsonValueKind.Object
-                && doc.RootElement.TryGetProperty("animation_url", out var v) && v.ValueKind == JsonValueKind.String
-                    ? v.GetString() : null;
-        }
-        catch (JsonException) { return null; }
-    }
-
-    private static T? Try<T>(string json) where T : class
-    {
-        try { return JsonSerializer.Deserialize<T>(json, Json.Options); }
-        catch (JsonException) { return null; }
     }
 }

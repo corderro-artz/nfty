@@ -53,6 +53,8 @@ public record RecipeManifest(
     bool PartialAlpha = false,
     Dimensions? Canvas = null) : ISchemaVersioned
 {
+    /// <summary>Optional item component authoring declarations. Never part of rolling, DNA or pixels.</summary>
+    public ItemMetadataBlock? ItemMetadata { get; init; }
     /// <summary>How often one layer is left out, as a percent. Zero for a layer that always
     /// appears, which is every layer of a recipe that does not use the feature.</summary>
     /// <param name="ingredientId">The layer to ask about.</param>

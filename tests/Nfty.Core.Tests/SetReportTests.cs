@@ -42,12 +42,11 @@ public class SetReportTests
     /// depends on set.json meaning what SetWriter says it means.</summary>
     private static LoadedSet Cook(bool unique = true, int count = 2)
     {
-        var dir = Directory.CreateTempSubdirectory().FullName;
-        using var book = Book();
-        using var set = Generator.Generate(book,
-            new GenerateOptions(count, "seed1", EnforceUniqueDna: unique));
-        SetWriter.Write(set, dir, pack: false);
-        return SetReader.Read(dir);
+        using var root=new Wave3SliceHarness();
+        string dir=root.PathTo("set");
+        using var book=Book();
+        CurrentSetFixture.Cook(book,new GenerateOptions(count,"seed1",EnforceUniqueDna:unique),dir);
+        return SetReader.ReadCurrent(dir);
     }
 
     [Fact]
@@ -157,15 +156,15 @@ public class SetReportTests
         // It asks for set.json rather than merely for a directory, so a folder that is not a Set
         // still falls through to the caller's own unknown-path message instead of being guessed at.
         var dir = Directory.CreateTempSubdirectory().FullName;
-        Assert.False(SetReader.IsSetFolder(dir));
+        Assert.False(SetReader.IsCurrentFolder(dir));
 
         using var book = Book();
-        using var generated = Generator.Generate(book, new GenerateOptions(1, "s"));
-        SetWriter.Write(generated, dir, pack: false);
+        dir=Path.Combine(dir,"set");
+        CurrentSetFixture.Cook(book,new GenerateOptions(1,"s"),dir);
 
-        Assert.True(SetReader.IsSetFolder(dir));
-        Assert.False(SetReader.IsSetFolder(Path.Combine(dir, "images")));
-        Assert.False(SetReader.IsSetFolder(Path.Combine(dir, "set.json")));   // the file, not a folder
-        Assert.False(SetReader.IsSetFolder(""));
+        Assert.True(SetReader.IsCurrentFolder(dir));
+        Assert.False(SetReader.IsCurrentFolder(Path.Combine(dir, "images")));
+        Assert.False(SetReader.IsCurrentFolder(Path.Combine(dir, "set.json")));   // the file, not a folder
+        Assert.False(SetReader.IsCurrentFolder(""));
     }
 }

@@ -25,10 +25,11 @@ internal static class SpriteSheetFixture
     /// <returns>The folder, for the caller to delete.</returns>
     public static string Cook(int count, int variants = 6, int canvas = 4)
     {
-        var dir = Directory.CreateTempSubdirectory().FullName;
+        var dir=Path.Combine(Path.GetTempPath(),"nfty-sheet-"+Guid.NewGuid().ToString("N"));
+        string source=dir+".cbk";
         using var book = SpriteSheetTests.Book(variants, canvas);
-        using var set = Generator.Generate(book, new GenerateOptions(count, "sheet-seed"));
-        SetWriter.Write(set, dir, pack: false);
+        try { CurrentSetFixture.Save(book,source); SetWriter.CookCurrent(source,new(count,"sheet-seed"),dir); }
+        finally { File.Delete(source); }
         return dir;
     }
 }

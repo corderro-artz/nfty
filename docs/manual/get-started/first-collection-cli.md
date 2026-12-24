@@ -23,8 +23,9 @@ Every file name is the **id** nfty uses for that variant, so `plain.png` becomes
 
 ## 1. Describe each layer
 
-Each layer is an Ingredient built from a JSON manifest plus a folder of PNGs. Create these three
-files in `pets/man/`.
+Each layer is an Ingredient built from a JSON manifest plus a folder of PNGs. The current
+authoring format is schema version 4 for Ingredients, Recipes and CookBooks alike. Create these
+three files in `pets/man/`.
 
 `bg.json`: a **Dynamic** layer whose color is rolled per asset from any hue, at medium saturation.
 
@@ -45,7 +46,7 @@ files in `pets/man/`.
     { "id": "plain", "name": "Plain", "weight": 3 },
     { "id": "stripes", "name": "Stripes", "weight": 1 }
   ],
-  "schemaVersion": 2
+  "schemaVersion": 4
 }
 ```
 
@@ -66,7 +67,7 @@ files in `pets/man/`.
     { "id": "round", "name": "Round", "weight": 1 },
     { "id": "big", "name": "Big", "weight": 1 }
   ],
-  "schemaVersion": 2
+  "schemaVersion": 4
 }
 ```
 
@@ -80,7 +81,7 @@ files in `pets/man/`.
   "kind": "custom",
   "colorization": null,
   "variants": [ { "id": "cap", "name": "Cap", "weight": 1 } ],
-  "schemaVersion": 2
+  "schemaVersion": 4
 }
 ```
 
@@ -117,7 +118,7 @@ asset in five:
   "layerOrder": ["bg", "body", "hat"],
   "rules": [],
   "absentPercent": { "hat": 80 },
-  "schemaVersion": 2
+  "schemaVersion": 4
 }
 ```
 
@@ -145,7 +146,7 @@ The rule says a striped background never appears with the big body. `--when` and
   "canvas": { "width": 16, "height": 16 },
   "collection": { "name": "Pets", "description": "A tiny test collection.", "symbol": "PET" },
   "recipeWeights": { "pet": 1 },
-  "schemaVersion": 2
+  "schemaVersion": 4
 }
 ```
 
@@ -185,6 +186,7 @@ Colors always carry a prefix (`hex:`, `rgb:`, `hsl:`, `hsv:`); see
 ## 7. Cook
 
 ```bash
+mkdir -p out
 nfty generate pets.cbk --count 20 --seed launch --out out/launch
 nfty inspect out/launch
 ```
@@ -195,32 +197,22 @@ observed share of every trait.
 ## 8. Grow it
 
 ```bash
-nfty extend pets.cbk out/launch --to 30
+nfty extend pets.cbk out/launch --to 30 --out out/expanded
 ```
 
-```text
-Extended by 10 → 30 total.
-```
-
-The first twenty assets are untouched; ten new, non-colliding ones are added, and rarity is
-recomputed across all thirty.
+The first twenty assets and original folder stay intact. Ten new assets join
+the expanded working copy and its observed rates are recomputed.
 
 ## 9. Export it
 
 ```bash
-nfty export out/launch --out dist --preset assetpack
+nfty export out/expanded --out dist.zip --preset assetpack --dry-run --json
+nfty export out/expanded --out dist.zip --preset assetpack --approve "$DIGEST" --json
 ```
 
-```text
-Pets → dist/Pets.set
-  images/  30 files
-  metadata/  30 files
-  nfty/  30 files
-  set.json
-```
-
-The warning about relative image links is expected: an asset pack is not uploaded anywhere. For a
-marketplace, see [Publishing](../publishing/index.md).
+Set `DIGEST` to the first command's exact `disclosureDigest` value before running the second command. The private asset
+pack is for trusted recipients, with one native record per item and verified
+resources. A public Marketplace package is separate; see [Publishing](../publishing/index.md).
 
 ## What you did
 

@@ -38,13 +38,11 @@ public class SetBrowserPerfTests
 
     private static LoadedSet BigSet(out string dir)
     {
-        dir = Directory.CreateTempSubdirectory().FullName;
+        dir = CurrentSetFixtures.FreshDestination();
         // EnforceUniqueDna off: the fixture book's space is far smaller than 500 and this is a
         // measurement of the BROWSER, not of the generator's uniqueness guarantee.
-        using var set = Generator.Generate(CoreTestBook.Tiny(),
-            new GenerateOptions(Assets, "perf", EnforceUniqueDna: false));
-        SetWriter.Write(set, dir, pack: false);
-        return SetReader.Read(dir);
+        CurrentSetFixtures.Tiny(new GenerateOptions(Assets, "perf", EnforceUniqueDna: false), dir);
+        return SetReader.ReadCurrent(dir);
     }
 
     [AvaloniaFact]

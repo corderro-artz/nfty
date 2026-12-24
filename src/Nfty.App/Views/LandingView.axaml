@@ -99,6 +99,13 @@
       <Button Classes="landing tbtn" Command="{Binding RisePictureCommand}">
         <Grid ColumnDefinitions="*,Auto"><StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="9"><Path Classes="ico sm" Data="{StaticResource IconRise}" /><TextBlock Classes="lbl" Text="Rise an asset…" /></StackPanel></Grid>
       </Button>
+      <Button Classes="landing tbtn" Command="{Binding OpenMetadataCommand}"
+              ToolTip.Tip="Edit declarations, inspect native Sets and review exports">
+        <StackPanel Orientation="Horizontal" Spacing="9">
+          <Path Classes="ico sm" Data="{StaticResource IconTag}" />
+          <TextBlock Classes="lbl" Text="Item metadata…" />
+        </StackPanel>
+      </Button>
 
       </StackPanel>
 

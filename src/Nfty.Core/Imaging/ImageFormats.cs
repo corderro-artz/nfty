@@ -81,6 +81,14 @@ public static class ImageFormats
         catch (UnknownImageFormatException) { throw Refused(); }
     }
 
+    // Native Set admission already checked the dimensions on the same held input.
+    // Only the first frame is used; keep the decoder's existing restricted format and ICC rules.
+    internal static Image<Rgba32> Load(Stream source)
+    {
+        try { return NoIcc(Image.Load<Rgba32>(new DecoderOptions { Configuration=Config, SkipMetadata=true, MaxFrames=1 },source)); }
+        catch (UnknownImageFormatException) { throw Refused(); }
+    }
+
     /// <summary>Decodes a picture file without fixing the pixel type.</summary>
     /// <param name="path">The PNG or JPEG file.</param>
     /// <param name="keepMetadata">Whether PNG text chunks are read (the sheet grid lives in one).</param>
@@ -121,6 +129,13 @@ public static class ImageFormats
     public static ImageInfo Identify(byte[] bytes)
     {
         try { return Image.Identify(Skipping, bytes); }
+        catch (UnknownImageFormatException) { throw Refused(); }
+    }
+
+    // Starts at the caller's current position; the caller retains ownership of the stream.
+    internal static ImageInfo Identify(Stream source)
+    {
+        try { return Image.Identify(Skipping, source); }
         catch (UnknownImageFormatException) { throw Refused(); }
     }
 

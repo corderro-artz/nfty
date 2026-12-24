@@ -1,0 +1,43 @@
+{
+  "constructedNotSeeded": true,
+  "rows": [
+    {
+      "recipe": "gpu",
+      "selected": {
+        "cooler": "long"
+      },
+      "omitted": [
+        "badge"
+      ],
+      "count": 2
+    },
+    {
+      "recipe": "gpu",
+      "selected": {
+        "cooler": "short",
+        "badge": "on"
+      },
+      "omitted": [],
+      "count": 1
+    },
+    {
+      "recipe": "case",
+      "count": 17
+    }
+  ],
+  "target": {
+    "generation": {
+      "numerator": 1,
+      "denominator": 16
+    },
+    "observed": {
+      "count": 2,
+      "setSize": 20
+    },
+    "game": {
+      "poolId": "fixture:parts",
+      "numerator": 1,
+      "denominator": 20
+    }
+  }
+}

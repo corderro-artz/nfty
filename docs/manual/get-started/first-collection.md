@@ -103,7 +103,7 @@ and two variants it is already in the dozens, because each asset also rolls its 
    real maximum; lower the count to that figure.
 3. Replace the random **Seed** with a word you will remember, such as `launch`.
 4. Leave **Pack into a single .set**, **Allow repeats** and **Include 3D models** unticked.
-5. Click **Cook** and choose an **empty** folder to write into.
+5. Click **Cook** and choose a parent folder; nfty creates a fresh `items` child, or the book-named child if you selected **Name after CookBook**.
 
 ![The Cook dialog reporting the finished set](../images/cook-done-light.png#only-light)
 ![The Cook dialog reporting the finished set](../images/cook-done-dark.png#only-dark)
@@ -115,12 +115,11 @@ Click the folder row to open it in your file manager. Inside:
 | Path | Holds |
 |---|---|
 | `images/` | Your assets: `0001.png`, `0002.png` and up |
-| `metadata/` | One JSON file per asset, in the format marketplaces read |
-| `nfty/` | One richer JSON file per asset: its DNA, the seed, rarity and every rolled color |
+| `nfty/` | A single private record per asset with exact selection, DNA, seed, visual traits, optional typed facts, rates and media hashes. |
 | `set.json` | The collection as a whole |
 
 Then click **Open Set** in the dialog. nfty shows the collection as a grid; point at an asset to see
-its DNA and the rarity of each trait on the right.
+its DNA, stored generation rate and observed rarity on the right. Public marketplace JSON is made only on reviewed export.
 
 ![The Set browser: a grid of chests, with one asset's DNA and trait rarity on the right](../images/set-browser-light.png#only-light)
 ![The Set browser: a grid of chests, with one asset's DNA and trait rarity on the right](../images/set-browser-dark.png#only-dark)

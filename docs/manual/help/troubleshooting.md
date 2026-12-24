@@ -46,8 +46,10 @@ Colors need `hex:`, `rgb:`, `hsl:` or `hsv:`. See [Color specs](../reference/col
 
 ### "Unsupported schema version"
 
-The file was written by a newer build of nfty than yours (update nfty), or it is a version 1 archive,
-which this build no longer reads.
+This build supports schema version 4 for CookBooks, Recipes and Ingredients, at every level of
+an archive. For a newer authoring file, use the release that supports its version; for an older
+file, keep its matching older release. Do not change the schema number by hand. Kitchen markers
+and Menus have independent version checks; see [File formats](../reference/file-formats.md#versioning).
 
 ### Save is unavailable in the Ingredient Editor or Rise page
 
@@ -90,10 +92,11 @@ The book changed in a way that changes the roll: a layer was added, removed or r
 range, quantize step or absent chance changed. Or one cook allowed repeats and the other did not. See
 [Why a seed reproduces a collection](../concepts/seeds.md).
 
-### `extend` warns that the book does not match
+### `extend` refuses because the book does not match
 
-The Set records its CookBook's hash, and the book you gave differs. `extend` carries on, because that is
-sometimes intended, but the new assets roll from the changed book.
+The current Set pins the exact saved CookBook hash and run policy. Use the original
+book and a fresh output destination. Cook an edited design into a separate new Set;
+there is no in-place update or automatic historical conversion.
 
 ### Art looks blurry
 

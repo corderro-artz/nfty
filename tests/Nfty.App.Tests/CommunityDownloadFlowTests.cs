@@ -75,39 +75,12 @@ public class CommunityDownloadFlowTests : IDisposable
 
     private string Fresh() => _dir.CreateSubdirectory(Guid.NewGuid().ToString("N")).FullName;
 
-    private byte[] RealSet()
-    {
-        var ids = Enumerable.Range(0, 8).Select(v => $"v{v}").ToList();
-        var ing = new LoadedIngredient
-        {
-            Manifest = new IngredientManifest("l0", "Layer 0", LayerKind.Custom, null,
-                ids.Select(v => new Variant(v, v.ToUpperInvariant(), 1)).ToList()),
-            VariantImages = ids.Select((v, i) => (v, i)).ToDictionary(t => t.v,
-                t => new Image<Rgba32>(4, 4, new Rgba32((byte)(t.i * 20), 0, 3, 255))),
-        };
-        using var book = new LoadedCookBook
-        {
-            Manifest = new CookBookManifest("cb", "Chest Demo", new Dimensions(4, 4),
-                new Collection("Chest Demo", "d", "CHST"), new Dictionary<string, double> { ["chest"] = 100 }),
-            Recipes =
-            [
-                new LoadedRecipe
-                {
-                    Manifest = new RecipeManifest("chest", "Chest", ["l0"], Array.Empty<IncompatibilityRule>()),
-                    Ingredients = [ing],
-                },
-            ],
-        };
-        string dir = Path.Combine(Fresh(), "ChestDemo");
-        using (var set = Generator.Generate(book, new GenerateOptions(2, "launch")))
-            SetWriter.Write(set, dir, pack: false);
-        return File.ReadAllBytes(SetExporter.Export(dir, Fresh(), new ExportOptions(), null, null).Path);
-    }
+    private static byte[] RealSet() => CurrentSetFixtures.PrecutoverBytes();
 
     private static CommunityEntry EntryFor(byte[] bytes, long? size = null, string? sha = null) =>
-        CommunityFixtures.Entry("chest", "Chest", assets: 2) with
+        CommunityFixtures.Entry("vaporpets", "VaporPets", assets: 3) with
         {
-            Canvases = [new CommunityCanvas(4, 4)],
+            Canvases = [new CommunityCanvas(8, 8)],
             Set = new CommunityFile("https://cdn.example/files/chest.set", size ?? bytes.Length,
                 sha ?? Convert.ToHexStringLower(SHA256.HashData(bytes))),
         };
@@ -132,7 +105,7 @@ public class CommunityDownloadFlowTests : IDisposable
     }
 
     [Fact]
-    public async Task Download_opens_the_set_browser()
+    public async Task Download_hands_the_verified_legacy_protocol_file_to_the_open_callback()
     {
         var bytes = RealSet();
         var entry = EntryFor(bytes);

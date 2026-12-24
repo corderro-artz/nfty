@@ -58,7 +58,8 @@
             <TextBlock Text="Delete" />
           </StackPanel>
         </Button>
-        <Button Grid.Column="3" Command="{Binding ImportCommand}" Classes="tbtn" Margin="0,0,10,0">
+        <Button Grid.Column="3" Command="{Binding ImportCommand}" Classes="tbtn" Margin="0,0,10,0"
+                ToolTip.Tip="Import art or a part. Metadata-aware imports are reviewed and saved as a new CookBook.">
           <StackPanel Orientation="Horizontal" Spacing="7">
             <Path Classes="ico sm" Data="{StaticResource IconImport}" />
             <TextBlock Text="Import" />

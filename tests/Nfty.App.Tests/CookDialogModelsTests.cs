@@ -70,6 +70,14 @@ public class CookDialogModelsTests
     private static CookDialogViewModel Cook(LoadedCookBook book, string dir, FakeDialogs? dialogs = null) =>
         new(book, new FixedFolder(dir), new NoReveal(), dialogs ?? new FakeDialogs());
 
+    private static CookDialogViewModel Saved(LoadedCookBook book,string parent,IDialogService? dialogs=null,bool extend=false)
+    {
+        string source=Path.Combine(parent,"original.cbk");
+        if(!File.Exists(source))CookBookArchive.WriteForNativeItems(source,book);
+        var choices=extend?new CurrentSetFixtures.FolderSequence(Path.Combine(parent,"items"),parent):new CurrentSetFixtures.FolderSequence(parent);
+        return new(book,choices,new NoReveal(),dialogs??new CookToExportJourneyTests.PathDialogs(true),sourcePath:source);
+    }
+
     private static string[] ModelFiles(string dir) =>
         Directory.Exists(Path.Combine(dir, "models"))
             ? Directory.GetFiles(Path.Combine(dir, "models")).Select(p => Path.GetFileName(p)!).OrderBy(n => n, StringComparer.Ordinal).ToArray()
@@ -82,12 +90,12 @@ public class CookDialogModelsTests
         try
         {
             using var book = Book();
-            var vm = Cook(book, dir);
+            var vm = Saved(book, dir);
             vm.Count = 3; vm.Seed = "m"; vm.Unlimited = true; vm.IncludeModels = true;
             await vm.CookCommand.ExecuteAsync(null);
 
             Assert.True(vm.IsDone);
-            Assert.Equal(new[] { "0001.glb", "0002.glb", "0003.glb" }, ModelFiles(dir));
+            Assert.Equal(new[] { "0001.glb", "0002.glb", "0003.glb" }, ModelFiles(Path.Combine(dir,"items")));
             Assert.Contains("3 models", vm.ResultText);
             Assert.DoesNotContain("skipped", vm.ResultText);
         }
@@ -101,7 +109,7 @@ public class CookDialogModelsTests
         try
         {
             using var book = Book();
-            var vm = Cook(book, dir);
+            var vm = Saved(book, dir);
             Assert.False(vm.ShowModelOptions);
             Assert.False(vm.ShowModelOptionsSection);
             Assert.Equal(ModelFormat.Glb, vm.ModelFormat);
@@ -114,8 +122,8 @@ public class CookDialogModelsTests
             vm.Count = 1; vm.Seed = "m"; vm.Unlimited = true;
             await vm.CookCommand.ExecuteAsync(null);
 
-            Assert.Equal(new[] { "0001.gltf" }, ModelFiles(dir));
-            var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "set.json")));
+            Assert.Equal(new[] { "0001.gltf" }, ModelFiles(Path.Combine(dir,"items")));
+            var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "items", "set.json")));
             var models = json.RootElement.GetProperty("models");
             Assert.Equal("gltf-embedded", models.GetProperty("format").GetString());
             Assert.Equal("center", models.GetProperty("pivot").GetString());
@@ -172,14 +180,14 @@ public class CookDialogModelsTests
         try
         {
             using var book = Book(variants: 2, alpha: 128);
-            var vm = Cook(book, dir);
+            var vm = Saved(book, dir);
             vm.Count = 2; vm.Seed = "m"; vm.Unlimited = true;
             vm.IncludeModels = true;       // behind the gate: a disabled box is a label
             await vm.CookCommand.ExecuteAsync(null);
 
             Assert.True(vm.IsDone);
-            Assert.Empty(ModelFiles(dir));
-            Assert.False(Directory.Exists(Path.Combine(dir, "models")));
+            Assert.Empty(ModelFiles(Path.Combine(dir,"items")));
+            Assert.False(Directory.Exists(Path.Combine(dir, "items", "models")));
             Assert.DoesNotContain("models", vm.ResultText);
         }
         finally { Directory.Delete(dir, true); }
@@ -192,20 +200,21 @@ public class CookDialogModelsTests
         try
         {
             using var book = Book();
-            var first = Cook(book, dir);
+            var first = Saved(book, dir);
             first.Count = 1; first.Seed = "a"; first.Unlimited = true; first.IncludeModels = true;
             first.ModelFormat = ModelFormat.GltfEmbedded;
             await first.CookCommand.ExecuteAsync(null);
-            var before = File.ReadAllBytes(Path.Combine(dir, "models", "0001.gltf"));
+            var before = File.ReadAllBytes(Path.Combine(dir, "items", "models", "0001.gltf"));
 
-            var second = Cook(book, dir);
+            var second = Saved(book, dir,extend:true);
             second.Count = 2; second.Seed = "b"; second.Unlimited = true;     // box NOT ticked
             Assert.False(second.IncludeModels);
             await second.CookCommand.ExecuteAsync(null);
 
             Assert.True(second.IsExtending);
-            Assert.Equal(new[] { "0001.gltf", "0002.gltf", "0003.gltf" }, ModelFiles(dir));
-            Assert.Equal(before, File.ReadAllBytes(Path.Combine(dir, "models", "0001.gltf")));
+            Assert.Equal(new[] { "0001.gltf", "0002.gltf", "0003.gltf" }, ModelFiles(Path.Combine(dir,"items-extended")));
+            Assert.Equal(before, File.ReadAllBytes(Path.Combine(dir, "items", "models", "0001.gltf")));
+            Assert.Equal(before, File.ReadAllBytes(Path.Combine(second.OutputPath!, "models", "0001.gltf")));
             Assert.Contains(" · 2 models", second.ResultText);
         }
         finally { Directory.Delete(dir, true); }
@@ -218,18 +227,24 @@ public class CookDialogModelsTests
         try
         {
             using var book = Book();
-            var plain = Cook(book, dir);
+            var plain = Saved(book, dir);
             plain.Count = 1; plain.Seed = "a"; plain.Unlimited = true;
             await plain.CookCommand.ExecuteAsync(null);
 
-            var dialogs = new FakeDialogs();
-            var more = Cook(book, dir, dialogs);
+            Assert.True(plain.IsDone);
+            var snapshot=Directory.GetFiles(plain.OutputPath!,"*",SearchOption.AllDirectories).ToDictionary(p=>p,File.ReadAllBytes);
+            var dialogs = new CookToExportJourneyTests.PathDialogs(true);
+            var more = Saved(book, dir, dialogs,extend:true);
             more.Count = 1; more.Seed = "b"; more.Unlimited = true; more.IncludeModels = true;
             await more.CookCommand.ExecuteAsync(null);
 
-            Assert.IsType<ErrorDialogViewModel>(dialogs.Active);
+            var error=Assert.IsType<ErrorDialogViewModel>(dialogs.Active);
+            Assert.Contains("without models",error.Message,StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("new Set",error.Message,StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(snapshot.Keys.Order(),Directory.GetFiles(plain.OutputPath!,"*",SearchOption.AllDirectories).Order());
+            foreach(var pair in snapshot)Assert.Equal(pair.Value,File.ReadAllBytes(pair.Key));
             Assert.False(more.IsDone);
-            Assert.Empty(ModelFiles(dir));
+            Assert.Empty(ModelFiles(Path.Combine(dir,"items")));Assert.False(Directory.Exists(Path.Combine(dir,"items-extended")));
         }
         finally { Directory.Delete(dir, true); }
     }

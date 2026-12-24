@@ -653,9 +653,7 @@ public partial class VisualCapture
         var bookDir = Directory.CreateTempSubdirectory("nfty-capture-demo-").FullName;
         try
         {
-            using var book = CookBookArchive.Read(DemoCookBook.WriteTo(bookDir));
-            using var generated = Generator.Generate(book, new GenerateOptions(count, "capture"));
-            SetWriter.Write(generated, dir, pack: false);
+            SetWriter.CookCurrent(DemoCookBook.WriteTo(bookDir), new GenerateOptions(count, "capture"), dir);
         }
         finally { Directory.Delete(bookDir, recursive: true); }
     }
@@ -688,11 +686,11 @@ public partial class VisualCapture
         foreach (var variant in new[] { ThemeVariant.Light, ThemeVariant.Dark })
         {
             var key = variant.Key.ToString()!.ToLowerInvariant();
-            var dir = Directory.CreateTempSubdirectory().FullName;
+            var dir = CurrentSetFixtures.FreshDestination();
             try
             {
                 CookDemoSet(dir, 12);
-                var loaded = SetReader.Read(dir);
+                var loaded = SetReader.ReadCurrent(dir);
                 var vm = new SetBrowserViewModel(loaded, rise: _ => throw new NotSupportedException(),
                     nav: new FakeNav(), bridge: new ImageBridge()) { Viewer = new ArchiveGalleryTests.Host() };
                 vm.SelectedItem = vm.Items[0];
@@ -713,11 +711,11 @@ public partial class VisualCapture
         foreach (var variant in new[] { ThemeVariant.Light, ThemeVariant.Dark })
         {
             var key = variant.Key.ToString()!.ToLowerInvariant();
-            var dir = Directory.CreateTempSubdirectory().FullName;
+            var dir = CurrentSetFixtures.FreshDestination();
             try
             {
                 CookDemoSet(dir, 12);
-                var vm = new SetBrowserViewModel(SetReader.Read(dir), rise: _ => throw new NotSupportedException(),
+                var vm = new SetBrowserViewModel(SetReader.ReadCurrent(dir), rise: _ => throw new NotSupportedException(),
                     nav: new FakeNav(), bridge: new ImageBridge());
                 vm.SelectedItem = vm.Items[0];
                 AssertFirstTileHasArt(vm);
@@ -1060,7 +1058,7 @@ public partial class VisualCapture
     /// invisible in the markup, where the panel plainly has two states.
     /// </remarks>
     [AvaloniaFact]
-    public void Capture_export_dialog()
+    public async Task Capture_export_dialog()
     {
         if (Dir is null) return;   // inert unless explicitly capturing
 
@@ -1068,117 +1066,13 @@ public partial class VisualCapture
         {
             var key = variant.Key.ToString()!.ToLowerInvariant();
 
-            var plain = new ExportDialogViewModel(ExportCaptureSet(withModels: true), new FilePickerService(),
-                new NoopFolderRevealer(), new FakeDialogs());
-            Capture(new Views.ExportDialogView { DataContext = plain }, variant,
-                $"export-{key}.png", width: 1180, height: 780);
-
-            // A Set cooked without models: the row stays laid out, disabled, with its reason.
-            var bare = new ExportDialogViewModel(ExportCaptureSet(), new FilePickerService(),
-                new NoopFolderRevealer(), new FakeDialogs());
-            Capture(new Views.ExportDialogView { DataContext = bare }, variant,
-                $"export-nomodels-{key}.png", width: 1180, height: 780);
-
-            // THE IMAGES PAGE, WITH BOTH GROUPS ARMED. A capture of a tab nothing switched to is a
-            // picture of the tab beside it - the same way four `editor-refs` frames were four
-            // pictures of the colorize rail. Each of these states its Tab explicitly.
-            var images = new ExportDialogViewModel(ExportCaptureSet(withModels: true), new FilePickerService(),
-                new NoopFolderRevealer(), new FakeDialogs())
+            foreach (string state in new[] {"export","export-nomodels","export-images","export-sealed","export-marketplace",
+                "export-marketplace-invalid","export-upload-connected","export-upload-unreachable","export-upload-running",
+                "export-upload-done","export-upload-done-nomodels","export-done","export-marketplace-contents"})
             {
-                Tab = ExportTab.Images,
-                MakeSpriteSheet = true,
-                NumberWatermark = true,
-            };
-            Capture(new Views.ExportDialogView { DataContext = images }, variant,
-                $"export-images-{key}.png", width: 1180, height: 780);
-
-            var sealing = new ExportDialogViewModel(ExportCaptureSet(withModels: true), new FilePickerService(),
-                new NoopFolderRevealer(), new FakeDialogs())
-            {
-                Tab = ExportTab.Seal,
-                IsSealed = true,
-                Passphrase = "correct-horse-battery",
-                PassphraseConfirm = "correct-horse-battery",
-                Note = "Draft for review - please don't redistribute",
-            };
-            Capture(new Views.ExportDialogView { DataContext = sealing }, variant,
-                $"export-sealed-{key}.png", width: 1180, height: 780);
-
-            // THE MARKETPLACE PAGE, FILLED IN AS A SELLER WOULD AND THEN WITH A MISTAKE IN EACH
-            // FIELD, so the reserved reason line is photographed holding a reason.
-            var market = new ExportDialogViewModel(ExportCaptureSet(), new FilePickerService(),
-                new NoopFolderRevealer(), new FakeDialogs())
-            {
-                Tab = ExportTab.Marketplace,
-                ImageBaseUri = "ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi/",
-                TokenIdNames = true,
-                StartAtZero = true,
-                ExternalUrlBase = "https://chests.example/token/",
-                IncludeCollectionMetadata = true,
-                ExternalLink = "https://chests.example/",
-                Royalty = "5",
-                FeeRecipient = "0x1234567890abcdef1234567890abcdef12345678",
-                IncludeSetManifest = false,
-            };
-            Capture(new Views.ExportDialogView { DataContext = market }, variant,
-                $"export-marketplace-{key}.png", width: 1180, height: 780);
-
-            var mistakes = new ExportDialogViewModel(ExportCaptureSet(), new FilePickerService(),
-                new NoopFolderRevealer(), new FakeDialogs())
-            {
-                Tab = ExportTab.Marketplace,
-                ImageBaseUri = "ipfs://bafy",
-                ExternalUrlBase = "chests.example",
-                IncludeCollectionMetadata = true,
-                ExternalLink = "chests",
-                Royalty = "2.555",
-                FeeRecipient = "0x12",
-            };
-            Capture(new Views.ExportDialogView { DataContext = mistakes }, variant,
-                $"export-marketplace-invalid-{key}.png", width: 1180, height: 780);
-
-            // THE UPLOAD PAGE in its four states: connected and ready, the node down, mid-run, done.
-            var uploadReady = new ExportDialogViewModel(ExportCaptureSet(withModels: true), new FilePickerService(),
-                new NoopFolderRevealer(), new FakeDialogs(),
-                publishing: ExportUploadTests.Publishing(new ExportUploadTests.FakePinning(true)));
-            uploadReady.ApplyPresetCommand.Execute(uploadReady.Presets.Single(p => p.Preset == Nfty.Core.Publish.ExportPreset.Marketplace));
-            uploadReady.TokenIdNames = true;
-            uploadReady.Tab = ExportTab.Upload;
-            Capture(new Views.ExportDialogView { DataContext = uploadReady }, variant, $"export-upload-connected-{key}.png");
-
-            var uploadDown = new ExportDialogViewModel(ExportCaptureSet(withModels: true), new FilePickerService(),
-                new NoopFolderRevealer(), new FakeDialogs(),
-                publishing: ExportUploadTests.Publishing(new ExportUploadTests.FakePinning(false)));
-            uploadDown.ApplyPresetCommand.Execute(uploadDown.Presets.Single(p => p.Preset == Nfty.Core.Publish.ExportPreset.Marketplace));
-            uploadDown.Tab = ExportTab.Upload;
-            Capture(new Views.ExportDialogView { DataContext = uploadDown }, variant, $"export-upload-unreachable-{key}.png");
-
-            var uploading = new ExportDialogViewModel(ExportCaptureSet(withModels: true), new FilePickerService(),
-                new NoopFolderRevealer(), new FakeDialogs(),
-                publishing: ExportUploadTests.Publishing(new ExportUploadTests.FakePinning(true)))
-            {
-                Tab = ExportTab.Upload,
-                IsRunning = true,
-                Progress = 0.38,
-                PhaseText = "Uploading images... 1.2 MB of 3.1 MB",
-            };
-            Capture(new Views.ExportDialogView { DataContext = uploading }, variant, $"export-upload-running-{key}.png");
-
-            Capture(new Views.ExportDialogView { DataContext = UploadDone(new FakeDialogs()) }, variant,
-                $"export-upload-done-{key}.png");
-            Capture(new Views.ExportDialogView { DataContext = UploadDone(new FakeDialogs(), withModels: false) }, variant,
-                $"export-upload-done-nomodels-{key}.png");
-            var exportDone = new ExportDialogViewModel(ExportCaptureSet(withModels: true), new FilePickerService(),
-                new NoopFolderRevealer(), new FakeDialogs())
-            { OutputPath = @"C:\Users\Corde\Desktop\Chest Demo.set", ResultText = "Exported 12 assets.", IsDone = true };
-            Capture(new Views.ExportDialogView { DataContext = exportDone }, variant, $"export-done-{key}.png");
-            var contents = ExportCaptureSet(withModels: true);
-            var contentsMarket = new ExportDialogViewModel(contents, new FilePickerService(), new NoopFolderRevealer(),
-                new FakeDialogs());
-            contentsMarket.ApplyPresetCommand.Execute(contentsMarket.Presets.Single(p => p.Preset == Nfty.Core.Publish.ExportPreset.Marketplace));
-            Capture(new Views.ExportDialogView { DataContext = contentsMarket }, variant, $"export-marketplace-contents-{key}.png");
-
-            // The busy card, in the state it is actually seen in: mid-job, with a real phase line.
+                using var card=await PreparePublicationCapture(state);
+                Capture(card.View,variant,$"{state}-{key}.png",width:1180,height:780);
+            }
             var busy = new BusyViewModel("Opening Set", "Unpacking...")
             {
                 IsIndeterminate = false,
@@ -1252,69 +1146,70 @@ public partial class VisualCapture
         return form;
     }
 
-    /// <summary>A real cooked Set on disk, so the manifest lines are real counts and real sizes
-    /// rather than a fixture's idea of them.</summary>
-    /// <summary>The export card after an upload: the addresses a contract needs, each with Copy.</summary>
-    internal static ExportDialogViewModel UploadDone(IDialogService dialogs, bool withModels = true)
+    /// <summary>Keep the real review and any gated fake-transfer job alive for the whole rendered capture.</summary>
+    internal sealed class PublicationCapture(PublicationRig rig, Control view, Task? pending, TaskCompletionSource? gate) : IDisposable
     {
-        // A REAL run through a fake pinning service, so the frame shows what the card shows after an
-        // upload (addresses, rows with nothing, a manifest made from what was written) rather than a
-        // fixture's guess at it.
-        var vm = new ExportDialogViewModel(ExportCaptureSet(withModels: withModels),
-            new ExportUploadTests.FixedFolder(Directory.CreateTempSubdirectory("nfty-cap-out-").FullName),
-            new NoopFolderRevealer(), dialogs,
-            publishing: ExportUploadTests.Publishing(new ExportUploadTests.FakePinning(true)));
-        vm.ApplyPresetCommand.Execute(vm.Presets.Single(p => p.Preset == Nfty.Core.Publish.ExportPreset.Marketplace));
-        vm.Packed = false;
-        vm.Tab = ExportTab.Upload;
-        UiThreadWait.For(vm.PendingUploadCheck);
-        UiThreadWait.For(vm.UploadCommand.ExecuteAsync(null));
-        return vm;
+        internal Control View { get; } = view;
+        public void Dispose()
+        {
+            gate?.TrySetResult();
+            if(pending is not null)UiThreadWait.For(pending);
+            rig.Dispose();
+        }
     }
 
-    internal static string ExportCaptureSet(bool withModels = false)
+    internal static async Task<PublicationCapture> PreparePublicationCapture(string state)
     {
-        var dir = Path.Combine(Directory.CreateTempSubdirectory("nfty-cap-").FullName, "Chest Demo");
-        var ids = new[] { "a", "b", "c", "d" };
-        var ing = new LoadedIngredient
+        var gate=state=="export-upload-running"?new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously):null;
+        var fake=new ExportUploadTests.FakePinning(state!="export-upload-unreachable",gate);
+        var dialogs=new FakeDialogs();
+        var r=new PublicationRig(models:!state.Contains("nomodels",StringComparison.Ordinal),
+            publishing:ExportUploadTests.Publishing(fake),dialogs:dialogs);
+        try
         {
-            Manifest = new IngredientManifest("bg", "Background", LayerKind.Custom, null,
-                ids.Select(v => new Variant(v, v.ToUpperInvariant(), 1)).ToList()),
-            VariantImages = ids.ToDictionary(v => v,
-                v => new SixLabors.ImageSharp.Image<Rgba32>(8, 8, new Rgba32((byte)v[0], 40, 60, 255))),
-        };
-        using var book = new LoadedCookBook
-        {
-            Manifest = new CookBookManifest("cb", "Chest Demo", new Dimensions(8, 8),
-                new Collection("Chest Demo", "d", "CHST"),
-                new Dictionary<string, double> { ["chest"] = 100 }),
-            Recipes = new[]
+            r.Vm.Upload=state.StartsWith("export-upload",StringComparison.Ordinal);
+            if(state=="export-images")r.Vm.Package=Nfty.Core.Publish.NativePackage.ImagesOnly;
+            if(state=="export-sealed" || state=="seal-mismatch")
             {
-                new LoadedRecipe
-                {
-                    Manifest = new RecipeManifest("chest", "Chest", new[] { "bg" },
-                        Array.Empty<IncompatibilityRule>()),
-                    Ingredients = new[] { ing },
-                },
-            },
-        };
-        using var set = Generator.Generate(book, new GenerateOptions(4, "launch"));
-        SetWriter.Write(set, dir, pack: false);
-        if (withModels)
-        {
-            var models = Path.Combine(dir, SetLayout.ModelsDir);
-            Directory.CreateDirectory(models);
-            File.WriteAllBytes(Path.Combine(models, "0001.glb"), new byte[] { 1, 2, 3, 4 });
-            // A models/ folder is the Set's only as far as set.json says so: without the block the
-            // card (rightly) reports "none in this Set" and a frame of it shows the wrong state.
-            var json = Path.Combine(dir, SetLayout.ManifestFile);
-            var manifest = System.Text.Json.JsonSerializer.Deserialize<SetManifest>(
-                File.ReadAllText(json), Nfty.Core.Formats.Json.Options)!;
-            File.WriteAllText(json, System.Text.Json.JsonSerializer.Serialize(
-                manifest with { Models = new SetModels("glb", "bottom-center", 1f, Skipped: [2, 3, 4]) },
-                Nfty.Core.Formats.Json.Options));
+                r.Vm.Package=Nfty.Core.Publish.NativePackage.SealedCritique;
+                r.Vm.Password="review-capture-password";
+                r.Vm.ConfirmPassword=state=="seal-mismatch"?"different-capture-password":r.Vm.Password;
+                r.Vm.SealNote="Please review the collection.";
+            }
+            if(state.StartsWith("export-marketplace",StringComparison.Ordinal))
+            {
+                r.Vm.Images="ipfs://bafyexample/";r.Vm.ZeroBased=true;r.Vm.BareNames=true;
+                r.Vm.CollectionLink="https://chests.example/";r.Vm.Royalty="5";r.Vm.Recipient="0x1234567890abcdef1234567890abcdef12345678";
+            }
+            if(state=="export-marketplace-invalid")r.Vm.Images="invalid relative address";
+            if(state=="corner-disarmed"){r.Vm.Package=Nfty.Core.Publish.NativePackage.ImagesOnly;r.Vm.SpriteSheet=true;r.Vm.NumberWatermark=false;}
+            if(state=="sheet-invalid"){r.Vm.Package=Nfty.Core.Publish.NativePackage.SpriteSheet;r.Vm.SpriteSheetColumns="1";r.Vm.SpriteSheetRows="1";}
+            await r.Vm.ReviewCommand.ExecuteAsync(null);
+            if(state is "export-marketplace-invalid" or "seal-mismatch" or "sheet-invalid")Assert.False(r.Vm.Reviewed);
+            else Assert.True(r.Vm.Reviewed,r.Vm.Status);
+            if(state is "export-upload-done" or "export-upload-done-nomodels" or "export-done" or "export-upload-unreachable")
+                await r.Vm.ExportCommand.ExecuteAsync(null);
+            Task? pending=null;Control view=new Views.ItemMetadataDialogView{DataContext=r.Vm};
+            if(gate is not null)
+            {
+                pending=r.Vm.ExportCommand.ExecuteAsync(null);
+                var busy=Assert.IsType<BusyViewModel>(dialogs.Active);view=new Views.BusyView{DataContext=busy};
+            }
+            return new(r,view,pending,gate);
         }
-        return dir;
+        catch{gate?.TrySetResult();r.Dispose();throw;}
+    }
+
+    // A sealed public critique opens in the view-only tile, never the private Rise editor.
+    [AvaloniaFact]
+    public async Task Capture_set_sealed_export()
+    {
+        if (Dir is null) return;
+        using var gallery = await RisePages.SealedGallery();
+        using var tile = await gallery.Gallery.Items[0].Open();
+        using var vm = new ViewerViewModel(tile, new FilePickerService(), new NoopClipboardService(), new FakeDialogs());
+        foreach (var variant in Themes)
+            Capture(new Views.ViewerView { DataContext = vm }, variant, $"set-sealed-export-{KeyOf(variant)}.png");
     }
 
     /// <summary>The asset inspector, which has no capture of its own and is the second-tallest
@@ -1324,9 +1219,9 @@ public partial class VisualCapture
     {
         if (Dir is null) return;
 
-        var dir = Directory.CreateTempSubdirectory().FullName;
+        var dir = CurrentSetFixtures.FreshDestination();
         CookDemoSet(dir, 3);
-        using var loaded = SetReader.Read(dir);
+        using var loaded = SetReader.ReadCurrent(dir);
         using var browser = new SetBrowserViewModel(loaded) { Viewer = new ArchiveGalleryTests.Host() };
         AssertFirstTileHasArt(browser);
 
@@ -2264,8 +2159,6 @@ public partial class VisualCapture
                     foreach (var item in p.Vm.Items.Take(5)) item.IsChecked = true;
                     p.Vm.ShowExportTabCommand.Execute(null);
                 }),
-            ("set-sealed-export", () => { var (v, o) = RisePages.SealedSetVm(); return (v, o); },
-                p => p.Vm.ShowExportTabCommand.Execute(null)),
             // Make voxel-ready: the button dim on a locked book beside the sentence that says why,
             // and the undo line after a snap (a real snap, written to a temp book, through the page).
             ("voxel-locked", () => (RisePages.VariantVm("ghost", isEditing: () => false), null), _ => { }),
@@ -2339,7 +2232,7 @@ public partial class VisualCapture
             for (int i = 0; i < numbers.Count; i++)
                 foreach (var (side, steps) in new[] { ("front", 0), ("back", 12) })
                 {
-                    var set = SetReader.Read(setDir);
+                    var set = SetReader.ReadCurrent(setDir);
                     var src = new Nfty.App.Rise.SetRiseSource(set, numbers[i], () => book is null ? Array.Empty<string>() : new[] { book }, new ImageBridge());
                     using var page = RisePages.Show(RisePages.Vm(src), 1180, 720, variant, set);
                     while (!page.Vm.Source.ExportReady.IsCompleted) { Dispatcher.UIThread.RunJobs(); System.Threading.Thread.Sleep(1); }

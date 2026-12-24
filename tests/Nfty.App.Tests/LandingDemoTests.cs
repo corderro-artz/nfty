@@ -54,7 +54,7 @@ public class LandingDemoTests
         vm.OpenDemoCommand.Execute(null);
         await vm.PendingOpen!;
 
-        var expected = Path.Combine(root, "demo", DemoCookBook.FileName);
+        var expected = Path.Combine(root, "demo", "v4", DemoCookBook.FileName);
         Assert.True(File.Exists(expected), $"the demo was not unpacked to {expected}");
         Assert.IsType<ExplorerViewModel>(nav.Current);
         Assert.NotNull(session.Current);
@@ -89,7 +89,7 @@ public class LandingDemoTests
         vm.OpenDemoCommand.Execute(null);
         await vm.PendingOpen!;
 
-        var path = Path.Combine(root, "demo", DemoCookBook.FileName);
+        var path = Path.Combine(root, "demo", "v4", DemoCookBook.FileName);
         var stamp = File.GetLastWriteTimeUtc(path).AddDays(-1);
         File.SetLastWriteTimeUtc(path, stamp);
 
@@ -97,6 +97,22 @@ public class LandingDemoTests
         await vm.PendingOpen!;
 
         Assert.Equal(stamp, File.GetLastWriteTimeUtc(path));
+    }
+
+    [Fact]
+    public async Task New_version_opens_a_current_demo_without_reading_or_replacing_author_edits_in_the_previous_location()
+    {
+        var root = Directory.CreateTempSubdirectory().FullName;
+        var old = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "demo")).FullName, DemoCookBook.FileName);
+        // Contents deliberately differ from both shipped files: an author can have edited this.
+        var prior = "previous local edits"u8.ToArray();
+        File.WriteAllBytes(old, prior);
+        var vm = Make(root, out var nav, out var session);
+        vm.OpenDemoCommand.Execute(null);
+        await vm.PendingOpen!;
+        Assert.IsType<ExplorerViewModel>(nav.Current);
+        Assert.Equal(Path.Combine(root, "demo", "v4", DemoCookBook.FileName), session.SourcePath);
+        Assert.Equal(prior, File.ReadAllBytes(old));
     }
 
     [Fact]
@@ -115,12 +131,12 @@ public class LandingDemoTests
                 new FilePickerService(), ExplorerViewModelTests.LooseEditorFactory(n, new CookBookSession(), d),
                 new StatusService()),
             set => new SetBrowserViewModel(set),
-            (_, _, _) => null!);
+            (_, _, _) => null!) { DemoFallbackRoot = Directory.CreateTempSubdirectory().FullName };
 
         vm.OpenDemoCommand.Execute(null);
         await vm.PendingOpen!;
 
         Assert.IsType<ExplorerViewModel>(n.Current);
-        Assert.Equal(Path.Combine(Path.GetTempPath(), "nfty-demo", DemoCookBook.FileName), s.SourcePath);
+        Assert.Equal(Path.Combine(vm.DemoFallbackRoot, "v4", DemoCookBook.FileName), s.SourcePath);
     }
 }

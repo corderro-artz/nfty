@@ -85,3 +85,11 @@ public int SetNumber { get; init; }
 ```
 
 The asset's number within the Set.
+
+### SourceSetId { #p-sourcesetid }
+
+```csharp
+public string? SourceSetId { get; }
+```
+
+Immutable address issued on the first current cook; extensions keep it. Not an additional wire property.

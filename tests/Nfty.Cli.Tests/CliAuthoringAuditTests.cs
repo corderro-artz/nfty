@@ -49,7 +49,9 @@ public class CliAuthoringAuditTests
         {
             string manifest = Path.Combine(temp.FullName, "input.json");
             string output = Path.Combine(temp.FullName, kind == "ingredient" ? "art.igt" : "cat.rcp");
-            File.WriteAllText(manifest, json);
+            var node = System.Text.Json.Nodes.JsonNode.Parse(json)!;
+            node["schemaVersion"] = Schema.Current;
+            File.WriteAllText(manifest, node.ToJsonString());
             string partsOption = kind == "ingredient" ? "--images" : "--ingredients";
 
             var error = Assert.Throws<InvalidDataException>(() => CommandFactory.Build()

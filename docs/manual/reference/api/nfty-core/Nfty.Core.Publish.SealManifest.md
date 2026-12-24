@@ -50,6 +50,24 @@ public SealManifest(string SealId, string Collection, int Count, string? Note, S
 
 **[`SealManifest.PolicyMac`](Nfty.Core.Publish.SealManifest.md#p-policymac) authenticates the header.** It is an HMAC over [`SealManifest.Canonical()`](Nfty.Core.Publish.SealManifest.md#m-canonical) keyed by a second key derived from the same passphrase, so someone who intercepts the file cannot edit `allowExport` to true, or restate the note, and pass it on. Someone who HAS the passphrase can recompute it — that is not a gap in the implementation, it is what it means to hold the key, and it is why the seal is described everywhere in this product as a lock on a door rather than a wall.
 
+## Fields
+
+### CurrentVersion { #f-currentversion }
+
+```csharp
+public const int CurrentVersion = 3;
+```
+
+Version of the sealed container, independent of the format of its contents.
+
+### OldestVersion { #f-oldestversion }
+
+```csharp
+public const int OldestVersion = 2;
+```
+
+Oldest supported sealed container envelope. Authentication is checked separately.
+
 ## Properties
 
 ### AuthenticationVersion { #p-authenticationversion }

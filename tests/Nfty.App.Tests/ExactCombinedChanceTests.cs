@@ -72,14 +72,9 @@ public class ExactCombinedChanceTests
         using (var authored = Skewed())
             CookBookArchive.Write(bookPath, authored.Manifest, authored.Recipes);
 
-        // Read it BACK: SourceSha256 is populated by the reader, and that is what set.json records
-        // as cookbookSha256. Cooking the in-memory book would write a Set that cannot name its book.
-        using var book = CookBookArchive.Read(bookPath);
         string setDir = Path.Combine(root, "set");
-        using (var set = Generator.Generate(book, new GenerateOptions(2, "skew")))
-            SetWriter.Write(set, setDir, pack: false);
-
-        return SetReader.Read(setDir);
+        SetWriter.CookCurrent(bookPath, new GenerateOptions(2, "skew"), setDir);
+        return SetReader.ReadCurrent(setDir);
     }
 
     private static void PumpUntil(Func<bool> done, int timeoutMs = 5000)
@@ -98,7 +93,7 @@ public class ExactCombinedChanceTests
         vm.Select(vm.Items.First(i => i.Item.Rarity.Any(r => r.Value == "A")));
 
     [AvaloniaFact]
-    public void The_exact_chance_replaces_the_estimate_when_the_book_is_beside_the_set()
+    public void The_saved_generation_chance_is_distinct_from_the_two_asset_observed_frequency()
     {
         var loaded = CookBesideTheBook(out var root, out var bookPath);
         var vm = new SetBrowserViewModel(loaded);
@@ -111,7 +106,7 @@ public class ExactCombinedChanceTests
             // One in TEN, from the book's own 1:9 — not one in two, which is all the two-asset
             // collection in front of the reader can say on its own.
             Assert.Equal("this combo 1 in 10", vm.CombinedText);
-            Assert.Contains(Path.GetFileName(bookPath), vm.CombinedTip, StringComparison.Ordinal);
+            Assert.Contains("Verified generation rate", vm.CombinedTip, StringComparison.Ordinal);
             Assert.DoesNotContain("Estimated", vm.CombinedTip, StringComparison.Ordinal);
         }
         finally { vm.Dispose(); Directory.Delete(root, recursive: true); }
@@ -123,7 +118,7 @@ public class ExactCombinedChanceTests
     /// pass on a browser that simply never estimated anything.
     /// </summary>
     [AvaloniaFact]
-    public void With_the_book_out_of_reach_the_estimate_stands_and_is_marked()
+    public void Moving_the_book_does_not_turn_the_verified_chance_into_a_marginal_estimate()
     {
         var loaded = CookBesideTheBook(out var root, out var bookPath);
         File.Delete(bookPath);
@@ -135,8 +130,8 @@ public class ExactCombinedChanceTests
             vm.ShowRarityOddsCommand.Execute(null);
             PumpUntil(() => false, timeoutMs: 150);       // give the search every chance to land
 
-            Assert.Equal("this combo ~1 in 2", vm.CombinedText);
-            Assert.StartsWith("Estimated:", vm.CombinedTip, StringComparison.Ordinal);
+            Assert.Equal("this combo 1 in 10", vm.CombinedText);
+            Assert.Contains("Verified generation rate", vm.CombinedTip, StringComparison.Ordinal);
         }
         finally { vm.Dispose(); Directory.Delete(root, recursive: true); }
     }
@@ -161,7 +156,7 @@ public class ExactCombinedChanceTests
             vm.ShowRarityOddsCommand.Execute(null);
             PumpUntil(() => false, timeoutMs: 150);
 
-            Assert.Equal("this combo ~1 in 2", vm.CombinedText);
+            Assert.Equal("this combo 1 in 10", vm.CombinedText);
         }
         finally { vm.Dispose(); Directory.Delete(root, recursive: true); }
     }

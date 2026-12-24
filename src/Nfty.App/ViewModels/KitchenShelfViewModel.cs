@@ -25,7 +25,7 @@ public enum KitchenItemKind
 
 /// <summary>One card on the Kitchen shelf.</summary>
 /// <remarks>
-/// <see cref="Meta"/> comes from a manifest <em>peek</em> — the outer manifest only, no image decoded
+/// <see cref="Meta"/> comes from bounded manifest <em>peeks</em> — no image decoded
 /// — which is what lets a card say "3 recipes · 1000×1000" without the listing pulling the whole
 /// workspace into memory. A file that will not peek keeps its row and loses only its subtitle: one
 /// unreadable archive must not blank the shelf it is sitting on.
@@ -264,9 +264,9 @@ public partial class KitchenShelfViewModel : ObservableObject
         {
             return kind switch
             {
-                KitchenItemKind.CookBook => FromBook(path, ArchivePeek.CookBookTree(path)),
-                KitchenItemKind.Recipe => FromRecipe(path, ArchivePeek.Recipe(path)),
-                _ => FromIngredient(path, ArchivePeek.Ingredient(path)),
+                KitchenItemKind.CookBook => FromBook(path, ArchivePeek.CookBookForShelf(path)),
+                KitchenItemKind.Recipe => FromRecipe(path, ArchivePeek.RecipeForShelf(path)),
+                _ => FromIngredient(path, ArchivePeek.IngredientForShelf(path)),
             };
         }
         catch (Exception)

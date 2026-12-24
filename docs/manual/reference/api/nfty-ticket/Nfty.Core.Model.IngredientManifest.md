@@ -15,7 +15,7 @@ One layer, or trait-category: a kind, how it is colored, and its weighted varian
 ### IngredientManifest(string, string, LayerKind, Colorization?, IReadOnlyList&lt;Variant&gt;, int, bool) { #m-ctor-system-string-system-string-nfty-core-model-layer-ad3ca7 }
 
 ```csharp
-public IngredientManifest(string Id, string Name, LayerKind Kind, Colorization? Colorization, IReadOnlyList<Variant> Variants, int SchemaVersion = 3, bool PartialAlpha = false);
+public IngredientManifest(string Id, string Name, LayerKind Kind, Colorization? Colorization, IReadOnlyList<Variant> Variants, int SchemaVersion = 4, bool PartialAlpha = false);
 ```
 
 **Parameters**
@@ -45,6 +45,14 @@ public string Id { get; init; }
 ```
 
 Stable identifier, unique within its Recipe. Becomes the archive entry name.
+
+### ItemMetadata { #p-itemmetadata }
+
+```csharp
+public ItemMetadataBlock? ItemMetadata { get; init; }
+```
+
+Optional item component authoring declarations. Never part of rolling, DNA or pixels.
 
 ### Kind { #p-kind }
 

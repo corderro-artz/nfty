@@ -111,30 +111,28 @@ public class RiseFromSetBrowserTests
     }
 
     [AvaloniaFact]
-    public void A_sealed_set_can_be_risen_but_not_exported()
+    public async Task A_sealed_critique_can_display_the_recorded_model_but_cannot_export_it()
     {
-        var (vm, owner) = RisePages.SealedSetVm();
-        vm.Dispose();
-        using var rig = new Rig((LoadedSet)owner);
-
-        Assert.True(rig.Browser.IsSealed);
-        Assert.False(rig.Browser.ExportCommand.CanExecute(null));
-        Assert.True(rig.Browser.RiseCommand.CanExecute(null));
-        rig.Browser.RiseCommand.Execute(null);
-
-        var rise = Assert.IsType<RiseViewModel>(rig.Nav.Current);
-        Assert.NotNull(rise.Source.ExportRefusal);
+        using var gallery = await RisePages.SealedGallery();
+        Assert.False(gallery.AllowExport);
+        using var tile = await gallery.Gallery.Items[0].Open();
+        Assert.NotNull(tile.Model);
+        Assert.Null(tile.Model!.Files);
+        Assert.False(tile.AllowExport);
+        var viewer = new ViewerViewModel(tile, new FilePickerService(), new NoopClipboardService(), new FakeDialogs());
+        Assert.True(viewer.CanShowThreeD);
+        Assert.False(viewer.ExportModelCommand.CanExecute(null));
     }
 
     // A packed .set unpacks into a temp directory that disposing the Set deletes - the only kind of
     // Set whose disposal is observable, so the only kind that can prove Back does not do it.
     private static Rig Packed()
     {
-        var dir = Directory.CreateTempSubdirectory("nfty-packed-").FullName;
-        using (var cooked = Nfty.Core.Generation.Generator.Generate(RiseFixtures.ChestBook(),
-                   new Nfty.Core.Generation.GenerateOptions(8, "launch", EnforceUniqueDna: false)))
-            SetWriter.Write(cooked, dir, pack: true);
-        return new Rig(SetReader.Read(Directory.GetFiles(dir, "*.set").Single()));
+        string dir = CurrentSetFixtures.FreshDestination("nfty-packed-");
+        using var book = RiseFixtures.ChestBook();
+        CurrentSetFixtures.Cook(book, new Nfty.Core.Generation.GenerateOptions(8, "launch", EnforceUniqueDna: false), dir);
+        SetWriter.PackCurrent(dir, dir + ".set");
+        return new Rig(SetReader.ReadCurrent(dir + ".set"));
     }
 
     [AvaloniaFact]

@@ -78,8 +78,13 @@ public record SealManifest(
     string PolicyMac,
     SealKdf Kdf,
     SealCipher Cipher,
-    int SchemaVersion = Schema.Current) : ISchemaVersioned
+    int SchemaVersion = SealManifest.CurrentVersion) : ISchemaVersioned
 {
+    /// <summary>Version of the sealed container, independent of the format of its contents.</summary>
+    public const int CurrentVersion = 3;
+    /// <summary>Oldest supported sealed container envelope. Authentication is checked separately.</summary>
+    public const int OldestVersion = 2;
+
     /// <summary>The authenticated-header encoding: absent in historical files means version 1.
     /// Version 2 uses length-prefixed fields and binds the schema version as well.</summary>
     public int AuthenticationVersion { get; init; } = 1;

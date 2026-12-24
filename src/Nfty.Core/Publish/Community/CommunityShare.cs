@@ -64,7 +64,7 @@ public sealed record PendingShare(int PullNumber, string Slug, string? Supersede
 public sealed record ShareResult(int PullNumber, Uri PullUrl, string Slug, string Tag, PendingShare Pending);
 
 /// <summary>
-/// The share run (spec 7.2): scan, pack, check, preview, Release, upload, manifest, pull request, and the undo of
+/// The share run (spec 7.2): admit, pack, check, preview, scan, Release, upload, manifest, pull request, and the undo of
 /// whatever a failed or canceled run made. UI-free.
 /// </summary>
 /// <remarks>
@@ -128,6 +128,8 @@ public static class CommunityShare
         ArgumentNullException.ThrowIfNull(endpoints);
         ArgumentException.ThrowIfNullOrWhiteSpace(tempRoot);
         ValidateWords(request);
+        string? attachedSource = await ShareRules.RequireRequestAsync(request, ct).ConfigureAwait(false);
+        endpoints.RequireSubmissions();
         clock ??= () => DateTimeOffset.UtcNow;
         delay ??= (span, token) => Task.Delay(span, token);
 
@@ -137,9 +139,37 @@ public static class CommunityShare
         void Report(ShareStage stage, double fraction) => progress?.Report(new ShareProgress(stage, Math.Clamp(fraction, 0, 1)));
         try
         {
-            Directory.CreateDirectory(work);
+            if (OperatingSystem.IsWindows()) Directory.CreateDirectory(work);
+            else Directory.CreateDirectory(work, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
-            // 0. The scan: anything not allowed stops the run before a byte is uploaded.
+            // 1. Pack.
+            Report(ShareStage.Exporting, 0);
+            var exportProgress = new Inline<ExportProgress>(p => Report(ShareStage.Exporting, p.Fraction));
+            var exported = await SetExporter.ExportAsync(request.SetPath, Path.Combine(work, "export"), Options(request),
+                request.IncludeCookBook ? request.CookBookPath : null, null, exportProgress, ct).ConfigureAwait(false);
+
+            // Take ownership before reporting or checking. From here on nothing reopens
+            // the exported path: its hash, manifest, assets, listing and uploaded stream agree.
+            using var setUpload = await ShareCheck.FreezeAsync(exported.Path, work, ShareRules.MaxSetBytes, ct).ConfigureAwait(false);
+            Report(ShareStage.Checking, 0);
+            string previewPath = Path.Combine(work, "preview.png");
+            var facts = await ShareCheck.CheckHeldAsync(setUpload, work, ct, preview: async (set, accepted) =>
+            {
+                if (accepted.IncludesCookBook != request.IncludeCookBook ||
+                    (attachedSource is not null && !string.Equals(accepted.CookbookSha256, attachedSource, StringComparison.OrdinalIgnoreCase)))
+                    throw new CommunityException(ShareRules.FileChanged);
+                Report(ShareStage.Preview, 0);
+                await CommunityPreview.WriteAsync(set.Items, accepted.Canvases, previewPath, ct).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+            if (facts.Problems.Count > 0) throw new CommunityException(facts.Problems[0]);
+            using var previewUpload = await ShareCheck.FreezeAsync(previewPath, work, ShareRules.MaxPreviewBytes, ct).ConfigureAwait(false);
+            if (CommunityPreview.Check(previewUpload, facts.Canvases) is { Count: > 0 } previewProblems)
+                throw new CommunityException(previewProblems[0]);
+            previewUpload.Position = 0;
+            string previewSha = Convert.ToHexStringLower(await SHA256.HashDataAsync(previewUpload, ct).ConfigureAwait(false));
+            long previewSize = previewUpload.Length;
+
+            // Only after the actual standalone package passes local admission can the scan contact GitHub.
             Report(ShareStage.Scanning, 0);
             var snapshot = await PublicRepoScan.FetchAsync(client, login, protectedTags, ct).ConfigureAwait(false);
             if (snapshot is not null)
@@ -149,17 +179,6 @@ public static class CommunityShare
                 if (scan.Extras.Count > 0) throw new CommunityException(ShareRules.RepoExtras);
             }
             var shares = snapshot?.Manifest?.Shares ?? [];
-
-            // 1. Pack.
-            Report(ShareStage.Exporting, 0);
-            var exportProgress = new Inline<ExportProgress>(p => Report(ShareStage.Exporting, p.Fraction));
-            var exported = await SetExporter.ExportAsync(request.SetPath, Path.Combine(work, "export"), Options(request),
-                request.IncludeCookBook ? request.CookBookPath : null, null, exportProgress, ct).ConfigureAwait(false);
-
-            // 2. Check locally: a refusal costs no network.
-            Report(ShareStage.Checking, 0);
-            var facts = await ShareCheck.CheckAsync(exported.Path, ct).ConfigureAwait(false);
-            if (facts.Problems.Count > 0) throw new CommunityException(facts.Problems[0]);
 
             string slug = ShareSlug.Of(facts.Collection);
             var same = shares.FirstOrDefault(s => s.Slug == slug);
@@ -180,24 +199,11 @@ public static class CommunityShare
                 throw new CommunityException(ShareRules.AtShareLimit);
             }
 
-            // 3. Preview.
-            Report(ShareStage.Preview, 0);
-            string previewPath = Path.Combine(work, "preview.png");
-            using (var set = await SetReader.ReadAsync(exported.Path, ct).ConfigureAwait(false))
-                await CommunityPreview.WriteAsync(set.Items, facts.Canvases, previewPath, ct).ConfigureAwait(false);
-            if (CommunityPreview.Check(previewPath, facts.Canvases) is { Count: > 0 } badPreview)
-                throw new CommunityException(badPreview[0]);
-
             // The tag: one past the highest version this slug already has in the repository.
             int n = 1 + NextVersion(snapshot?.Releases, slug);
             string tag = $"{slug}-v{n}";
             string baseUrl = $"https://github.com/{login}/{Repo}/releases/download/{tag}/";
-            long setSize = new FileInfo(exported.Path).Length;
-            long previewSize = new FileInfo(previewPath).Length;
-            string previewSha;
-            using (var fs = File.OpenRead(previewPath))
-                previewSha = Convert.ToHexStringLower(await SHA256.HashDataAsync(fs, ct).ConfigureAwait(false));
-
+            long setSize = setUpload.Length;
             // 4. Duplicates, against the published list and the gallery's open pull requests (untrusted: used for this only).
             var index = await ReadIndexAsync(client, ct).ConfigureAwait(false);
             // The history the gallery checks dates against is the PUBLISHED list's: a share nfty-public lists but the gallery
@@ -236,10 +242,10 @@ public static class CommunityShare
             long total = setSize + previewSize, sentBefore = 0;
             undo.Add(token => TakeBackRelease(client, login, tag, token));
             release = await client.CreateReleaseAsync(login, Repo, tag, $"{request.Name} v{n}", ct).ConfigureAwait(false);
-            foreach (var (name, path, size) in new[] { (slug + ".set", exported.Path, setSize), (PublicRepoScan.PreviewAsset, previewPath, previewSize) })
+            foreach (var (name, content, size) in new[] { (slug + ".set", setUpload, setSize), (PublicRepoScan.PreviewAsset, previewUpload, previewSize) })
             {
                 long before = sentBefore;
-                using var content = File.OpenRead(path);
+                content.Position = 0;
                 await client.UploadAssetAsync(release, name, content, size,
                     new Inline<long>(sent => Report(ShareStage.Uploading, (double)(before + sent) / total)), ct).ConfigureAwait(false);
                 sentBefore += size;

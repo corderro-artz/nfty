@@ -34,32 +34,13 @@ public class FanOutIdentityTests
 
     // ---------------------------------------------------------------- fixtures
 
-    private static GeneratedSet MakeSet(params int[] numbers)
+    private static string CookedSet(Wave3SliceHarness h,int count,int degree,string dir)
     {
-        var assets = new List<GeneratedAsset>();
-        foreach (var n in numbers)
-        {
-            var img = new Image<Rgba32>(32, 32);     // a stamp draws nothing rather than clip, so room for one
-            for (var y = 0; y < 32; y++)
-                for (var x = 0; x < 32; x++)
-                    img[x, y] = new Rgba32((byte)(n * 7 + x * 5), (byte)(y * 20 + n), (byte)(n + x), 255);
-            assets.Add(new GeneratedAsset
-            {
-                SetNumber = n, Dna = $"dna-{n:D5}", RecipeId = n % 2 == 0 ? "cat" : "dog",
-                RecipeName = n % 2 == 0 ? "Cat" : "Dog", Image = img,
-                Traits = new[] { new TraitSelection("bg", "Background", $"v{n % 3}", $"V{n % 3}") },
-                ColorRolls = new[] { new ColorRoll("bg", LayerKind.Dynamic, ColorModel.Hsv, n % 360 + 0.5, 0.5) },
-            });
-        }
-        return new GeneratedSet("Pets", "desc", "PT", "seed", assets);
-    }
-
-    private static string CookedSet(params int[] numbers)
-    {
-        var dir = Path.Combine(Directory.CreateTempSubdirectory("nfty-fan-").FullName, "Pets");
-        using var set = MakeSet(numbers);
-        SetWriter.Write(set, dir, pack: false, parallelism: Parallelism.Sequential);
-        return dir;
+        string path=h.PathTo("real.cbk");
+        if(!File.Exists(path)){using var book=SpriteSheetTests.Book(8,32);CurrentSetFixture.Save(book,path);}
+        string output=h.PathTo(dir);
+        OnEightProcessors(()=>SetWriter.CookCurrent(path,new(count,"fan",EnforceUniqueDna:false,Parallelism:new Parallelism(degree)),output));
+        return output;
     }
 
     private static Dictionary<string, string> Hashes(string dir) =>
@@ -108,50 +89,41 @@ public class FanOutIdentityTests
     [MemberData(nameof(Degrees))]
     public void Watermarked_export_files_are_identical_at_one_and_many_threads(int degree)
     {
-        var set = CookedSet(Enumerable.Range(1, 30).ToArray());
-        var root = Directory.CreateTempSubdirectory("nfty-fan-out-").FullName;
-        var options = new ExportOptions { Shape = ExportShape.Folder, NumberWatermark = true };
-
-        var one = SetExporter.Export(set, Path.Combine(root, "one"), options, parallelism: Parallelism.Sequential);
-        var many = OnEightProcessors(() =>
-            SetExporter.Export(set, Path.Combine(root, "many"), options, parallelism: new Parallelism(degree)));
-
-        var a = Hashes(one.Path);
-        var b = Hashes(many.Path);
-        Assert.Equal(a.Keys.Order(StringComparer.Ordinal), b.Keys.Order(StringComparer.Ordinal));
-        Assert.True(a.Count >= 30 * 3);
-        foreach (var (file, hash) in a) Assert.Equal(hash, b[file]);
-
-        // The stamp really ran: a stamped export differs from a plain one in the art.
-        var plain = SetExporter.Export(set, Path.Combine(root, "plain"),
-            new ExportOptions { Shape = ExportShape.Folder }, parallelism: Parallelism.Sequential);
-        Assert.NotEqual(Hashes(plain.Path)["images/0001.png"], a["images/0001.png"]);
+        using var h=new Wave3SliceHarness();
+        string sequential=CookedSet(h,30,1,"serial"), parallel=CookedSet(h,30,degree,"parallel");
+        string Export(string source,string dest,bool stamp)
+        {
+            var request=new NativePublishRequest(NativePackage.PublicAssetPack,new(Nfty.Core.Publish.Profiles.PublicTarget.OpenSea),h.PathTo(dest)){NumberWatermark=stamp};
+            var plan=SetExporter.PlanCurrentAsync(source,request).GetAwaiter().GetResult();
+            return SetExporter.CommitCurrentAsync(plan,plan.Approve(plan.DisclosureDigest)).GetAwaiter().GetResult();
+        }
+        var a=Hashes(Export(sequential,"one",true)); var b=Hashes(Export(parallel,"many",true));
+        Assert.Equal(a.Keys.Order(StringComparer.Ordinal),b.Keys.Order(StringComparer.Ordinal));
+        Assert.True(a.Count>=30*2);
+        foreach(var (name,hash) in a) Assert.Equal(hash,b[name]);
+        Assert.Equal(30,a.Keys.Count(k=>k.StartsWith("metadata/",StringComparison.Ordinal)));
+        Assert.Equal(30,a.Keys.Count(k=>k.StartsWith("images/",StringComparison.Ordinal)));
+        Assert.DoesNotContain(a.Keys,k=>k.StartsWith("nfty/",StringComparison.Ordinal));
+        Assert.NotEqual(Hashes(Export(sequential,"plain",false))["images/0001.png"],a["images/0001.png"]);
     }
 
     [Theory]
     [InlineData(1)]
     [InlineData(8)]
-    public void A_failing_stamp_leaves_no_temp_folder_behind(int degree)
+    public async Task A_failing_stamp_names_the_lowest_corrupt_image_and_leaves_no_output(int degree)
     {
-        var set = CookedSet(Enumerable.Range(1, 12).ToArray());
-        // Two unreadable PNGs: whichever worker reaches one first, the LOWEST-numbered is named.
-        File.WriteAllText(Path.Combine(set, "images", "0009.png"), "not a png");
-        File.WriteAllText(Path.Combine(set, "images", "0004.png"), "not a png");
-        var root = Directory.CreateTempSubdirectory("nfty-fan-out-").FullName;
-        var before = StampTemps();
-
-        var ex = Assert.Throws<CorruptSetException>(() => OnEightProcessors(() =>
-            SetExporter.Export(set, Path.Combine(root, "out"),
-                new ExportOptions { Shape = ExportShape.Folder, NumberWatermark = true },
-                parallelism: new Parallelism(degree))));
-
-        Assert.Contains("0004.png", ex.Message);
-        Assert.DoesNotContain("0009.png", ex.Message);
-        Assert.Equal(before, StampTemps());
+        using var h=new Wave3SliceHarness();
+        var set=CookedSet(h,12,degree,"source");
+        File.WriteAllText(Path.Combine(set,"images","0009.png"),"BROKEN-PRIVATE-9");
+        File.WriteAllText(Path.Combine(set,"images","0004.png"),"BROKEN-PRIVATE-4");
+        var before=Wave3SliceHarness.Tree(h.Dir);
+        var req=new NativePublishRequest(NativePackage.ImagesOnly,new(Nfty.Core.Publish.Profiles.PublicTarget.OpenSea),h.PathTo("output")){NumberWatermark=true};
+        var ex=await Assert.ThrowsAsync<InvalidDataException>(()=>SetExporter.PlanCurrentAsync(set,req));
+        Assert.Contains("0004.png",ex.Message); Assert.DoesNotContain("0009.png",ex.Message);
+        Assert.DoesNotContain("BROKEN-PRIVATE",ex.Message);
+        Assert.Equal(before,Wave3SliceHarness.Tree(h.Dir));
+        Assert.False(Directory.Exists(req.Destination));
     }
-
-    private static List<string> StampTemps() =>
-        Directory.EnumerateDirectories(Path.GetTempPath(), "nfty-stamp-*").Order(StringComparer.Ordinal).ToList();
 
     // ---------------------------------------------------------------- G3: menu
 
@@ -406,42 +378,25 @@ public class FanOutIdentityTests
     [MemberData(nameof(Degrees))]
     public async Task Set_items_load_in_number_order_at_one_and_many_threads(int degree)
     {
-        // Sparse numbers straddling the point where the four-digit stem stops padding: ordinally
-        // "10000.json" sorts before "9999.json", and the load must not.
-        var set = CookedSet(1, 2, 9999, 10000);
-
-        using var one = SetReader.Read(set, Parallelism.Sequential);
-        using var many = OnEightProcessors(() => SetReader.Read(set, new Parallelism(degree)));
-        Parallelism.ProcessorOverride = () => 8;
-        LoadedSet viaAsync;
-        try { viaAsync = await SetReader.ReadAsync(set, default, new Parallelism(degree)); }
-        finally { Parallelism.ProcessorOverride = null; }
-        using var __ = viaAsync;
-
-        Assert.Equal(new[] { 1, 2, 9999, 10000 }, one.Items.Select(i => i.Number));
-        Assert.Equal(one.Items.Select(i => (i.Number, i.Dna, i.ImagePath)),
-            many.Items.Select(i => (i.Number, i.Dna, i.ImagePath)));
-        Assert.Equal(one.Items.Select(i => i.Number), viaAsync.Items.Select(i => i.Number));
+        // Native sets are issued contiguously. The real 9,999/10,000/10,001 boundary is
+        // separately asserted in SetReaderTests; hand-fabricated sparse numbering is invalid.
+        using var h=new Wave3SliceHarness();
+        string serial=CookedSet(h,41,1,"serial"),parallel=CookedSet(h,41,degree,"parallel");
+        using var reference=SetReader.ReadCurrent(serial);
+        using var actual=await SetReader.ReadCurrentAsync(parallel);
+        Assert.Equal(Enumerable.Range(1,41),actual.Items.Select(i=>i.Number));
+        Assert.Equal(reference.Items.Select(i=>(i.Number,i.Dna,Hash:Wave3SliceHarness.Digest(i.ImagePath))),
+            actual.Items.Select(i=>(i.Number,i.Dna,Hash:Wave3SliceHarness.Digest(i.ImagePath))));
     }
 
     [Theory]
     [MemberData(nameof(Degrees))]
-    public async Task Existing_dnas_are_read_identically_at_one_and_many_threads(int degree)
+    public async Task Existing_dnas_are_read_identically_across_concurrent_verified_walks(int degree)
     {
-        var set = CookedSet(Enumerable.Range(1, 40).Concat(new[] { 10000 }).ToArray());
-
-        var one = SetWriter.ReadExisting(set, Parallelism.Sequential);
-        var many = OnEightProcessors(() => SetWriter.ReadExisting(set, new Parallelism(degree)));
-        Parallelism.ProcessorOverride = () => 8;
-        SetWriter.ExistingSet viaAsync;
-        try { viaAsync = await SetWriter.ReadExistingAsync(set, default, new Parallelism(degree)); }
-        finally { Parallelism.ProcessorOverride = null; }
-
-        Assert.Equal(41, one.Dnas.Count);
-        Assert.Equal(10001, one.NextNumber);
-        Assert.Equal(one.Dnas, many.Dnas);                 // enumeration order, not completion order
-        Assert.Equal(one.NextNumber, many.NextNumber);
-        Assert.Equal(one.Dnas, viaAsync.Dnas);
-        Assert.Equal(one.NextNumber, viaAsync.NextNumber);
+        using var h=new Wave3SliceHarness(); string source=CookedSet(h,41,degree,"source");
+        var reference=SetReader.SummarizeCurrent(source);
+        var scans=await Task.WhenAll(Enumerable.Range(0,degree).Select(_=>Task.Run(()=>SetReader.SummarizeCurrentAsync(source))));
+        Assert.Equal(41,reference.Dnas.Count); Assert.Equal(42,reference.NextNumber);
+        Assert.All(scans,scanned=>{Assert.Equal(reference.Dnas,scanned.Dnas);Assert.Equal(reference.NextNumber,scanned.NextNumber);});
     }
 }

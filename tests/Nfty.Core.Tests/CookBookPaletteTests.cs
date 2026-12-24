@@ -9,13 +9,7 @@ using SixLabors.ImageSharp.PixelFormats;
 
 namespace Nfty.Core.Tests;
 
-/// <summary>The CookBook-scoped palette: an ADDITIVE OPTIONAL manifest field, so a collection's
-/// colors travel inside the archive without a schema bump.
-///
-/// The bump is deliberately absent. System.Text.Json ignores unknown properties, so a build that
-/// predates this field still reads these archives; bumping Schema.Current would instead make every
-/// shipped build reject them. These pin both halves — the field round-trips, and nothing older
-/// breaks — the same way <see cref="SchemaCompatibilityTests"/> pins TargetSupply.</summary>
+/// <summary>Palette data is optional in the current archive schema and does not affect rolls.</summary>
 public class CookBookPaletteTests
 {
     private static string TempPath(string name) =>
@@ -122,19 +116,18 @@ public class CookBookPaletteTests
     }
 
     [Fact]
-    public void A_manifest_written_before_the_palette_existed_still_reads()
+    public void A_current_manifest_without_a_palette_still_reads()
     {
-        // The literal shape an older build wrote: hand-rolled, so it cannot accidentally carry the
-        // field this is meant to prove is optional.
-        var path = TempPath("legacy.cbk");
-        const string legacyJson = """
+        // Hand-authored to ensure the optional palette is truly absent.
+        var path = TempPath("minimal.cbk");
+        const string minimalJson = """
         {
           "id": "cb",
           "name": "VaporPets",
           "canvas": { "width": 2, "height": 2 },
           "collection": { "name": "VaporPets", "description": "d", "symbol": "VP" },
           "recipeWeights": { "cat": 1 },
-          "schemaVersion": 2
+          "schemaVersion": 4
         }
         """;
 
@@ -144,7 +137,7 @@ public class CookBookPaletteTests
         {
             zip.GetEntry("manifest.json")!.Delete();
             using var s = zip.CreateEntry("manifest.json").Open();
-            s.Write(Encoding.UTF8.GetBytes(legacyJson));
+            s.Write(Encoding.UTF8.GetBytes(minimalJson));
         }
 
         using var read = CookBookArchive.Read(path);
@@ -154,11 +147,9 @@ public class CookBookPaletteTests
     }
 
     [Fact]
-    public void A_build_that_has_never_heard_of_the_field_still_reads_the_manifest()
+    public void A_projection_that_does_not_bind_palette_can_deserialize_the_current_manifest()
     {
-        // The actual claim behind "no bump": deserialize a manifest we just WROTE with a palette
-        // into a record shaped like the one an older build has, and it must succeed. If this ever
-        // needed a bump, it would fail here rather than in the field.
+        // A reduced JSON projection can ignore a palette. This is not a legacy archive reader.
         var path = TempPath("forward.cbk");
         using (var book = Book(new[] { "hex:d6249f" }))
             CookBookArchive.Write(path, book.Manifest, book.Recipes);
@@ -195,15 +186,13 @@ public class CookBookPaletteTests
     // pinning for it.
 
     [Fact]
-    public void The_shipped_fixture_still_reads_and_carries_no_palette()
+    public void The_current_art_only_fixture_carries_no_palette()
     {
-        // tests/fixtures exists because an older build wrote it. Never regenerated to make a test
-        // pass — that launders a format change instead of catching it. Rise, 2026-09-25: "older
-        // build" now means the v2 build that regenerated these fixtures when v1 was dropped.
-        var fixture = Path.Combine(AppContext.BaseDirectory, "fixtures", "VaporPets.cbk");
+        // This newly authored v4 fixture intentionally omits the optional palette; the historical bytes are frozen separately.
+        var fixture = Path.Combine(AppContext.BaseDirectory, "fixtures", "v4", "VaporPets.cbk");
         using var book = CookBookArchive.Read(fixture);
 
-        Assert.Equal(2, book.Manifest.SchemaVersion);
+        Assert.Equal(4, book.Manifest.SchemaVersion);
         Assert.Null(book.Manifest.Palette);
         Assert.Equal("VaporPets", book.Manifest.Name);
         Assert.Empty(Validator.Validate(book));

@@ -1,3 +1,5 @@
+using System.IO.Compression;
+using System.Text.Json;
 using Nfty.Core.Formats;
 using Nfty.Core.Model;
 using SixLabors.ImageSharp;
@@ -5,9 +7,7 @@ using SixLabors.ImageSharp.PixelFormats;
 
 namespace Nfty.Core.Tests;
 
-/// <summary>Pins the schema gate per archive type, now that <see cref="Schema.Oldest"/> is 2:
-/// a v2 manifest reads, a v1 manifest is refused by name (Rise, 2026-09-25 — v1 dropped, see
-/// CLAUDE.md), and anything newer than <see cref="Schema.Current"/> is refused as too new.</summary>
+/// <summary>Current authored archives round-trip; historical and future versions fail by name.</summary>
 public class SchemaVersionTests
 {
     private static string TempPath(string name) =>
@@ -40,8 +40,8 @@ public class SchemaVersionTests
     public void Ingredient_with_future_schema_version_is_rejected()
     {
         var path = TempPath("future.igt");
-        var ing = Ingredient(schemaVersion: Schema.Current + 1);
-        IngredientArchive.Write(path, ing.Manifest, ing.VariantImages, DepthMaps.None);
+        using var ing = Ingredient(schemaVersion: Schema.Current + 1);
+        RawArchiveFixture.Write(path, ing.Manifest);
 
         var ex = Assert.Throws<UnsupportedSchemaVersionException>(() => IngredientArchive.Read(path));
 
@@ -54,8 +54,8 @@ public class SchemaVersionTests
     public void Recipe_with_future_schema_version_is_rejected()
     {
         var path = TempPath("future.rcp");
-        var recipe = Recipe(schemaVersion: Schema.Current + 1);
-        RecipeArchive.Write(path, recipe.Manifest, recipe.Ingredients);
+        using var recipe = Recipe(schemaVersion: Schema.Current + 1);
+        RawArchiveFixture.Write(path, recipe.Manifest);
 
         Assert.Throws<UnsupportedSchemaVersionException>(() => RecipeArchive.Read(path));
     }
@@ -64,7 +64,7 @@ public class SchemaVersionTests
     public void CookBook_with_future_schema_version_is_rejected()
     {
         var path = TempPath("future.cbk");
-        CookBookArchive.Write(path, Book(schemaVersion: Schema.Current + 1), new[] { Recipe() });
+        RawArchiveFixture.Write(path, Book(schemaVersion: Schema.Current + 1));
 
         Assert.Throws<UnsupportedSchemaVersionException>(() => CookBookArchive.Read(path));
     }
@@ -75,19 +75,18 @@ public class SchemaVersionTests
         // A current-schema cookbook whose nested ingredient is one newer must still be rejected,
         // not silently misparsed.
         var path = TempPath("nested.cbk");
-        var recipe = new LoadedRecipe
-        {
-            Manifest = new RecipeManifest("cat", "Cat", new[] { "bg" }, Array.Empty<IncompatibilityRule>()),
-            Ingredients = new[] { Ingredient(schemaVersion: Schema.Current + 1) },
-        };
-        CookBookArchive.Write(path, Book(), new[] { recipe });
+        using var ingredient = Ingredient(schemaVersion: Schema.Current + 1);
+        using var recipe = Recipe();
+        byte[] inner = RawArchiveFixture.Bytes(ingredient.Manifest);
+        byte[] middle = RawArchiveFixture.Bytes(recipe.Manifest, ("ingredients/bg.igt", inner));
+        RawArchiveFixture.Write(path, Book(), ("recipes/cat.rcp", middle));
 
         Assert.Throws<UnsupportedSchemaVersionException>(() => CookBookArchive.Read(path));
     }
 
     // ---- too old: refused, v1 dropped -------------------------------------------------------
 
-    /// <summary>Rise, 2026-09-25: <see cref="Schema.Oldest"/> moved to 2, so a v1 manifest is now
+    /// <summary>Rise, 2026-09-25: <see cref="Schema.Oldest"/> excludes v1, so a v1 manifest is
     /// refused the same way a too-new one is — by name, not silently misparsed. The message must
     /// name version 1 specifically, since a user hitting this needs to know their archive predates
     /// what this build reads, not merely that something is wrong.</summary>
@@ -95,8 +94,8 @@ public class SchemaVersionTests
     public void Ingredient_with_schema_version_1_is_refused_and_names_it()
     {
         var path = TempPath("old.igt");
-        var ing = Ingredient(schemaVersion: 1);
-        IngredientArchive.Write(path, ing.Manifest, ing.VariantImages, DepthMaps.None);
+        using var ing = Ingredient(schemaVersion: 1);
+        RawArchiveFixture.Write(path, ing.Manifest);
 
         var ex = Assert.Throws<UnsupportedSchemaVersionException>(() => IngredientArchive.Read(path));
 
@@ -111,8 +110,8 @@ public class SchemaVersionTests
     public void Recipe_with_schema_version_1_is_refused()
     {
         var path = TempPath("old.rcp");
-        var recipe = Recipe(schemaVersion: 1);
-        RecipeArchive.Write(path, recipe.Manifest, recipe.Ingredients);
+        using var recipe = Recipe(schemaVersion: 1);
+        RawArchiveFixture.Write(path, recipe.Manifest);
 
         Assert.Throws<UnsupportedSchemaVersionException>(() => RecipeArchive.Read(path));
     }
@@ -121,23 +120,47 @@ public class SchemaVersionTests
     public void CookBook_with_schema_version_1_is_refused()
     {
         var path = TempPath("old.cbk");
-        CookBookArchive.Write(path, Book(schemaVersion: 1), new[] { Recipe() });
+        RawArchiveFixture.Write(path, Book(schemaVersion: 1));
 
         Assert.Throws<UnsupportedSchemaVersionException>(() => CookBookArchive.Read(path));
     }
 
-    // ---- v2 reads ----------------------------------------------------------------------------
+    // ---- current schema reads ----------------------------------------------------------------------------
 
     [Fact]
     public void Current_schema_version_round_trips()
     {
         var path = TempPath("ok.cbk");
-        CookBookArchive.Write(path, Book(), new[] { Recipe() });
+        using var recipe = Recipe();
+        CookBookArchive.Write(path, Book(), [recipe]);
 
-        var loaded = CookBookArchive.Read(path);
+        using var loaded = CookBookArchive.Read(path);
 
         Assert.Equal(Schema.Current, loaded.Manifest.SchemaVersion);
-        Assert.Equal(3, loaded.Manifest.SchemaVersion);
+        Assert.Equal(4, loaded.Manifest.SchemaVersion);
         Assert.Equal("VaporPets", loaded.Manifest.Name);
+    }
+}
+
+/// <summary>Independent test ZIP builder: constructs external manifests a production writer must refuse.</summary>
+internal static class RawArchiveFixture
+{
+    public static void Write<T>(string path, T manifest, params (string Name, byte[] Data)[] parts) =>
+        File.WriteAllBytes(path, Bytes(manifest, parts));
+
+    public static byte[] Bytes<T>(T manifest, params (string Name, byte[] Data)[] parts)
+    {
+        using var result = new MemoryStream();
+        using (var zip = new ZipArchive(result, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using (var output = zip.CreateEntry("manifest.json").Open())
+                JsonSerializer.Serialize(output, manifest, Json.Options);
+            foreach (var part in parts)
+            {
+                using var output = zip.CreateEntry(part.Name).Open();
+                output.Write(part.Data);
+            }
+        }
+        return result.ToArray();
     }
 }

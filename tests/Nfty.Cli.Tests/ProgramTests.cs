@@ -120,20 +120,11 @@ public class ProgramTests
         var dir = Directory.CreateTempSubdirectory().FullName;
         try
         {
-            using var set = new Nfty.Core.Generation.GeneratedSet("Pets", "d", "P", "seed", new[]
-            {
-                new Nfty.Core.Generation.GeneratedAsset
-                {
-                    SetNumber = 1, Dna = "d1", RecipeId = "cat", RecipeName = "Cat",
-                    Image = new SixLabors.ImageSharp.Image<SixLabors.ImageSharp.PixelFormats.Rgba32>(2, 2),
-                    Traits = new[] { new Nfty.Core.Generation.TraitSelection("bg", "Background", "s", "Sunset") },
-                    ColorRolls = new[] { new Nfty.Core.Generation.ColorRoll("bg", Nfty.Core.Model.LayerKind.Custom, null, null, null) },
-                },
-            });
-            Nfty.Core.Output.SetWriter.Write(set, dir, pack: false);
-            File.WriteAllText(Path.Combine(dir, "nfty", "0001.json"), "null");
+            string set = Path.Combine(dir, "cooked");
+            CurrentCliFixture.Cook(dir, set);
+            File.WriteAllText(Path.Combine(set, "nfty", "0001.json"), "null");
 
-            var (code, _, err) = Run("inspect", dir);
+            var (code, _, err) = Run("inspect", set);
 
             Assert.Equal(1, code);
             Assert.Contains("error:", err);

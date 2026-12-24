@@ -52,7 +52,8 @@ public class IngredientDraftExporterTests
         var draft = new IngredientDraft("body", "Body", LayerKind.Dynamic, null,
             new Dimensions(2, 2), System.Array.Empty<VariantDraft>());
         draft.AddVariant("dup", "One", 1);
-        draft.AddVariant("dup", "Two", 1);
+        // Corrupt the list directly: normal AddVariant now refuses duplicates before mutating.
+        draft.Variants.Add(new VariantDraft("dup", "Two", 1, ValueMap.ForCanvas(draft.Canvas)));
         Assert.Throws<System.InvalidOperationException>(() => IngredientDraftExporter.Export(draft));
     }
 }

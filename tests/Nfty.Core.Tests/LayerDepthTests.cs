@@ -293,14 +293,12 @@ public class LayerDepthTests
         Assert.NotEqual(identity, IdentityReport.Render(moved));
     }
 
-    /// <summary>The fixture an older build wrote still reads, and its depths project off the same
-    /// layerOrder it already shipped. Never regenerate it: its whole value is that it predates this
-    /// change. See tests/fixtures/README.md.</summary>
+    /// <summary>The current archive projects depth according to its authored layer order.</summary>
     [Fact]
     public void The_cookbook_fixture_still_reads_and_projects_its_depths()
     {
         using var book = CookBookArchive.Read(
-            Path.Combine(AppContext.BaseDirectory, "fixtures", "VaporPets.cbk"));
+            Path.Combine(AppContext.BaseDirectory, "fixtures", "v4", "VaporPets.cbk"));
         var recipe = Assert.Single(book.Recipes).Manifest;
 
         Assert.Equal(new[] { "bg", "skin", "aura" }, recipe.LayerOrder);

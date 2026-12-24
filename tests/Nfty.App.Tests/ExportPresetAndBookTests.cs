@@ -27,252 +27,92 @@ namespace Nfty.App.Tests;
 /// </summary>
 public class ExportPresetAndBookTests
 {
-    /// <summary>A real cooked Set on disk, plus the <c>.cbk</c> it was cooked from — written as a
-    /// real file, because the whole point is that the Set records that file's hash.</summary>
-    /// <remarks>
-    /// <paramref name="folder"/> also changes the book's CONTENT, and it has to. A ZIP stores entry
-    /// timestamps at two-second resolution, so two books written from identical content inside the
-    /// same test run hash the SAME - which made a "this is not the source book" test pass the wrong
-    /// way round on its first cut.
-    /// </remarks>
-    private static (string SetDir, string BookPath) CookedWithItsBook(string folder = "out")
-    {
-        var root = Directory.CreateTempSubdirectory("nfty-src-").FullName;
-        string bookPath = Path.Combine(root, "Chest Demo.cbk");
-
-        string[] ids = folder == "out" ? ["a", "b", "c", "d"] : ["w", "x", "y"];
-        var ing = new LoadedIngredient
-        {
-            Manifest = new IngredientManifest("bg", "Background", LayerKind.Custom, null,
-                ids.Select(v => new Variant(v, v.ToUpperInvariant(), 1)).ToList()),
-            VariantImages = ids.ToDictionary(v => v,
-                v => new Image<Rgba32>(4, 4, new Rgba32((byte)v[0], 2, 3, 255)), StringComparer.Ordinal),
-        };
-        var manifest = new CookBookManifest("cb", "Chest Demo", new Dimensions(4, 4),
-            new Collection("Chest Demo", "d", "CHST"),
-            new Dictionary<string, double> { ["chest"] = 100 });
-        var recipe = new LoadedRecipe
-        {
-            Manifest = new RecipeManifest("chest", "Chest", new[] { "bg" },
-                Array.Empty<IncompatibilityRule>()),
-            Ingredients = new[] { ing },
-        };
-        using (var authored = new LoadedCookBook { Manifest = manifest, Recipes = new[] { recipe } })
-            CookBookArchive.Write(bookPath, authored.Manifest, authored.Recipes);
-
-        // Cooked from the FILE, so the Set records that file's hash - which is the thread the whole
-        // feature pulls on.
-        using var book = CookBookArchive.Read(bookPath);
-        using var set = Generator.Generate(book, new GenerateOptions(3, "launch"));
-        string setDir = Path.Combine(root, folder);
-        SetWriter.Write(set, setDir, pack: false);
-        return (setDir, bookPath);
-    }
-
-    private static ExportDialogViewModel Dialog(string setDir, string? sha = null,
-        IEnumerable<string>? candidates = null) =>
-        new(setDir, new FilePickerService(), new NoopFolderRevealer(), new FakeDialogs(),
-            sha, candidates);
-
-    // ---- the preset that came un-named ----------------------------------------------------------
-
-    /// <summary>
-    /// A preset names WHAT LEAVES the machine. Folder-or-file is packaging, and changing it must not
-    /// un-name the preset.
-    /// </summary>
-    /// <remarks>
-    /// Reported as: tick all four content boxes, choose Single file, and Full project goes dark with
-    /// nothing lit in its place. Marketplace did the same in the other direction and nobody noticed,
-    /// because its default shape is the one people leave alone.
-    /// </remarks>
-    [Fact]
-    public void Changing_the_shape_does_not_un_name_the_preset()
-    {
-        var (setDir, _) = CookedWithItsBook();
-
-        var full = ExportOptions.For(ExportPreset.FullProject);
-        Assert.Equal(ExportShape.Folder, full.Shape);
-        Assert.Equal(ExportPreset.FullProject, full.MatchingPreset());
-        Assert.Equal(ExportPreset.FullProject,
-            (full with { Shape = ExportShape.Archive }).MatchingPreset());
-
-        var market = ExportOptions.For(ExportPreset.Marketplace);
-        Assert.Equal(ExportPreset.Marketplace,
-            (market with { Shape = ExportShape.Folder }).MatchingPreset());
-    }
-
-    /// <summary>And unticking a CONTENT box still does, which is what the derivation is for.</summary>
-    [Fact]
-    public void Unticking_a_content_box_still_un_names_the_preset()
-    {
-        var pack = ExportOptions.For(ExportPreset.AssetPack);
-        Assert.Equal(ExportPreset.AssetPack, pack.MatchingPreset());
-        Assert.Null((pack with { Images = false }).MatchingPreset());
-    }
-
-    /// <summary>The four stay distinguishable without the shape: none of them differs in shape
-    /// alone.</summary>
-    [Fact]
-    public void Every_preset_is_still_told_apart_from_every_other()
-    {
-        foreach (var p in Enum.GetValues<ExportPreset>())
-            Assert.Equal(p, ExportOptions.For(p).MatchingPreset());
-    }
-
-    /// <summary>On the live dialog, which is where it was seen.</summary>
-    [Fact]
-    public void The_full_project_tile_stays_lit_when_single_file_is_chosen()
-    {
-        var (setDir, book) = CookedWithItsBook();
-        var vm = Dialog(setDir, candidates: new[] { book });
-
-        vm.ApplyPresetCommand.Execute(vm.Presets.Single(t => t.Preset == ExportPreset.FullProject));
-        Assert.True(vm.Presets.Single(t => t.Preset == ExportPreset.FullProject).IsSelected);
-
-        vm.Packed = true;                                   // "Single file"
-        Assert.True(vm.Presets.Single(t => t.Preset == ExportPreset.FullProject).IsSelected);
-        Assert.Single(vm.Presets, t => t.IsSelected);
-    }
-
-    // ---- the shape radios actually write back ----------------------------------------------------
-
-    /// <summary>
-    /// Clicking Folder sets the shape.
-    /// </summary>
-    /// <remarks>
-    /// The two radios are <c>IsChecked="{Binding Packed}"</c> and <c>IsChecked="{Binding !Packed}"</c>.
-    /// A negated binding that does not write back would leave the second radio looking chosen while
-    /// the export went on being an archive — a screen promising one thing and shipping another,
-    /// which is the exact defect this dialog exists to prevent. Driven from the control rather than
-    /// asserted on the property, because the property was never in doubt.
-    /// </remarks>
     [AvaloniaFact]
-    public void Clicking_folder_really_chooses_a_folder()
+    public async Task Changing_the_shape_does_not_change_the_preset_but_revokes_approval()
     {
-        var (setDir, book) = CookedWithItsBook();
-        var vm = Dialog(setDir, candidates: new[] { book });
-        var view = new Views.ExportDialogView { DataContext = vm };
-        var window = new Window { Content = view, Width = 900, Height = 900 };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
-        try
+        using var r=new PublicationRig();await r.Review();r.Vm.Packed=true;
+        Assert.False(r.Vm.Reviewed);Assert.Equal(NativePackage.Marketplace,r.Vm.Package);await r.Review();
+        Assert.Contains("result.zip",r.Vm.Disclosure);
+    }
+
+    [AvaloniaFact]
+    public async Task Unticking_a_content_box_revokes_the_existing_package_receipt()
+    {
+        using var r=new PublicationRig();await r.Review();r.Vm.IncludeCollection=false;Assert.False(r.Vm.Reviewed);
+        await r.Review();Assert.DoesNotContain("collection.json",r.Vm.Entries);
+    }
+
+    [AvaloniaFact]
+    public async Task Every_preset_is_told_apart_by_its_own_review_even_if_members_overlap()
+    {
+        using var r=new PublicationRig(models:true,rich:true);
+        var disclosures = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+        foreach(var mode in r.Vm.Packages)
         {
-            var radios = view.GetVisualDescendants().OfType<RadioButton>()
-                .Where(r => r.GroupName == "shape").ToList();
-            Assert.Equal(2, radios.Count);
-            var folder = radios.Single(r => r.Content as string == "Folder");
-            var single = radios.Single(r => r.Content as string == "Single file");
-
-            Assert.True(vm.Packed);
-            folder.IsChecked = true;
-            Dispatcher.UIThread.RunJobs();
-            Assert.False(vm.Packed);
-            Assert.Equal(ExportShape.Folder, vm.Options.Shape);
-
-            single.IsChecked = true;
-            Dispatcher.UIThread.RunJobs();
-            Assert.True(vm.Packed);
-            Assert.Equal(ExportShape.Archive, vm.Options.Shape);
+            r.Vm.Package=mode;r.SelectedBook=r.Book;r.Vm.Password="sample-critique-password";r.Vm.ConfirmPassword=r.Vm.Password;
+            if(mode==NativePackage.Standalone) r.Vm.Single=true; else r.Vm.Single=false;
+            await r.Review();Assert.True(disclosures.Add(r.Vm.Disclosure),mode.ToString());
         }
-        finally { window.Close(); }
     }
 
-    // ---- the source CookBook ---------------------------------------------------------------------
-
-    /// <summary>
-    /// The book is FOUND rather than asked for.
-    /// </summary>
-    /// <remarks>
-    /// "Include the source CookBook" used to mean "and now go and find the file", and leaving the
-    /// box ticked without one made the whole dialog refuse: Core throws, the manifest empties and
-    /// Export greys out. The Set records the book's hash, so a candidate can be checked.
-    /// </remarks>
-    [Fact]
-    public void The_source_book_is_found_from_the_hash_the_set_recorded()
+    [AvaloniaFact]
+    public async Task Full_project_keeps_the_original_source_when_a_single_archive_is_chosen()
     {
-        var (setDir, book) = CookedWithItsBook();
-        using var read = SetReader.Read(setDir);
-        var vm = Dialog(setDir, read.Manifest.CookbookSha256, new[] { book });
-
-        Assert.Equal(book, vm.CookBookPath);
-        Assert.True(vm.CookBookIsTheSource);
-
-        vm.IncludeCookBook = true;
-        Assert.Equal("", vm.Problem);
-        Assert.Contains(vm.Parts, p => p.EndsWith(".cbk", StringComparison.Ordinal));
+        using var r=new PublicationRig();r.Vm.Package=NativePackage.FullProject;r.SelectedBook=r.Book;r.Vm.Packed=true;
+        await r.Review();Assert.Contains(r.Vm.Entries,x=>x.EndsWith(".cbk",StringComparison.Ordinal));Assert.Contains("set.json",r.Vm.Entries);
+        await r.Vm.ExportCommand.ExecuteAsync(null);Assert.True(File.Exists(r.Output),r.Vm.Status);
+        using var archive=System.IO.Compression.ZipFile.OpenRead(r.Output);
+        var cbk=Assert.Single(archive.Entries,e=>e.Name.EndsWith(".cbk"));
+        using var input=cbk.Open();using var actual=new MemoryStream();input.CopyTo(actual);Assert.Equal(File.ReadAllBytes(r.Book),actual.ToArray());
     }
 
-    /// <summary>A book sitting beside the Set is found without anybody listing it.</summary>
-    [Fact]
-    public void A_book_next_to_the_set_is_found_too()
+    [AvaloniaFact]
+    public async Task Choosing_folder_really_writes_a_new_directory()
     {
-        var (setDir, book) = CookedWithItsBook();
-        using var read = SetReader.Read(setDir);
-        var vm = Dialog(setDir, read.Manifest.CookbookSha256);   // no candidates at all
-
-        Assert.Equal(book, vm.CookBookPath);
+        using var r=new PublicationRig();r.Vm.Packed=false;await r.Review();
+        Assert.Equal(1,r.FolderPicks);Assert.Equal(0,r.FilePicks);await r.Vm.ExportCommand.ExecuteAsync(null);
+        Assert.True(Directory.Exists(r.Output));Assert.True(File.Exists(Path.Combine(r.Output,"collection.json")));
     }
 
-    /// <summary>
-    /// A candidate that is not the book is not accepted.
-    /// </summary>
-    /// <remarks>
-    /// Matching on the hash is what makes looking around safe: a folder of a dozen books cannot
-    /// produce a wrong answer, it produces no answer, and the picker is still there. Shipping the
-    /// wrong book labelled "source CookBook" is worse than shipping none.
-    /// </remarks>
-    [Fact]
-    public void A_book_that_is_not_the_source_is_not_picked_up()
+    [AvaloniaFact]
+    public async Task The_source_book_is_verified_against_the_hash_the_set_recorded()
     {
-        var (setDir, _) = CookedWithItsBook();
-        var (_, otherBook) = CookedWithItsBook("other");
-        using var read = SetReader.Read(setDir);
-
-        var vm = new ExportDialogViewModel(setDir, new FilePickerService(), new NoopFolderRevealer(),
-            new FakeDialogs(), read.Manifest.CookbookSha256, new[] { otherBook });
-
-        // The one beside the Set is still found; what must not happen is the WRONG one winning.
-        Assert.NotEqual(otherBook, vm.CookBookPath);
+        using var r=new PublicationRig();r.SelectedBook=r.Book;r.Vm.Package=NativePackage.FullProject;await r.Review();
+        using var opened=SetReader.ReadCurrent(r.Source);
+        Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(r.Book))),opened.Manifest.CookbookSha256);
+        Assert.Contains(r.Vm.Entries,x=>x.EndsWith(".cbk"));
     }
 
-    /// <summary>
-    /// Choosing a book that did not cook this Set is warned about, not refused.
-    /// </summary>
-    /// <remarks>
-    /// The same rule <c>extend</c> keeps about the same comparison: deliberately shipping an edited
-    /// book is a legitimate thing to want and the author is the one who knows. Believing it is the
-    /// source when it is not is the thing nothing else on the screen would have said.
-    /// </remarks>
-    [Fact]
-    public void A_book_that_is_not_the_source_is_warned_about()
+    [AvaloniaFact]
+    public async Task A_book_next_to_the_set_is_found_by_verified_hash_not_merely_filename()
     {
-        var (setDir, _) = CookedWithItsBook();
-        var (_, otherBook) = CookedWithItsBook("other");
-        using var read = SetReader.Read(setDir);
-
-        var vm = Dialog(setDir, read.Manifest.CookbookSha256);
-        vm.CookBookPath = otherBook;
-        vm.IncludeCookBook = true;
-
-        Assert.False(vm.CookBookIsTheSource);
-        Assert.Contains(vm.Consequences, c => c.Contains("not the one this Set was cooked from"));
-        Assert.Equal("", vm.Problem);                 // warned, never refused
-        Assert.Contains(vm.Parts, p => p.EndsWith(".cbk", StringComparison.Ordinal));
+        using var r=new PublicationRig();r.Vm.Package=NativePackage.FullProject;r.SelectedBook=null;
+        await r.Review();Assert.Contains(r.Vm.Entries,x=>x.EndsWith(".cbk"));
     }
 
-    /// <summary>
-    /// A Set that records no hash cannot be checked, and "cannot tell" is not "wrong".
-    /// </summary>
-    [Fact]
-    public void A_set_with_no_recorded_hash_says_nothing_either_way()
+    [AvaloniaFact]
+    public async Task A_different_book_is_not_accepted_even_if_the_artist_names_it()
     {
-        var (setDir, book) = CookedWithItsBook();
-        var vm = Dialog(setDir, sha: null, candidates: new[] { book });
+        using var r=new PublicationRig();File.Move(r.Book,Path.Combine(r.Out,"original.bin"));
+        using(var wrong=CoreTestBook.Tiny())CookBookArchive.WriteForNativeItems(r.Book,wrong);
+        r.SelectedBook=r.Book;r.Vm.Package=NativePackage.FullProject;await r.Reject();
+    }
 
-        Assert.Null(vm.CookBookPath);                 // nothing to match against
-        vm.CookBookPath = book;
-        vm.IncludeCookBook = true;
-        Assert.Null(vm.CookBookIsTheSource);
-        Assert.DoesNotContain(vm.Consequences, c => c.Contains("not the one this Set was cooked from"));
+    [AvaloniaFact]
+    public async Task A_source_with_the_right_name_but_changed_bytes_reports_refusal_and_leaves_the_input_intact()
+    {
+        using var r=new PublicationRig();string manifest=SetLayout.ManifestPath(r.Source);var saved=File.ReadAllBytes(manifest);
+        File.WriteAllText(r.Book,"not a matching archive");r.SelectedBook=r.Book;r.Vm.Package=NativePackage.FullProject;
+        await r.Reject();Assert.NotEmpty(r.Vm.Status);Assert.Equal(saved,File.ReadAllBytes(manifest));
+    }
+
+    [AvaloniaFact]
+    public async Task Missing_provenance_is_an_explicit_refusal_instead_of_silently_attaching_a_book()
+    {
+        using var r=new PublicationRig();string manifest=SetLayout.ManifestPath(r.Source);
+        var json=System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifest))!.AsObject();json.Remove("cookbookSha256");File.WriteAllText(manifest,json.ToJsonString());
+        r.Vm.Source=r.Source; // Explicitly reopen the now-invalid input, not the prior verified snapshot.
+        r.Vm.Package=NativePackage.FullProject;r.SelectedBook=r.Book;await r.Reject();
+        Assert.DoesNotContain(r.Vm.Entries,x=>x.EndsWith(".cbk"));Assert.Empty(Directory.GetFileSystemEntries(r.Out));
     }
 }

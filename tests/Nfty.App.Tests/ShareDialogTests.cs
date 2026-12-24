@@ -95,7 +95,7 @@ internal sealed class RaisingAccount : IGitHubAccount
 
 internal static class ShareFixtures
 {
-    public const string Collection = "VaporCats";
+    public const string Collection = "VaporPets";
 
     public static ShareCheckResult Ok(int width = 16, int height = 16, long bytes = 4_194_304, string fingerprint = "fp-mine",
         string collection = Collection, params string[] problems) =>
@@ -105,18 +105,15 @@ internal static class ShareFixtures
     public static ShareSource Source(out string dir, string? book = null, Func<SetManifest, SetManifest>? edit = null)
     {
         dir = Directory.CreateTempSubdirectory("nfty-share-").FullName;
-        using var cooked = CoreTestBook.Tiny();
-        LoadedCookBook source = cooked;
+        using (var archive = new System.IO.Compression.ZipArchive(new MemoryStream(CurrentSetFixtures.PrecutoverBytes())))
+            System.IO.Compression.ZipFileExtensions.ExtractToDirectory(archive, dir);
         string? candidate = null;
         if (book is not null)
         {
-            CookBookArchive.Write(book, cooked.Manifest, cooked.Recipes);
-            source = CookBookArchive.Read(book);
+            File.Copy(CurrentSetFixtures.ProtocolFixture("fixtures", "v4", "VaporPets.cbk"), book);
             candidate = book;
         }
-        using var set = Generator.Generate(source, new GenerateOptions(2, "seed1"));
-        SetWriter.Write(set, dir, pack: false);
-        if (!ReferenceEquals(source, cooked)) source.Dispose();
+        // Only a fake Community transport accepts this frozen historical protocol shape.
         using var loaded = SetReader.Read(dir);
         var manifest = edit?.Invoke(loaded.Manifest) ?? loaded.Manifest;
         return new ShareSource(dir, manifest, loaded.Items[0].ImagePath, candidate is null ? [] : [candidate]);
@@ -140,7 +137,7 @@ internal static class ShareFixtures
 
     public static string Slug => ShareSlug.Of(Collection);
 
-    public static ShareResult Result(int pull = 12, string slug = "vaporcats") =>
+    public static ShareResult Result(int pull = 12, string slug = "vaporpets") =>
         new(pull, new Uri($"https://github.com/nfty-gallery/nfty-gallery/pull/{pull}"), slug, slug + "-v1", new PendingShare(pull, slug, null, null));
 }
 
@@ -275,10 +272,10 @@ public class ShareDialogTests
         var dir = Directory.CreateTempSubdirectory("nfty-share-book-").FullName;
         try
         {
-            using var withBook = new Rig(book: Path.Combine(dir, "VaporCats.cbk"));
+            using var withBook = new Rig(book: Path.Combine(dir, "VaporPets.cbk"));
             using var found = await withBook.OpenAsync();
             Assert.True(found.IncludeCookBookEnabled);
-            Assert.EndsWith("VaporCats.cbk", found.CookBookPath);
+            Assert.EndsWith("VaporPets.cbk", found.CookBookPath);
 
             found.IncludeCookBook = true;
             await found.PendingFacts;
@@ -539,7 +536,7 @@ public class ShareDialogTests
             UiThreadWait.For(vm.PendingShare);
             Assert.Single(rig.Sent);
             Assert.Equal(ShareState.Done, vm.State);
-            Assert.Equal("VaporCats", rig.Sent[0].Name);
+            Assert.Equal(ShareFixtures.Collection, rig.Sent[0].Name);
         }
         finally { window.Close(); }
     }

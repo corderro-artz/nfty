@@ -23,10 +23,9 @@ public class SmokeTests
         var smokeBook = ExplorerViewModelTests.TwoRecipeBook();
         var cat = smokeBook.Recipes.First(r => r.Manifest.Id == "cat");
 
-        var setDir = Directory.CreateTempSubdirectory().FullName;
-        using var generated = Generator.Generate(CoreTestBook.Tiny(), new GenerateOptions(2, "seed1"));
-        SetWriter.Write(generated, setDir, pack: false);
-        var loadedSet = SetReader.Read(setDir);   // ownership passes to SetBrowserViewModel below
+        var setDir = CurrentSetFixtures.FreshDestination();
+        CurrentSetFixtures.Tiny(new GenerateOptions(2, "seed1"), setDir);
+        var loadedSet = SetReader.ReadCurrent(setDir);   // ownership passes to SetBrowserViewModel below
 
         ViewModelBase[] vms =
         [

@@ -90,30 +90,32 @@ public static class CommunityPreview
     /// <returns>No problems, or the single <see cref="ShareRules.PreviewBad"/> sentence. Never throws.</returns>
     public static IReadOnlyList<string> Check(string pngPath, IReadOnlyList<CommunityCanvas> canvases)
     {
-        IReadOnlyList<string> bad = new[] { ShareRules.PreviewBad };
-        if (canvases is null || canvases.Count == 0) return bad;
-        var cell = CommunityCanvas.Largest(canvases);
-        int canvasW = cell.Width, canvasH = cell.Height;
         try
         {
-            if (string.IsNullOrWhiteSpace(pngPath) || !File.Exists(pngPath)) return bad;
-            if (new FileInfo(pngPath).Length > ShareRules.MaxPreviewBytes) return bad;
+            using var stream = File.OpenRead(pngPath);
+            return Check(stream, canvases);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        { return [ShareRules.PreviewBad]; }
+    }
 
-            var info = ImageFormats.Identify(pngPath);
-            if (info.Width > ShareRules.MaxPreviewSide || info.Height > ShareRules.MaxPreviewSide) return bad;
-
-            var grid = SheetGrid.Read(pngPath);
-            if (grid is null || grid.CellWidth != canvasW || grid.CellHeight != canvasH) return bad;
-            // A grid that claims more picture than there is would have a reader cropping outside it.
-            if (!grid.FitsWithin(info.Width, info.Height)) return bad;
-
-            return Array.Empty<string>();
+    internal static IReadOnlyList<string> Check(Stream held, IReadOnlyList<CommunityCanvas> canvases)
+    {
+        if (canvases is null || canvases.Count == 0 || held.Length > ShareRules.MaxPreviewBytes) return [ShareRules.PreviewBad];
+        try
+        {
+            held.Position = 0;
+            // A gallery preview is a PNG with a grid chunk, not an arbitrary image.
+            var info = SixLabors.ImageSharp.Formats.Png.PngDecoder.Instance.Identify(new SixLabors.ImageSharp.Formats.DecoderOptions(), held);
+            var cell = CommunityCanvas.Largest(canvases);
+            var grid = SheetGrid.Of(info.Metadata);
+            if (info.Width > ShareRules.MaxPreviewSide || info.Height > ShareRules.MaxPreviewSide ||
+                grid is null || grid.CellWidth != cell.Width || grid.CellHeight != cell.Height || !grid.FitsWithin(info.Width, info.Height))
+                return [ShareRules.PreviewBad];
+            return [];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
-                                       or UnknownImageFormatException or InvalidImageContentException
-                                       or SixLabors.ImageSharp.UnknownImageFormatException)
-        {
-            return bad;
-        }
+                                       or InvalidImageContentException or UnknownImageFormatException or NotSupportedException)
+        { return [ShareRules.PreviewBad]; }
     }
 }

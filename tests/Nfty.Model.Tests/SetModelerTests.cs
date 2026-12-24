@@ -181,10 +181,13 @@ public class SetModelerTests
 
         Dictionary<string, byte[]> WriteAt(int threads)
         {
-            string dir = Directory.CreateTempSubdirectory().FullName;
+            string root=Directory.CreateTempSubdirectory().FullName, dir=Path.Combine(root,"set");
+            string path=Path.Combine(root,"model.cbk");
+            CookBookArchive.Write(path,book.Manifest,book.Recipes);
             ThreadPool.GetMinThreads(out var w, out var io);
             ThreadPool.SetMinThreads(threads, io);
-            try { SetWriter.Write(set, dir, pack: false, modeler); }
+            try { SetWriter.CookCurrent(path,new GenerateOptions(set.Assets.Count,"models",EnforceUniqueDna:false,
+                Parallelism:new Nfty.Core.Parallelism(threads)),dir,modelerFactory:(source,_)=>new SetModeler(source,new RiseOptions())); }
             finally { ThreadPool.SetMinThreads(w, io); }
             string models = Path.Combine(dir, "models");
             return Directory.EnumerateFiles(models).ToDictionary(f => Path.GetFileName(f)!, File.ReadAllBytes);
@@ -214,8 +217,11 @@ public class SetModelerTests
         using var book = Book();
         using var set = Cook(book, 4);
         var modeler = new SetModeler(book, new RiseOptions { Format = format });
-        string dir = Directory.CreateTempSubdirectory().FullName;
-        SetWriter.Write(set, dir, pack: false, modeler);
+        string root=Directory.CreateTempSubdirectory().FullName,dir=Path.Combine(root,"set");
+        string path=Path.Combine(root,"book.cbk");
+        CookBookArchive.Write(path,book.Manifest,book.Recipes);
+        SetWriter.CookCurrent(path,new GenerateOptions(set.Assets.Count,"models",EnforceUniqueDna:false),dir,
+            modelerFactory:(source,_)=>new SetModeler(source,new RiseOptions { Format=format }));
 
         foreach (var asset in set.Assets)
         {

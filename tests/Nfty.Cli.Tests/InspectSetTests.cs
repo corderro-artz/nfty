@@ -69,7 +69,7 @@ public class InspectSetTests
     public void It_reads_a_packed_set()
     {
         var outDir = CookTo("cooked", pack: true);
-        var archive = Path.Combine(outDir, "cooked.set");
+        var archive = outDir + ".set";
 
         int code = 1;
         var output = Capture(() => code = Run("inspect", archive));

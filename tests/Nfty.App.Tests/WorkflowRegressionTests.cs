@@ -97,7 +97,10 @@ public class WorkflowRegressionTests
         using var book = CookDialogModelsTests.Book();
         var dialogs = new DialogService();
         var picker = new HeldPicker();
-        var cook = new CookDialogViewModel(book, picker, new NoopFolderRevealer(), dialogs);
+        var root=Directory.CreateTempSubdirectory("nfty-cook-close-");
+        string source=Path.Combine(root.FullName,"source.cbk");
+        Nfty.Core.Formats.CookBookArchive.WriteForNativeItems(source,book);
+        var cook = new CookDialogViewModel(book, picker, new NoopFolderRevealer(), dialogs, sourcePath:source);
         await cook.ScanTask;
         var answer = dialogs.ShowAsync<object>(cook);
         var view = new Views.CookDialogView { DataContext = cook };
@@ -121,7 +124,7 @@ public class WorkflowRegressionTests
             cook.CloseCommand.Execute(null);
             await answer;
         }
-        finally { picker.Folder.TrySetResult(null); if (run is not null) await run; window.Close(); }
+        finally { picker.Folder.TrySetResult(null); if (run is not null) await run; window.Close(); root.Delete(true); }
     }
 
     [Fact]
@@ -160,33 +163,25 @@ public class WorkflowRegressionTests
     [AvaloniaFact]
     public async Task Models_checkbox_click_changes_plan_and_exported_files()
     {
-        string source = ExportDialogModelsTests.SetDir(true);
-        var vm = new ExportDialogViewModel(source, new FilePickerService(), new NoopFolderRevealer(), new FakeDialogs());
-        var (window, view) = ExportDialogModelsTests.Show(vm);
+        using var r=new PublicationRig(models:true);var(window,view)=r.Show();
         try
         {
-            var box = view.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content as string == "3D models");
+            var box=view.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Content as string=="Include referenced models");
             void Click()
             {
-                typeof(CheckBox).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(box, null);
+                typeof(CheckBox).GetMethod("OnClick",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(box,null);
                 Dispatcher.UIThread.RunJobs();
             }
-            Click();
-            Assert.False(vm.Options.Models);
-            Assert.DoesNotContain(vm.Parts, p => p.StartsWith("3D models", StringComparison.Ordinal));
-            string destination = Directory.CreateTempSubdirectory("nfty-model-toggle-").FullName;
-            var result = SetExporter.Export(source, destination, vm.Options with { Shape = ExportShape.Folder });
-            Assert.Empty(Directory.GetFiles(result.Path, "*.glb", SearchOption.AllDirectories));
-            Click();
-            Assert.True(vm.Options.Models);
-            Assert.Contains(vm.Parts, p => p.StartsWith("3D models", StringComparison.Ordinal));
-            string withModels = Directory.CreateTempSubdirectory("nfty-model-toggle-on-").FullName;
-            var restored = SetExporter.Export(source, withModels, vm.Options with { Shape = ExportShape.Folder });
-            Assert.Single(Directory.GetFiles(restored.Path, "*.glb", SearchOption.AllDirectories));
-            vm.ApplyPresetCommand.Execute(vm.Presets.Single(p => p.Preset == ExportPreset.Marketplace));
+            Click();Assert.False(r.Vm.IncludeModels);await r.Review();
+            Assert.DoesNotContain(r.Vm.Entries,p=>p.StartsWith("models/"));await r.Vm.ExportCommand.ExecuteAsync(null);
+            Assert.Empty(Directory.GetFiles(r.Output,"*.glb",SearchOption.AllDirectories));
+            Click();Assert.True(r.Vm.IncludeModels);r.Vm.Packed=true;await r.Review();
+            Assert.Contains(r.Vm.Entries,p=>p.StartsWith("models/"));await r.Vm.ExportCommand.ExecuteAsync(null);
+            using var archive=System.IO.Compression.ZipFile.OpenRead(r.Output);
+            Assert.Equal(3,archive.Entries.Count(e=>e.FullName.EndsWith(".glb")));
             Assert.True(box.IsChecked);
         }
-        finally { window.Close(); }
+        finally{window.Close();}
     }
 
     [Fact]
@@ -379,23 +374,22 @@ public class WorkflowRegressionTests
         var dialogs = new DialogService();
         var shell = new ShellViewModel(new FakeNav(), dialogs, new ThemeService(), new StatusService());
         var picker = new HeldPicker();
-        var cooking = new CookDialogViewModel(book, picker, new NoopFolderRevealer(), dialogs) { Count = 1 };
+        using var fixture = new PublicationRig();
+        string source=Path.Combine(fixture.Root,"cook.cbk");
+        Nfty.Core.Formats.CookBookArchive.WriteForNativeItems(source,book);
+        var cooking = new CookDialogViewModel(book, picker, new NoopFolderRevealer(), dialogs,sourcePath:source) { Count = 1 };
         await cooking.ScanTask;
-        var exporting = new ExportDialogViewModel(ExportDialogModelsTests.SetDir(false), picker, new NoopFolderRevealer(), dialogs);
-        ViewModelBase card = cook ? cooking : exporting;
-        var answer = dialogs.ShowAsync<object>(card);
-        var run = cook ? cooking.CookCommand.ExecuteAsync(null) : exporting.ExportCommand.ExecuteAsync(null);
-        Assert.False(await shell.ConfirmCloseAsync());
-        var dismiss = shell.CloseDialogCommand.ExecuteAsync(null);
-        Assert.False(dismiss.IsCompleted);
-        string destination = Directory.CreateTempSubdirectory("nfty-canceled-picker-").FullName;
-        picker.Folder.SetResult(destination);
-        await run;
-        await dismiss;
-        Assert.Empty(Directory.GetFileSystemEntries(destination));
-        Assert.False(cook ? cooking.IsDone : exporting.IsDone);
-        Assert.Same(card, dialogs.Active);
-        dialogs.Close(card, null);
+        using var exporting=new ItemMetadataDialogViewModel(fixture.Source,null,dialogs,picker,new ImageBridge()){Page=4};
+        ViewModelBase card=cook?cooking:exporting;var answer=dialogs.ShowAsync<object>(card);
+        var run=cook?cooking.CookCommand.ExecuteAsync(null):exporting.ReviewCommand.ExecuteAsync(null);
+        Assert.False(run.IsCompleted);
+        if(cook)Assert.False(await shell.ConfirmCloseAsync());
+        var dismiss=shell.CloseDialogCommand.ExecuteAsync(null);
+        if(cook)Assert.False(dismiss.IsCompleted);
+        picker.Folder.SetResult(fixture.Out);await run;await dismiss;
+        Assert.Empty(Directory.GetFiles(fixture.Out,"*",SearchOption.AllDirectories));
+        Assert.False(cook?cooking.IsDone:exporting.Reviewed);
+        if(cook){Assert.Same(card,dialogs.Active);dialogs.Close(card,null);}
         await answer;
     }
 
@@ -429,38 +423,21 @@ public class WorkflowRegressionTests
     [AvaloniaFact]
     public async Task Upload_dismissal_waits_for_provider_cleanup_and_preserves_existing_output()
     {
-        string source = ExportDialogModelsTests.SetDir(false);
-        string destination = Directory.CreateTempSubdirectory("nfty-held-upload-").FullName;
-        string marker = Path.Combine(destination, "keep.txt");
-        File.WriteAllText(marker, "original");
-        var provider = new HeldUpload();
-        var publishing = new PublishingSettingsService(StateStore.InMemory(), new InMemorySecretStore(),
-            (_, _, _) => provider);
-        var dialogs = new DialogService();
-        var shell = new ShellViewModel(new FakeNav(), dialogs, new ThemeService(), new StatusService());
-        var vm = new ExportDialogViewModel(source, new FolderPicker(destination), new NoopFolderRevealer(),
-            dialogs, publishing: publishing);
-        vm.ApplyPresetCommand.Execute(vm.Presets.Single(p => p.Preset == ExportPreset.Marketplace));
-        await vm.PendingUploadCheck;
-        var answer = dialogs.ShowAsync<object>(vm);
-        var run = vm.UploadCommand.ExecuteAsync(null);
+        var provider=new HeldUpload();
+        var publishing=new PublishingSettingsService(StateStore.InMemory(),new InMemorySecretStore(),(_,_,_)=>provider);
+        var dialogs=new DialogService();var shell=new ShellViewModel(new FakeNav(),dialogs,new ThemeService(),new StatusService());
+        using var r=new PublicationRig(publishing:publishing,dialogs:dialogs);r.Vm.Upload=true;
+        string marker=Path.Combine(r.Out,"keep.txt");File.WriteAllText(marker,"original");
+        var answer=dialogs.ShowAsync<object>(r.Vm);await r.Review();var run=r.Vm.ExportCommand.ExecuteAsync(null);
         await provider.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        var dismiss = shell.CloseDialogCommand.ExecuteAsync(null);
-        await provider.Canceled.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.False(dismiss.IsCompleted);
-        Assert.Same(vm, dialogs.Active);
-        Assert.False(await shell.ConfirmCloseAsync());
-        provider.Cleanup.SetResult();
-        await run;
-        await dismiss;
-        Assert.False(vm.IsRunning);
-        Assert.False(vm.IsDone);
-        Assert.Equal("Canceled. Pre-existing content stays pinned.", vm.PhaseText);
-        Assert.Equal("original", File.ReadAllText(marker));
-        Assert.Equal([marker], Directory.GetFiles(destination));
-        Assert.False(answer.IsCompleted);
-        dialogs.Close(vm, null);
-        await answer;
+        var busy=Assert.IsType<BusyViewModel>(dialogs.Active);
+        var dismiss=shell.CloseDialogCommand.ExecuteAsync(null);
+        await provider.Canceled.Task.WaitAsync(TimeSpan.FromSeconds(5));Assert.False(dismiss.IsCompleted);
+        Assert.Same(busy,dialogs.Active);Assert.False(await shell.ConfirmCloseAsync());
+        provider.Cleanup.SetResult();await run;await dismiss;
+        Assert.Equal("Stopped.",r.Vm.Status);Assert.Equal("original",File.ReadAllText(marker));
+        Assert.Equal([marker],Directory.GetFileSystemEntries(r.Out));Assert.False(answer.IsCompleted);
+        dialogs.Close(r.Vm,null);await answer;
     }
 
     private sealed class HeldPinning : IPinningService

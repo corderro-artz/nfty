@@ -17,6 +17,11 @@
           </StackPanel>
           <TextBlock Text="{Binding Title}" Classes="m-h" TextWrapping="Wrap" />
           <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Classes="m-sub" />
+          <Border Classes="reportbox" IsVisible="{Binding HasReviewDetails}" MaxHeight="190">
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+              <SelectableTextBlock Classes="reporttext" Text="{Binding ReviewDetails}"/>
+            </ScrollViewer>
+          </Border>
         </StackPanel>
       </Border>
 

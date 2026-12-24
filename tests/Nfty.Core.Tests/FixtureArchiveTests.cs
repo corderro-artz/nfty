@@ -1,18 +1,39 @@
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 using Nfty.Core.Formats;
 using Nfty.Core.Generation;
 using Nfty.Core.Model;
 
 namespace Nfty.Core.Tests;
 
-/// <summary>
-/// The only tests that read archives written by an *earlier build* rather than built in memory
-/// by the test itself. Every other test constructs its own graph, so none of them would notice
-/// if a change quietly altered what lands on disk — these would. See tests/fixtures/README.md.
-/// </summary>
+/// <summary>Current fixtures exercise the full art-only format; historical archives are never overwritten.</summary>
 public class FixtureArchiveTests
 {
     private static string Fixture(string name) =>
-        Path.Combine(AppContext.BaseDirectory, "fixtures", name);
+        Path.Combine(AppContext.BaseDirectory, "fixtures", "v4", name);
+
+    [Theory]
+    [InlineData("VaporPets.cbk", 2)]
+    [InlineData("cat.rcp", 2)]
+    [InlineData("aura.igt", 2)]
+    [InlineData("v3/Mixed.cbk", 3)]
+    public void Historical_authoring_archives_are_rejected_by_version(string name, int version)
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "fixtures", name);
+        byte[] before = File.ReadAllBytes(path);
+        var error = Assert.Throws<UnsupportedSchemaVersionException>(() =>
+        {
+            using IDisposable asset = Path.GetExtension(path) switch
+            {
+                ".cbk" => CookBookArchive.Read(path),
+                ".rcp" => RecipeArchive.Read(path),
+                _ => IngredientArchive.Read(path),
+            };
+        });
+        Assert.Equal(version, error.Found);
+        Assert.Equal(4, error.Supported);
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
 
     [Fact]
     public void The_cookbook_fixture_still_reads()
@@ -23,8 +44,7 @@ public class FixtureArchiveTests
         Assert.Equal(new Dimensions(8, 8), book.Manifest.Canvas);
         Assert.Equal("VPET", book.Manifest.Collection.Symbol);
         Assert.Equal(100, book.Manifest.RecipeWeights["cat"]);
-        // Written at schema 2, read by a schema-3 build: the floor still reads.
-        Assert.Equal(2, book.Manifest.SchemaVersion);
+        Assert.Equal(4, book.Manifest.SchemaVersion);
         Assert.Equal(Schema.Oldest, book.Manifest.SchemaVersion);
     }
 
@@ -47,31 +67,30 @@ public class FixtureArchiveTests
     }
 
     [Fact]
-    public void Every_fixture_manifest_is_schema_2_with_no_partial_alpha()
+    public void Every_current_fixture_manifest_is_schema_4_with_no_partial_alpha()
     {
-        // Rise, 2026-09-25: the fixtures were regenerated at schemaVersion 2 (see
-        // tests/fixtures/README.md). PartialAlpha is a recomputed listing cache, not authored
+        // PartialAlpha is a recomputed listing cache, not authored
         // data — these placeholder images are all fully opaque or fully transparent per pixel,
         // so it must read false at every level, nested included.
         using var book = CookBookArchive.Read(Fixture("VaporPets.cbk"));
         using var recipe = RecipeArchive.Read(Fixture("cat.rcp"));
         using var ing = IngredientArchive.Read(Fixture("aura.igt"));
 
-        Assert.Equal(2, book.Manifest.SchemaVersion);
+        Assert.Equal(4, book.Manifest.SchemaVersion);
         Assert.False(book.Manifest.PartialAlpha);
 
         var nestedRecipe = Assert.Single(book.Recipes);
-        Assert.Equal(2, nestedRecipe.Manifest.SchemaVersion);
+        Assert.Equal(4, nestedRecipe.Manifest.SchemaVersion);
         Assert.False(nestedRecipe.Manifest.PartialAlpha);
-        Assert.Equal(2, recipe.Manifest.SchemaVersion);
+        Assert.Equal(4, recipe.Manifest.SchemaVersion);
         Assert.False(recipe.Manifest.PartialAlpha);
 
         foreach (var i in nestedRecipe.Ingredients)
         {
-            Assert.Equal(2, i.Manifest.SchemaVersion);
+            Assert.Equal(4, i.Manifest.SchemaVersion);
             Assert.False(i.Manifest.PartialAlpha);
         }
-        Assert.Equal(2, ing.Manifest.SchemaVersion);
+        Assert.Equal(4, ing.Manifest.SchemaVersion);
         Assert.False(ing.Manifest.PartialAlpha);
     }
 
@@ -92,10 +111,9 @@ public class FixtureArchiveTests
     }
 
     [Fact]
-    public void The_aura_glow_variant_carries_the_depth_map_added_when_regenerated()
+    public void The_aura_glow_variant_carries_its_painted_depth_map()
     {
-        // Rise, 2026-09-25: one depth map added to the v2 fixtures deliberately, so the .igt
-        // depth/{variantId}.dep path has a real archive covering it. glow's top half was painted
+        // The current fixture exercises depth/{variantId}.dep: glow's top half was painted
         // front 2 / back 1 over every solid pixel; the bottom half, and spark entirely, were left
         // untouched (flat, so spark gets no depth/ entry at all — see IngredientArchive.Write).
         using var ing = IngredientArchive.Read(Fixture("aura.igt"));
@@ -183,28 +201,73 @@ public class FixtureArchiveTests
 
         Assert.Equal(first.Assets.Select(a => a.Dna), second.Assets.Select(a => a.Dna));
     }
+
+    // Constructed from scratch: no historical archive reads, rewrites or version restamping.
+    [Fact(Explicit = true)]
+    public void Write_the_current_pet_fixtures()
+    {
+        string? dir = Environment.GetEnvironmentVariable("NFTY_FIXTURE_OUT");
+        Assert.False(string.IsNullOrWhiteSpace(dir));
+        Assert.Equal(4, Schema.Current);
+        Directory.CreateDirectory(dir!);
+        string[] outputs = ["VaporPets.cbk", "cat.rcp", "aura.igt"];
+        Assert.All(outputs, file => Assert.False(File.Exists(Path.Combine(dir!, file))));
+
+        static LoadedIngredient Layer(string id, string name, LayerKind kind, Colorization? colors,
+            IReadOnlyList<Variant> variants, IReadOnlyDictionary<string, DepthMap>? depths = null)
+            => new()
+            {
+                Manifest = new IngredientManifest(id, name, kind, colors, variants),
+                VariantImages = variants.ToDictionary(v => v.Id, v => new Image<Rgba32>(8, 8,
+                    id == "bg" ? (v.Id == "grid" ? new Rgba32(20, 80, 180, 255) : new Rgba32(230, 110, 35, 255))
+                    : new Rgba32(140, 140, 140, 255))),
+                Depths = depths ?? DepthMaps.None,
+            };
+        var depth = new byte[8 * 8 * 2];
+        for (int i = 0; i < 8 * 4 * 2; i += 2) { depth[i] = 2; depth[i + 1] = 1; }
+        var bg = Layer("bg", "Background", LayerKind.Custom, null,
+            [new("sunset", "Sunset", 70), new("grid", "Grid", 30)]);
+        var skin = Layer("skin", "Skin", LayerKind.Static,
+            new(ColorModel.Hsv, 10, 10, [new(1, null, "hsv:322,83,84")]), [new("smooth", "Smooth", 1)]);
+        var aura = Layer("aura", "Aura", LayerKind.Dynamic, new(ColorModel.Hsv, 12, 10,
+            [new(70, new ColorRange(170, 200, 40, 100), null), new(30, null, "hex:d6249f")]),
+            [new("glow", "Glow", 60), new("spark", "Spark", 40)],
+            new Dictionary<string, DepthMap> { ["glow"] = DepthMap.FromBytes(8, 8, depth) });
+        var recipe = new LoadedRecipe
+        {
+            Manifest = new("cat", "Cat", ["bg", "skin", "aura"],
+                [new(RuleType.Exclude, new("bg", "grid"), [new("aura", "spark")])]),
+            Ingredients = [bg, skin, aura],
+        };
+        using var book = new LoadedCookBook
+        {
+            Manifest = new("cb", "VaporPets", new(8, 8), new("VaporPets", "Schema 4 art-only fixture", "VPET"),
+                new Dictionary<string, double> { ["cat"] = 100 }),
+            Recipes = [recipe],
+        };
+        Assert.Empty(Validator.Validate(book));
+        IngredientArchive.Write(Path.Combine(dir!, "aura.igt"), aura.Manifest, aura.VariantImages, aura.Depths);
+        RecipeArchive.Write(Path.Combine(dir!, "cat.rcp"), recipe.Manifest, recipe.Ingredients);
+        CookBookArchive.Write(Path.Combine(dir!, "VaporPets.cbk"), book.Manifest, book.Recipes);
+    }
 }
 
-/// <summary>
-/// The schema-3 fixture, <c>tests/fixtures/v3/Mixed.cbk</c>: a book whose two recipes are
-/// different sizes (per-recipe canvas, 2026-12-17). Added BESIDE the v2 fixtures, which still read.
-/// See tests/fixtures/README.md.
-/// </summary>
+/// <summary>A current book with inherited and explicit recipe sizes.</summary>
 public class MixedCanvasFixtureTests
 {
-    private static string Fixture => Path.Combine(AppContext.BaseDirectory, "fixtures", "v3", "Mixed.cbk");
+    private static string Fixture => Path.Combine(AppContext.BaseDirectory, "fixtures", "v4", "Mixed.cbk");
 
     [Fact]
-    public void The_mixed_size_fixture_reads_at_schema_3()
+    public void The_mixed_size_fixture_reads_at_schema_4()
     {
         using var book = CookBookArchive.Read(Fixture);
 
-        Assert.Equal(3, book.Manifest.SchemaVersion);
+        Assert.Equal(4, book.Manifest.SchemaVersion);
         Assert.Equal("Mixed", book.Manifest.Name);
         Assert.Equal(new Dimensions(4, 4), book.Manifest.Canvas);
         Assert.Equal(new[] { "banner", "charm" },
             book.Recipes.Select(r => r.Manifest.Id).Order(StringComparer.Ordinal));
-        Assert.All(book.Recipes, r => Assert.Equal(3, r.Manifest.SchemaVersion));
+        Assert.All(book.Recipes, r => Assert.Equal(4, r.Manifest.SchemaVersion));
 
         var charm = book.Recipes.Single(r => r.Manifest.Id == "charm");
         var banner = book.Recipes.Single(r => r.Manifest.Id == "banner");
@@ -241,6 +304,9 @@ public class MixedCanvasFixtureTests
     {
         var outDir = Environment.GetEnvironmentVariable("NFTY_FIXTURE_OUT");
         Assert.False(string.IsNullOrEmpty(outDir), "Set NFTY_FIXTURE_OUT to the folder to write Mixed.cbk into.");
+
+        Assert.Equal(4, Schema.Current);
+        Assert.False(File.Exists(Path.Combine(outDir!, "Mixed.cbk")));
 
         static SixLabors.ImageSharp.Image<SixLabors.ImageSharp.PixelFormats.Rgba32> Fill(int w, int h, byte r, byte g, byte b) =>
             new(w, h, new SixLabors.ImageSharp.PixelFormats.Rgba32(r, g, b, 255));

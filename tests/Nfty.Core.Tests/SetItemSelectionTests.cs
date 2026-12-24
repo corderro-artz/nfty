@@ -40,15 +40,19 @@ public class SetItemSelectionTests
     {
         using var book = Book();
         using var set = Generator.Generate(book, new GenerateOptions(4, "s"));
-        var dir = Directory.CreateTempSubdirectory("nfty-sel-").FullName;
-        SetWriter.Write(set, dir, pack: false);
-        using var read = SetReader.Read(dir);
+        using var scratch=new Wave3SliceHarness();
+        var dir=scratch.PathTo("current");
+        var source=CurrentSetFixture.Cook(book,new GenerateOptions(4,"s"),dir);
+        using var pinned=CookBookArchive.ReadForNativeItems(source);
+        using var read = SetReader.ReadCurrent(dir);
 
         foreach (var item in read.Items)
         {
             var asset = set.Assets.Single(a => a.SetNumber == item.Number);
             var expected = asset.Traits.Select(t => (t.IngredientId, t.VariantId)).ToList();
-            Assert.Equal(expected, SetItemSelection.Resolve(book.Recipes[0], item));
+            Assert.Equal(expected, SetItemSelection.Resolve(pinned, item));
+            Assert.Null(SetItemSelection.Resolve(book, item)); // No caller-fabricated source pin.
+            Assert.Null(SetItemSelection.Resolve(book.Recipes[0], item)); // No fallback to presentation names.
         }
     }
 

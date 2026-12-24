@@ -56,7 +56,7 @@ public class NoContextCaptureTests
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
 
     [Theory]
-    [InlineData("SetExporter.Export with a watermark and a sheet")]
+    [InlineData("Reviewed export with a watermark and a sheet")]
     [InlineData("MenuWriter.Write")]
     [InlineData("SpriteSheet.Write")]
     [InlineData("CookBookArchive Read then Write")]
@@ -69,11 +69,12 @@ public class NoContextCaptureTests
             using var context = new SingleThreadContext();
             Func<int> call = twin switch
             {
-                "SetExporter.Export with a watermark and a sheet" => () =>
+                "Reviewed export with a watermark and a sheet" => () =>
                 {
-                    var options = new ExportOptions { NumberWatermark = true, SpriteSheet = true };
-                    return SetExporter.Export(setDir, Path.Combine(outDir, "export"), options)
-                        .Plan.Entries.Count;
+                    var request=new NativePublishRequest(NativePackage.ImagesOnly,new(Nfty.Core.Publish.Profiles.PublicTarget.OpenSea),Path.Combine(outDir,"export")){NumberWatermark=true,SpriteSheet=true};
+                    var plan=SetExporter.PlanCurrentAsync(setDir,request).GetAwaiter().GetResult();
+                    SetExporter.CommitCurrentAsync(plan,plan.Approve(plan.DisclosureDigest)).GetAwaiter().GetResult();
+                    return plan.Entries.Count;
                 },
                 "MenuWriter.Write" => () =>
                 {
@@ -83,7 +84,7 @@ public class NoContextCaptureTests
                 },
                 "SpriteSheet.Write" => () =>
                 {
-                    using var set = SetReader.Read(setDir);
+                    using var set = SetReader.ReadCurrent(setDir);
                     SpriteSheet.Write(set.Items, SpriteSheet.Fit(3, 16, 16), Path.Combine(outDir, "sheet.png"));
                     return 0;
                 },
@@ -143,7 +144,8 @@ public class NoContextCaptureTests
             // would hold the caller's own thread until the deadline.
             var (task, returnedCompleted) = await context.Run(() =>
             {
-                var started = SetExporter.ExportAsync(setDir, outDir, new ExportOptions(), progress: progress);
+                var request=new NativePublishRequest(NativePackage.ImagesOnly,new(Nfty.Core.Publish.Profiles.PublicTarget.OpenSea),outDir);
+                var started=SetExporter.PlanCurrentAsync(setDir,request,progress:progress);
                 return (started, started.IsCompleted);
             }).WaitAsync(Deadline);
             progress.Gate.Set();
@@ -152,8 +154,16 @@ public class NoContextCaptureTests
             var result = await task.WaitAsync(Deadline);
             Assert.True(progress.Reports > 0, "the export reported no progress, so the gate held nothing");
             Assert.NotEqual(context.ThreadId, progress.ReportingThread);
+            Assert.False(Directory.Exists(outDir));
+            Assert.NotEmpty(result.Entries);
+            var commitProgress=new GatedProgress();
+            try {
+                var (commit,synchronous)=await context.Run(()=>{var started=SetExporter.CommitCurrentAsync(result,result.Approve(result.DisclosureDigest),progress:commitProgress);return(started,started.IsCompleted);}).WaitAsync(Deadline);
+                commitProgress.Gate.Set(); Assert.False(synchronous);
+                Assert.Equal(outDir,await commit.WaitAsync(Deadline));
+                Assert.True(commitProgress.Reports>0);Assert.NotEqual(context.ThreadId,commitProgress.ReportingThread);
+            } finally {commitProgress.Gate.Set();}
             Assert.True(Directory.Exists(outDir));
-            Assert.NotEmpty(result.Plan.Entries);
         }
         finally
         {

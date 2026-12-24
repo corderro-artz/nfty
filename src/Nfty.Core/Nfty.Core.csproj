@@ -22,6 +22,7 @@
     <InternalsVisibleTo Include="Nfty.Model" />
     <!-- Authoring JSON uses the same structural boundary as archive reads. -->
     <InternalsVisibleTo Include="Nfty.Cli" />
+    <InternalsVisibleTo Include="Nfty.App" />
   </ItemGroup>
 
   <!-- The built-in sample collection. Embedded rather than copied beside the executable because two
@@ -29,7 +30,7 @@
        two is not "always available". Generated and committed by tools/demo/build-demo.py; see
        Demo/DemoCookBook.cs. -->
   <ItemGroup>
-    <EmbeddedResource Include="Demo\ChestDemo.cbk" LogicalName="Nfty.Core.Demo.ChestDemo.cbk" />
+    <EmbeddedResource Include="Demo\ChestDemo-v4.cbk" LogicalName="Nfty.Core.Demo.ChestDemo.cbk" />
   </ItemGroup>
 
 </Project>

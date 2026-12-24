@@ -52,6 +52,15 @@ public sealed class ShareChecker : IShareChecker
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(options);
+        try
+        {
+            await ShareRules.RequireOptionSourcesAsync(source.SetDirectory, source.Manifest, options.IncludeCookBook, bookPath, ct)
+                .ConfigureAwait(false);
+        }
+        catch (CommunityException e)
+        {
+            return new ShareCheckResult(new ShareFacts([ErrorText.For(e)], 0, [], false, false, null, "", "", ""), [], 0);
+        }
         IReadOnlyList<CommunityCanvas> canvases = [];
         var recorded = SetCanvases.Distinct(source.Manifest.Canvases);
         if (recorded.Count > 1)

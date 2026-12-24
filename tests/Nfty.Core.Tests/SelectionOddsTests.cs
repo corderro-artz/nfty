@@ -357,10 +357,9 @@ public class SelectionOddsTests
         string dir = Directory.CreateTempSubdirectory().FullName;
         try
         {
-            using (var set = Generator.Generate(book, new GenerateOptions(8, "disk", EnforceUniqueDna: false)))
-                SetWriter.Write(set, dir, pack: false);
-
-            using var loaded = SetReader.Read(dir);
+            string output = Path.Combine(dir,"set");
+            CurrentSetFixture.Cook(book,new GenerateOptions(8, "disk", EnforceUniqueDna: false),output);
+            using var loaded = SetReader.ReadCurrent(output);
             var peeked = PeekedCookBook.Of(book);
 
             foreach (var item in loaded.Items)

@@ -49,20 +49,22 @@ public class RecipeCanvasCommandTests
         },
     };
 
-    private static LoadedRecipe EmptyRecipe(string id) => new()
+    private static LoadedRecipe EmptyRecipe(string id, Dimensions? canvas = null) => new()
     {
         Manifest = new RecipeManifest(id, id.ToUpperInvariant(), Array.Empty<string>(),
-            Array.Empty<IncompatibilityRule>()),
+            Array.Empty<IncompatibilityRule>(), Canvas: canvas),
         Ingredients = Array.Empty<LoadedIngredient>(),
     };
 
     /// <summary>Book default 4x4; "small" inherits it, "wide" states 6x2, "blank" has no art.</summary>
-    private static string WriteBook(string dir, bool mixed, bool withBlank = false)
+    private static string WriteBook(string dir, bool mixed, bool withBlank = false, double blankWeight = 0, bool invalidSibling = false)
     {
         var recipes = new List<LoadedRecipe> { Recipe("small", 4, 4) };
         recipes.Add(mixed ? Recipe("wide", 6, 2, new Dimensions(6, 2)) : Recipe("wide", 4, 4));
-        if (withBlank) recipes.Add(EmptyRecipe("blank"));
+        if (withBlank) recipes.Add(EmptyRecipe("blank", new Dimensions(2, 3)));
         var weights = recipes.ToDictionary(r => r.Manifest.Id, _ => 1d);
+        if (withBlank) weights["blank"] = blankWeight;
+        if (invalidSibling) weights["orphan"] = 1;
         string path = Path.Combine(dir, "book.cbk");
         CookBookArchive.Write(path, new CookBookManifest("book", "Book", new Dimensions(4, 4),
             new Collection("Book", "", "B"), weights), recipes);
@@ -162,8 +164,6 @@ public class RecipeCanvasCommandTests
     [Fact]
     public void Set_recipe_canvas_states_the_size_its_art_already_has_and_default_takes_it_back()
     {
-        // An empty recipe cannot be saved through a command (a book with one fails validation), so
-        // the free-when-empty half lives in Core's SetRecipeCanvas tests; here the art matches.
         WithTemp(dir =>
         {
             string path = WriteBook(dir, mixed: true);
@@ -176,6 +176,45 @@ public class RecipeCanvasCommandTests
             Assert.Equal(0, Run("set", "recipe", path, "--id", "small", "--canvas", "default"));
             using (var book = CookBookArchive.Read(path))
                 Assert.Null(book.Recipes.Single(r => r.Manifest.Id == "small").Manifest.Canvas);
+        });
+    }
+
+    [Fact]
+    public void Default_canvas_reset_on_shelved_empty_recipe_preserves_art_and_still_refuses_generation()
+    {
+        WithTemp(dir =>
+        {
+            string path = WriteBook(dir, mixed: true, withBlank: true);
+            Assert.Equal(0, Run("set", "recipe", path, "--id", "blank", "--canvas", "default"));
+            using var book = CookBookArchive.Read(path);
+            var blank = book.Recipes.Single(r => r.Manifest.Id == "blank");
+            Assert.Null(blank.Manifest.Canvas);
+            Assert.Equal(book.Manifest.Canvas, CookBookCanvas.Of(book.Manifest, blank.Manifest));
+            Assert.Empty(blank.Ingredients);
+            Assert.Equal(0, book.Manifest.RecipeWeights["blank"]);
+            Assert.Equal(new Dimensions(6, 2), book.Recipes.Single(r => r.Manifest.Id == "wide").Manifest.Canvas);
+            var output = Path.Combine(dir, "output");
+            var error = Assert.Throws<InvalidOperationException>(() =>
+                Run("generate", path, "--count", "1", "--out", output));
+            Assert.Contains("empty layerOrder", error.Message);
+            Assert.False(File.Exists(Path.Combine(output, "set.json")));
+        });
+    }
+
+    [Theory]
+    [InlineData(1, false, "empty layerOrder")]
+    [InlineData(0, true, "unknown recipe 'orphan'")]
+    public void Default_canvas_reset_does_not_hide_invalid_books(double blankWeight, bool invalidSibling, string problem)
+    {
+        WithTemp(dir =>
+        {
+            string path = WriteBook(dir, mixed: true, withBlank: true,
+                blankWeight: blankWeight, invalidSibling: invalidSibling);
+            var before = File.ReadAllBytes(path);
+            var (code, _, err) = Capture("set", "recipe", path, "--id", "blank", "--canvas", "default");
+            Assert.Equal(1, code);
+            Assert.Contains(problem, err);
+            Assert.Equal(before, File.ReadAllBytes(path));
         });
     }
 

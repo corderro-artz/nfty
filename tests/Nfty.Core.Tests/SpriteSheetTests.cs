@@ -58,7 +58,7 @@ public class SpriteSheetTests
         string dir = Cook(3);
         try
         {
-            using var set = SetReader.Read(dir);
+            using var set = SetReader.ReadCurrent(dir);
             string png = Path.Combine(dir, "sheet.png");
             var layout = SpriteSheet.Fit(3, 4, 4);
 
@@ -90,7 +90,7 @@ public class SpriteSheetTests
         string dir = Cook(3);
         try
         {
-            using var set = SetReader.Read(dir);
+            using var set = SetReader.ReadCurrent(dir);
             string a = Path.Combine(dir, "a.png"), b = Path.Combine(dir, "b.png");
             var layout = SpriteSheet.Fit(3, 4, 4);
 
@@ -111,7 +111,7 @@ public class SpriteSheetTests
         string dir = Cook(6);
         try
         {
-            using var set = SetReader.Read(dir);
+            using var set = SetReader.ReadCurrent(dir);
             string png = Path.Combine(dir, "sheet.png");
             var layout = new SpriteSheetLayout(3, 2, 4, 4);
 
@@ -140,7 +140,7 @@ public class SpriteSheetTests
         string dir = Cook(5);
         try
         {
-            using var set = SetReader.Read(dir);
+            using var set = SetReader.ReadCurrent(dir);
             string png = Path.Combine(dir, "sheet.png");
 
             SpriteSheet.Write(set.Items, new SpriteSheetLayout(3, 2, 4, 4), png);
@@ -161,7 +161,7 @@ public class SpriteSheetTests
         string dir = Cook(4);
         try
         {
-            using var set = SetReader.Read(dir);
+            using var set = SetReader.ReadCurrent(dir);
             File.Delete(set.Items[1].ImagePath);
             string png = Path.Combine(dir, "sheet.png");
 
@@ -235,7 +235,7 @@ public class SpriteSheetTests
         string dir = Cook(6);
         try
         {
-            using var set = SetReader.Read(dir);
+            using var set = SetReader.ReadCurrent(dir);
             var seen = new List<SpriteSheetProgress>();
 
             SpriteSheet.Write(set.Items, new SpriteSheetLayout(3, 2, 4, 4),
@@ -252,7 +252,7 @@ public class SpriteSheetTests
     }
 
     [Fact]
-    public void An_export_that_asks_for_a_sheet_carries_one_and_says_so_first()
+    public async Task An_export_that_asks_for_a_sheet_carries_one_and_says_so_first()
     {
         // The plan is what the screen promises, so a sheet that appeared in the output without
         // appearing in the list is the defect this seam exists to prevent.
@@ -260,20 +260,12 @@ public class SpriteSheetTests
         string outDir = Directory.CreateTempSubdirectory().FullName;
         try
         {
-            var options = new ExportOptions
-            {
-                SpriteSheet = true,
-                SpriteSheetColumns = 2,
-                SpriteSheetRows = 2,
-                Shape = ExportShape.Folder,
-            };
-
-            var plan = SetExporter.Plan(dir, options);
-            Assert.Equal(new SpriteSheetLayout(2, 2, 4, 4), plan.SpriteSheet);
-            Assert.Contains(plan.Parts(), p => p.StartsWith("spritesheet.png", StringComparison.Ordinal));
-
-            var result = SetExporter.Export(dir, outDir, options);
-            string sheet = Path.Combine(result.Path, "spritesheet.png");
+            var req=new NativePublishRequest(NativePackage.ImagesOnly,new(Nfty.Core.Publish.Profiles.PublicTarget.OpenSea),Path.Combine(outDir,"sheet")){SpriteSheet=true,SpriteSheetColumns=2,SpriteSheetRows=2};
+            var plan=await SetExporter.PlanCurrentAsync(dir,req);
+            Assert.Equal(new SpriteSheetLayout(2,2,4,4),plan.SpriteSheet);
+            Assert.Contains(plan.Entries,e=>e.Name=="spritesheet.png");
+            string result=await SetExporter.CommitCurrentAsync(plan,plan.Approve(plan.DisclosureDigest));
+            string sheet=Path.Combine(result,"spritesheet.png");
 
             Assert.True(File.Exists(sheet));
             using var image = Image.Load<Rgba32>(sheet);
@@ -282,7 +274,7 @@ public class SpriteSheetTests
 
             // In the RESULT it is an ordinary entry with a real size, which is what lets the total
             // be honest once the file exists.
-            Assert.Contains(result.Plan.Entries, e => e.Name == "spritesheet.png" && e.Bytes > 0);
+            Assert.Contains(plan.Entries, e => e.Name == "spritesheet.png" && e.Length == new FileInfo(sheet).Length && e.Length > 0);
         }
         finally
         {
@@ -292,7 +284,7 @@ public class SpriteSheetTests
     }
 
     [Fact]
-    public void An_export_without_the_option_is_byte_for_byte_what_it_always_was()
+    public async Task An_export_without_the_option_is_byte_for_byte_what_it_always_was()
     {
         // The axis is additive: a book that does not ask for a sheet must not gain one, and nothing
         // about the plan it already produced may change.
@@ -300,13 +292,13 @@ public class SpriteSheetTests
         string outDir = Directory.CreateTempSubdirectory().FullName;
         try
         {
-            var plan = SetExporter.Plan(dir, new ExportOptions { Shape = ExportShape.Folder });
-
+            var req=new NativePublishRequest(NativePackage.ImagesOnly,new(Nfty.Core.Publish.Profiles.PublicTarget.OpenSea),Path.Combine(outDir,"no-sheet"));
+            var plan=await SetExporter.PlanCurrentAsync(dir,req);
             Assert.Null(plan.SpriteSheet);
-            Assert.DoesNotContain(plan.Parts(), p => p.Contains("spritesheet", StringComparison.Ordinal));
-
-            var result = SetExporter.Export(dir, outDir, new ExportOptions { Shape = ExportShape.Folder });
-            Assert.False(File.Exists(Path.Combine(result.Path, "spritesheet.png")));
+            Assert.DoesNotContain(plan.Entries,e=>e.Name.Contains("spritesheet",StringComparison.Ordinal));
+            string result=await SetExporter.CommitCurrentAsync(plan,plan.Approve(plan.DisclosureDigest));
+            Assert.False(File.Exists(Path.Combine(result,"spritesheet.png")));
+            Assert.All(plan.Entries,e=>Assert.Equal(e.Sha256,Wave3SliceHarness.Digest(Path.Combine(result,e.Name))));
         }
         finally
         {
@@ -323,10 +315,13 @@ public class SpriteSheetTests
         try
         {
             var seen = new List<ExportProgress>();
-            var options = new ExportOptions { SpriteSheet = true, Shape = ExportShape.Folder };
-
-            await SetExporter.ExportAsync(dir, outDir, options,
-                progress: new SynchronousProgress<ExportProgress>(seen.Add));
+            var req=new NativePublishRequest(NativePackage.ImagesOnly,new(Nfty.Core.Publish.Profiles.PublicTarget.OpenSea),Path.Combine(outDir,"output")){SpriteSheet=true};
+            var planned=new List<ExportProgress>();
+            var plan=await SetExporter.PlanCurrentAsync(dir,req,progress:new SynchronousProgress<ExportProgress>(planned.Add));
+            Assert.Equal(Enumerable.Range(1,5),planned.Select(p=>p.Done));
+            var withoutObserver=await SetExporter.PlanCurrentAsync(dir,req); Assert.Equal(withoutObserver.DisclosureDigest,plan.DisclosureDigest);
+            await SetExporter.CommitCurrentAsync(plan,plan.Approve(plan.DisclosureDigest),progress:new SynchronousProgress<ExportProgress>(seen.Add));
+            Assert.Equal(Enumerable.Range(1,plan.Entries.Count+1),seen.Select(p=>p.Done));
 
             Assert.NotEmpty(seen);
             Assert.All(seen, p => Assert.InRange(p.Fraction, 0, 1));
@@ -337,6 +332,30 @@ public class SpriteSheetTests
             Directory.Delete(dir, recursive: true);
             Directory.Delete(outDir, recursive: true);
         }
+    }
+
+    [Theory]
+    [InlineData(false,false)]
+    [InlineData(true,false)]
+    [InlineData(false,true)]
+    [InlineData(true,true)]
+    public async Task Canceling_from_actual_projection_or_stage_progress_leaves_no_output(bool packed,bool duringCommit)
+    {
+        using var h=new Wave3SliceHarness();
+        string dir=Cook(4);
+        try {
+            var request=new NativePublishRequest(NativePackage.ImagesOnly,new(Nfty.Core.Publish.Profiles.PublicTarget.OpenSea),h.PathTo(packed?"pack.zip":"folder")){Packed=packed,SpriteSheet=true};
+            var before=Wave3SliceHarness.Tree(dir);
+            using var cts=new CancellationTokenSource();
+            var seen=new List<ExportProgress>();
+            var progress=new SynchronousProgress<ExportProgress>(p=>{seen.Add(p);if(p.Done==1)cts.Cancel();});
+            if(duringCommit){
+                var plan=await SetExporter.PlanCurrentAsync(dir,request);
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>SetExporter.CommitCurrentAsync(plan,plan.Approve(plan.DisclosureDigest),ct:cts.Token,progress:progress));
+            }else await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>SetExporter.PlanCurrentAsync(dir,request,cts.Token,progress));
+            var row=Assert.Single(seen); Assert.Equal(1,row.Done); Assert.True(row.Fraction<1);
+            Assert.Empty(Directory.EnumerateFileSystemEntries(h.Dir)); Assert.Equal(before,Wave3SliceHarness.Tree(dir));
+        } finally {Directory.Delete(dir,true);}
     }
 
     /// <summary>

@@ -5100,7 +5100,7 @@
   <!-- The tab row: always 28 tall with its closing hairline, whether or not it is inked (one group =
        no strip, the row still reserved). The tabs are railtab, the editor rail's underline tabs. -->
   <Style Selector="Border.facttabs">
-    <Setter Property="Height" Value="28" />
+    <Setter Property="MinHeight" Value="28" />
     <Setter Property="Margin" Value="0,6,0,0" />
     <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
     <Setter Property="BorderThickness" Value="0,0,0,1" />

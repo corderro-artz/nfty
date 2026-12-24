@@ -141,11 +141,9 @@ public class UnlimitedMintTests
             try
             {
                 using var book = Book(0);
-                using var set = Generator.Generate(book,
-                    new GenerateOptions(3, "s", EnforceUniqueDna: unique));
-                SetWriter.Write(set, dir, pack: false);
-
-                var written = SetReader.Read(dir);
+                string output=Path.Combine(dir,"set");
+                CurrentSetFixture.Cook(book,new GenerateOptions(3, "s", EnforceUniqueDna: unique),output);
+                var written = SetReader.ReadCurrent(output);
                 try { Assert.Equal(unique, written.Manifest.UniqueDna); }
                 finally { written.Dispose(); }
             }

@@ -5,6 +5,8 @@ using Nfty.Core.Model;
 using Nfty.Core.Output;
 using Nfty.Core.Publish;
 using Nfty.Core.Publish.Ipfs;
+using Nfty.Core.Publish.Profiles;
+using Nfty.Model;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 
@@ -31,9 +33,13 @@ public class MarketplaceUploadTests
         }
         public string Provider => "Fake";
 
-        public Task<PinningStatus> StatusAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(new PinningStatus(reachable, Provider, reachable ? "connected" : "not reachable",
-                reachable ? "ok" : "The fake node is down."));
+        public int Probes { get; private set; }
+        public Task<PinningStatus> StatusAsync(CancellationToken cancellationToken=default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Probes++;
+            return Task.FromResult(new PinningStatus(reachable,Provider,"status",reachable?"ok":"PRIVATE-PROVIDER-DETAIL"));
+        }
 
         public async Task<PinAcquisition> AddFolderOwnedAsync(string folder, string label,
             IProgress<PinProgress>? progress = null, CancellationToken cancellationToken = default) =>
@@ -80,28 +86,26 @@ public class MarketplaceUploadTests
         };
     }
 
-    private sealed class GlbModeler : IAssetModeler
+    private static string CookedSet(bool models=false)
     {
-        public SetModels Options { get; } = new("glb", "center", 0.5f);
-        public IReadOnlyList<string> FileNames(string baseName) => [$"{baseName}.glb"];
-        public IReadOnlyList<SetFile>? Model(GeneratedAsset asset, string baseName) =>
-            [new SetFile($"{baseName}.glb", [.."glTF-model"u8.ToArray(), (byte)asset.SetNumber])];
-    }
-
-    private static string CookedSet(IAssetModeler? models = null)
-    {
-        var dir = Path.Combine(Directory.CreateTempSubdirectory("nfty-up-src-").FullName, "ChestDemo");
-        using var book = Book();
-        using var set = Generator.Generate(book, new GenerateOptions(3, "launch"));
-        SetWriter.Write(set, dir, false, models);
+        string dir=Path.Combine(Directory.CreateTempSubdirectory("nfty-upload-src-").FullName,"working");
+        using var book=Book();
+        CurrentSetFixture.Cook(book,new(3,"launch"),dir,models ? (b,_)=>new SetModeler(b,new RiseOptions{Format=ModelFormat.Glb}):null);
         return dir;
+    }
+    private static async Task<UploadResult> Approved(string source,string parent,ExportOptions naming,IPinningService pin,CancellationToken cancellationToken=default)
+    {
+        var profile=new PublicProfile(PublicTarget.OpenSea){Files=new(TokenNamingTokens.Spell(naming.TokenNaming),naming.TokenStart)};
+        var req=new NativePublishRequest(NativePackage.Marketplace,profile,Path.Combine(parent,"approved")){IncludeModels=naming.Models};
+        var plan=await MarketplaceUpload.PlanNativeAsync(source,req,pin,cancellationToken);
+        return await MarketplaceUpload.UploadNativeAsync(plan,plan.Approve(plan.DisclosureDigest),pin,cancellationToken);
     }
 
     [Fact]
     public async Task Models_are_pinned_between_the_art_and_the_metadata_and_linked()
     {
         var pin = new FakePinning();
-        var result = await MarketplaceUpload.RunAsync(CookedSet(new GlbModeler()),
+        var result = await Approved(CookedSet(models:true),
             Directory.CreateTempSubdirectory("nfty-up-out-").FullName, Drop() with { Models = true }, pin);
 
         Assert.Equal(3, pin.Pins.Count);
@@ -123,11 +127,11 @@ public class MarketplaceUploadTests
         var pin = new FakePinning();
         var outDir = Directory.CreateTempSubdirectory("nfty-up-out-").FullName;
 
-        var result = await MarketplaceUpload.RunAsync(CookedSet(), outDir, Drop(), pin);
+        var result = await Approved(CookedSet(), outDir, Drop(), pin);
 
         Assert.Equal(2, pin.Pins.Count);
         var (imagesLabel, images) = pin.Pins[0];
-        Assert.EndsWith("-images", imagesLabel, StringComparison.Ordinal);
+        Assert.Equal("images",imagesLabel);
         Assert.Equal(new[] { "1.png", "2.png", "3.png" }, images.Keys.Order(StringComparer.Ordinal));
 
         var (_, meta) = pin.Pins[1];
@@ -148,7 +152,7 @@ public class MarketplaceUploadTests
         var pin = new FakePinning();
         var outDir = Directory.CreateTempSubdirectory("nfty-up-out-").FullName;
 
-        var result = await MarketplaceUpload.RunAsync(CookedSet(), outDir, Drop(), pin);
+        var result = await Approved(CookedSet(), outDir, Drop(), pin);
 
         string local = result.Local.Path;
         foreach (var (name, bytes) in pin.Pins[0].Files)
@@ -169,9 +173,9 @@ public class MarketplaceUploadTests
         var outDir = Directory.CreateTempSubdirectory("nfty-up-out-").FullName;
 
         var ex = await Assert.ThrowsAsync<PinningException>(() =>
-            MarketplaceUpload.RunAsync(CookedSet(), outDir, Drop(), pin));
+            Approved(CookedSet(), outDir, Drop(), pin));
 
-        Assert.Equal("The fake node is down.", ex.Message);
+        Assert.Contains("unreachable",ex.Message,StringComparison.OrdinalIgnoreCase); Assert.DoesNotContain("PRIVATE",ex.ToString()); Assert.Equal(1,pin.Probes);
         Assert.Empty(pin.Pins);
         Assert.Empty(Directory.EnumerateFileSystemEntries(outDir));
     }
@@ -180,10 +184,10 @@ public class MarketplaceUploadTests
     public async Task Padded_names_are_uploaded_with_a_warning_that_a_contract_will_not_find_them()
     {
         var pin = new FakePinning();
-        var result = await MarketplaceUpload.RunAsync(CookedSet(),
+        var result = await Approved(CookedSet(),
             Directory.CreateTempSubdirectory("nfty-up-out-").FullName,
             Drop() with { TokenNaming = TokenNaming.Padded }, pin);
-        Assert.Contains(result.Warnings, w => w.Contains("padded", StringComparison.Ordinal));
+        Assert.Contains(result.Warnings, w => w.Contains("padded", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -197,12 +201,27 @@ public class MarketplaceUploadTests
     }
 
     [Fact]
+    public async Task Plan_and_invalid_approval_or_occupied_destination_never_even_probe()
+    {
+        using var h=new Wave3SliceHarness(); string source=CookedSet();var service=new FakePinning();
+        var req=new NativePublishRequest(NativePackage.Marketplace,new(PublicTarget.OpenSea),h.PathTo("approved"));
+        var plan=await MarketplaceUpload.PlanNativeAsync(source,req,service);var token=plan.Approve(plan.DisclosureDigest);
+        Assert.Equal(0,service.Probes);Assert.Empty(service.Pins);
+        var other=new FakePinning();
+        await Assert.ThrowsAsync<InvalidDataException>(()=>MarketplaceUpload.UploadNativeAsync(plan,token,other));
+        Assert.Equal(0,other.Probes);
+        Directory.CreateDirectory(req.Destination);File.WriteAllText(Path.Combine(req.Destination,"mine"),"intact");
+        await Assert.ThrowsAsync<InvalidDataException>(()=>MarketplaceUpload.UploadNativeAsync(plan,token,service));
+        Assert.Equal(0,service.Probes);Assert.Empty(service.Pins);Assert.Equal("intact",File.ReadAllText(Path.Combine(req.Destination,"mine")));
+    }
+
+    [Fact]
     public async Task A_cancel_stops_the_run()
     {
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            MarketplaceUpload.RunAsync(CookedSet(), Directory.CreateTempSubdirectory("nfty-up-out-").FullName,
+            Approved(CookedSet(), Directory.CreateTempSubdirectory("nfty-up-out-").FullName,
                 Drop(), new FakePinning(), cancellationToken: cts.Token));
     }
 
@@ -212,7 +231,7 @@ public class MarketplaceUploadTests
         using var cts = new CancellationTokenSource();
         var pinning = new FakePinning { CancelAt = (2, cts) };   // the art pins, then the next pin is stopped
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            MarketplaceUpload.RunAsync(CookedSet(), Directory.CreateTempSubdirectory("nfty-up-out-").FullName,
+            Approved(CookedSet(), Directory.CreateTempSubdirectory("nfty-up-out-").FullName,
                 Drop(), pinning, cancellationToken: cts.Token));
 
         Assert.Single(pinning.Pins);
@@ -223,7 +242,7 @@ public class MarketplaceUploadTests
     public async Task A_finished_upload_unpins_nothing()
     {
         var pinning = new FakePinning();
-        await MarketplaceUpload.RunAsync(CookedSet(), Directory.CreateTempSubdirectory("nfty-up-out-").FullName,
+        await Approved(CookedSet(), Directory.CreateTempSubdirectory("nfty-up-out-").FullName,
             Drop(), pinning);
         Assert.Empty(pinning.Removed);
     }

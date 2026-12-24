@@ -107,9 +107,9 @@ public class AsyncIoTests
     public async Task Future_schema_version_is_rejected_by_the_async_reader()
     {
         var path = Path.Combine(TempDir(), "future.igt");
-        var ing = Ingredient();
+        using var ing = Ingredient();
         var future = ing.Manifest with { SchemaVersion = Schema.Current + 1 };
-        IngredientArchive.Write(path, future, ing.VariantImages, DepthMaps.None);
+        RawArchiveFixture.Write(path, future);
 
         await Assert.ThrowsAsync<UnsupportedSchemaVersionException>(
             () => IngredientArchive.ReadAsync(path));
@@ -121,15 +121,13 @@ public class AsyncIoTests
         var dir = TempDir();
         var cbk = Path.Combine(dir, "VaporPets.cbk");
         CookBookArchive.Write(cbk, BookManifest(), new[] { Recipe() });
-        var book = CookBookArchive.Read(cbk);
+        using var book = CookBookArchive.Read(cbk);
 
         var syncDir = Path.Combine(dir, "sync");
         var asyncDir = Path.Combine(dir, "async");
 
-        using (var a = Generator.Generate(book, new GenerateOptions(2, "seed-1")))
-            SetWriter.Write(a, syncDir, pack: false);
-        using (var b = Generator.Generate(book, new GenerateOptions(2, "seed-1")))
-            await SetWriter.WriteAsync(b, asyncDir, pack: false);
+        SetWriter.CookCurrent(cbk,new GenerateOptions(2,"seed-1"),syncDir);
+        await SetWriter.CookCurrentAsync(cbk,new GenerateOptions(2,"seed-1"),asyncDir);
 
         Assert.Equal(
             File.ReadAllText(Path.Combine(syncDir, "set.json")),
@@ -148,11 +146,10 @@ public class AsyncIoTests
         var dir = TempDir();
         var cbk = Path.Combine(dir, "VaporPets.cbk");
         CookBookArchive.Write(cbk, BookManifest(), new[] { Recipe() });
-        var book = CookBookArchive.Read(cbk);
+        using var book = CookBookArchive.Read(cbk);
 
         var seen = new List<WriteProgress>();
-        using var set = Generator.Generate(book, new GenerateOptions(2, "seed-1"));
-        await SetWriter.WriteAsync(set, Path.Combine(dir, "out"), pack: false,
+        await SetWriter.CookCurrentAsync(cbk,new GenerateOptions(2,"seed-1"),Path.Combine(dir, "out"),
             progress: new InlineProgress<WriteProgress>(seen.Add));
 
         Assert.Equal(new[] { 1, 2 }, seen.Select(p => p.Completed));
@@ -165,17 +162,14 @@ public class AsyncIoTests
         var dir = TempDir();
         var cbk = Path.Combine(dir, "VaporPets.cbk");
         CookBookArchive.Write(cbk, BookManifest(), new[] { Recipe() });
-        var book = CookBookArchive.Read(cbk);
+        using var book = CookBookArchive.Read(cbk);
         var outDir = Path.Combine(dir, "out");
 
-        using (var set = Generator.Generate(book, new GenerateOptions(2, "seed-1")))
-            SetWriter.Write(set, outDir, pack: false);
-
-        var async = await SetWriter.ReadExistingAsync(outDir);
-        var sync = SetWriter.ReadExisting(outDir);
-
-        Assert.Equal(sync.NextNumber, async.NextNumber);
-        Assert.Equal(sync.Dnas.OrderBy(d => d), async.Dnas.OrderBy(d => d));
+        SetWriter.CookCurrent(cbk,new GenerateOptions(2,"seed-1"),outDir);
+        using var async = await SetReader.ReadCurrentAsync(outDir);
+        using var sync = SetReader.ReadCurrent(outDir);
+        Assert.Equal(sync.Manifest.Count+1, async.Manifest.Count+1);
+        Assert.Equal(sync.Items.Select(i=>i.Dna), async.Items.Select(i=>i.Dna));
     }
 
     [Fact]
@@ -184,13 +178,14 @@ public class AsyncIoTests
         var dir = TempDir();
         var cbk = Path.Combine(dir, "VaporPets.cbk");
         CookBookArchive.Write(cbk, BookManifest(), new[] { Recipe() });
-        var book = CookBookArchive.Read(cbk);
+        using var book = CookBookArchive.Read(cbk);
         var outDir = Path.Combine(dir, "out");
 
-        using (var set = Generator.Generate(book, new GenerateOptions(1, "seed-1")))
-            await SetWriter.WriteAsync(set, outDir, pack: true);
+        await SetWriter.CookCurrentAsync(cbk,new GenerateOptions(1,"seed-1"),outDir);
+        string packed=Path.Combine(dir,"out.set");
+        await SetWriter.PackCurrentAsync(outDir,packed);
 
-        using var zip = System.IO.Compression.ZipFile.OpenRead(Path.Combine(outDir, "out.set"));
+        using var zip = System.IO.Compression.ZipFile.OpenRead(packed);
         Assert.Contains(zip.Entries, e => e.FullName.EndsWith("set.json"));
         Assert.Contains(zip.Entries, e => e.FullName.EndsWith("0001.png"));
     }

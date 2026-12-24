@@ -106,10 +106,9 @@ internal static class RisePages
     {
         var (s, path) = RiseFixtures.OnDisk(RiseFixtures.ChestBook(PaintedOak()));
         var setDir = Path.Combine(Path.GetDirectoryName(path)!, "Chest Set");
-        using (var cooked = Generator.Generate(s.Current!, new GenerateOptions(60, "launch", EnforceUniqueDna: false)))
-            SetWriter.Write(cooked, setDir, pack: false);
+        SetWriter.CookCurrent(s.SourcePath!, new GenerateOptions(60, "launch", EnforceUniqueDna: false), setDir);
         s.Dispose();
-        var set = SetReader.Read(setDir);
+        var set = SetReader.ReadCurrent(setDir);
         var src = new SetRiseSource(set, set.Items[0].Number, () => Array.Empty<string>(), new ImageBridge());
         return (Vm(src), set);
     }
@@ -180,10 +179,9 @@ internal static class RisePages
     {
         var (s, dir) = DemoSession();
         var setDir = Path.Combine(dir, "Chest Demo Set");
-        using (var cooked = Generator.Generate(s.Current!, new GenerateOptions(60, "explore")))
-            SetWriter.Write(cooked, setDir, pack: false);
+        SetWriter.CookCurrent(s.SourcePath!, new GenerateOptions(60, "explore"), setDir);
         s.Dispose();
-        var set = SetReader.Read(setDir);
+        var set = SetReader.ReadCurrent(setDir);
         var src = new SetRiseSource(set, set.Items[0].Number, () => Array.Empty<string>(), new ImageBridge());
         return (Vm(src), set);
     }
@@ -221,37 +219,14 @@ internal static class RisePages
         return Vm(PictureRiseSource.Open(path, new ImageBridge(), () => System.Threading.Tasks.Task.FromResult<string?>(null)));
     }
 
-    /// <summary>A sealed Set: viewable, and refusing every export.</summary>
-    internal static (RiseViewModel Vm, IDisposable Owner) SealedSetVm()
+    /// <summary>A real modeled current Set published as a view-only public critique. It has no private Rise source.</summary>
+    internal static async Task<Nfty.App.Viewer.GallerySubject> SealedGallery()
     {
-        var ids = new[] { "a", "b", "c", "d" };
-        var ing = new LoadedIngredient
-        {
-            Manifest = new IngredientManifest("bg", "Background", LayerKind.Custom, null,
-                ids.Select(v => new Variant(v, v.ToUpperInvariant(), 1)).ToList()),
-            VariantImages = ids.ToDictionary(v => v, v => new Image<Rgba32>(4, 4, new Rgba32((byte)v[0], 2, 3, 255))),
-        };
-        using var book = new LoadedCookBook
-        {
-            Manifest = new CookBookManifest("cb", "Chest Demo", new Dimensions(4, 4),
-                new Collection("Chest Demo", "d", "CHST"), new Dictionary<string, double> { ["chest"] = 100 }),
-            Recipes = new[]
-            {
-                new LoadedRecipe
-                {
-                    Manifest = new RecipeManifest("chest", "Chest", new[] { "bg" }, Array.Empty<IncompatibilityRule>()),
-                    Ingredients = new[] { ing },
-                },
-            },
-        };
-        var dir = Path.Combine(Directory.CreateTempSubdirectory("nfty-seal-").FullName, "Chest Demo");
-        using (var cooked = Generator.Generate(book, new GenerateOptions(4, "launch")))
-            SetWriter.Write(cooked, dir, pack: false);
-        var outDir = Directory.CreateTempSubdirectory("nfty-tin-").FullName;
-        var result = SetExporter.Export(dir, outDir, ExportOptions.For(ExportPreset.SealedCritique), passphrase: Pass);
-        var set = SealedSetReader.Open(result.Path, Pass);
-        var src = new SetRiseSource(set, set.Items[0].Number, null, new ImageBridge());
-        return (Vm(src), set);
+        const string pass = "local-visual-review-test";
+        string dir = CurrentSetFixtures.FreshDestination();
+        using var book = RiseFixtures.ChestBook(PaintedOak(), withGhost: false);
+        CurrentSetFixtures.Cook(book, new GenerateOptions(4, "launch", EnforceUniqueDna: false), dir, models: true);
+        return await CurrentSetFixtures.OpenCritique(await CurrentSetFixtures.SealCritique(dir, pass), pass);
     }
 
     /// <summary>Shows a page in a themed window of the given size and lets layout settle.</summary>

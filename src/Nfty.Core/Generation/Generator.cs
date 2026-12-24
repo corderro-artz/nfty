@@ -1,6 +1,8 @@
 using System.Numerics;
 using Nfty.Core.Formats;
 using Nfty.Core.Imaging;
+using Nfty.Core.Items;
+using Nfty.Core.Stats;
 using Nfty.Core.Model;
 using Nfty.Ticket;
 using SixLabors.ImageSharp;
@@ -170,10 +172,11 @@ public static class Generator
     /// </summary>
     /// <param name="book">The cookbook.</param>
     /// <param name="opts">The run's options.</param>
+    /// <param name="native">Internal saved-snapshot cook; public commands otherwise retain their rich-input refusal.</param>
     /// <returns>The recipes by id (for resolving a ticket's ids to images), and the prepared Menu
     /// this run rolls through.</returns>
     private static (IReadOnlyDictionary<string, LoadedRecipe> ById, PreparedMenu Menu)
-        Prepare(LoadedCookBook book, GenerateOptions opts)
+        Prepare(LoadedCookBook book, GenerateOptions opts, bool native = false)
     {
         // Count is a per-run parameter, not a property of the book, so it is checked here rather
         // than in Validator — but it must still be checked before any rolling/decoding/output
@@ -184,9 +187,18 @@ public static class Generator
             throw new InvalidOperationException(
                 $"Asset count must be positive, but {opts.Count} was requested.");
 
+        if (native)
+        {
+            // The saved marker authenticates manifest state. Caller must retain sole custody of
+            // decoded pixels until completion; final path-based facade opens a fresh archive.
+            try { SelectionValidator.Pin(book, book.SourceSha256); }
+            catch (ItemFault) { throw new InvalidDataException("Native cook requires a verified saved archive snapshot."); }
+        }
         var problems = Validator.Validate(book);
         if (problems.Count > 0)
             throw new InvalidOperationException("Invalid cookbook:\n" + string.Join("\n", problems));
+
+        if (!native) AuthoringContract.Require(book.Manifest, book.Recipes);
 
         var recipeById = Lookup.ById(book.Recipes, r => r.Manifest.Id);
         if (opts.RecipeId is not null && !recipeById.ContainsKey(opts.RecipeId))
@@ -275,6 +287,24 @@ public static class Generator
         }
     }
 
+    // Trusted private cook only. Pin to the archive-issued snapshot before reading pixels or metadata.
+    // Plan and price the book once, after which each real accepted ticket is resolved without reroll.
+    internal static IEnumerable<GeneratedAsset> GenerateNativeStreaming(LoadedCookBook book, GenerateOptions options, CancellationToken ct = default,
+        IReadOnlyList<string>? existingDnas = null, int startNumber = 1) =>
+        PrepareNativeCook(book,options,existingDnas,startNumber,ct).Assets;
+
+    internal static (IEnumerable<GeneratedAsset> Assets, PreparedItemResolver Resolver, NativeRateCalculator Rates)
+        PrepareNativeCook(LoadedCookBook book, GenerateOptions options,IReadOnlyList<string>? existingDnas,int startNumber,CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var (recipes, menu) = Prepare(book, options, native: true);
+        var graph = PeekedCookBook.Of(book);
+        var prepared = ItemResolver.Prepare(graph, ct);
+        if (prepared.Result is null) throw new InvalidDataException(string.Join("; ", prepared.Diagnostics));
+        var calculator = new NativeRateCalculator(graph, options.EnforceUniqueDna, options.RecipeId, cancellationToken: ct);
+        return (Stream(book, options, recipes, menu, existingDnas, startNumber, null, ct, prepared.Result, calculator),prepared.Result,calculator);
+    }
+
     private static IEnumerable<GeneratedAsset> Stream(
         LoadedCookBook book,
         GenerateOptions opts,
@@ -283,10 +313,11 @@ public static class Generator
         IReadOnlyList<string>? existingDnas,
         int startNumber,
         IProgress<GenerationProgress>? progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, PreparedItemResolver? resolver = null, NativeRateCalculator? rates = null)
     {
         var ingByRecipe = IngredientsByRecipe(recipeById);
         int done = 0;
+        var accept = resolver?.PrepareAccepted(opts.RecipeId is not null,cancellationToken);
 
         foreach (var (ticket, number) in Rolls(book, opts, menu, existingDnas, startNumber, cancellationToken))
         {
@@ -296,6 +327,11 @@ public static class Generator
                 Parallelism.Sequential.ImageConfiguration(insideParallelBody: false));
             try
             {
+                if (accept is not null)
+                {
+                    var (rows,facts) = accept(ticket,cancellationToken);
+                    asset.Native = new(ticket,rows,facts,rates!);
+                }
                 progress?.Report(new GenerationProgress(++done, opts.Count));
             }
             catch
@@ -391,6 +427,34 @@ public static class Generator
             ? $"recipe '{recipeIds[0]}'"
             : "recipes " + string.Join(", ", recipeIds.Select(r => $"'{r}'"));
 
+    // A preview has no Set number. Rebuild the ticket from the pinned book so that
+    // caller-supplied appearance settings can never override an ingredient's model.
+    internal static GeneratedAsset RenderSelection(LoadedCookBook book, ItemSelectionRequest request,
+        CancellationToken ct = default, bool forcedRecipe = false)
+    {
+        var preview = ItemResolver.Preview(book, request, cancellation: ct, forcedRecipe: forcedRecipe);
+        if (preview.Result is null)
+        {
+            var error = preview.Diagnostics.First();
+            throw new InvalidDataException($"{error.Code} at {error.Owner} {error.Path}: {error.Message}");
+        }
+        var recipe = book.Recipes.Single(r => r.Manifest.Id == request.RecipeId);
+        var ingredients = recipe.Ingredients.ToDictionary(i => i.Manifest.Id, StringComparer.Ordinal);
+        var layers = new List<TicketLayer>();
+        foreach (var selection in request.Layers)
+        {
+            if (selection.VariantId is not { } variant) continue;
+            var ingredient = ingredients[selection.IngredientId].Manifest;
+            var color = ingredient.Colorization;
+            layers.Add(new(ingredient.Id, variant, selection.ExactH, selection.ExactS, color?.Model,
+                ingredient.Kind, color?.HueQuantize ?? 0, color?.SatQuantize ?? 0));
+        }
+        var ticket = new AssetTicket(AssetTicket.ComputeDna(request.RecipeId, layers), request.RecipeId, layers);
+        ct.ThrowIfCancellationRequested();
+        return Render(CookBookCanvas.Of(book.Manifest, recipe.Manifest), recipe, ingredients, ticket, 0,
+            Parallelism.Default.ImageConfiguration(insideParallelBody: false));
+    }
+
     /// <summary>
     /// The render phase: no RNG, only pixels. Resolves a ticket's ids to the recipe's decoded
     /// images, colorizes Dynamic/Static layers with the ticket's rolled (H,S), composites Custom
@@ -442,8 +506,8 @@ public static class Generator
                 // from the ticket, because a wire ticket's kind and model are not covered by
                 // Dna.Compute and a tampered ticket could otherwise keep its provable identity while
                 // rendering different pixels (see Plating.Plate's own remarks). That risk does not
-                // exist here: this ticket was produced IN-PROCESS, earlier in this same Generate
-                // call, by Ticketer rolling this exact LoadedCookBook (via MenuProjection) - there is
+                // exist here: this ticket was produced in-process by Ticketer or rebuilt
+                // by RenderSelection from this exact LoadedCookBook. There is
                 // no wire, no second party and no chance the ticket disagrees with the book it came
                 // from. This is the one sanctioned exemption from that rule, not a second copy of the
                 // mistake it guards against.

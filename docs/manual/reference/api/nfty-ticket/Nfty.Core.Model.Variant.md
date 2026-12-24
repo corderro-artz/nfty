@@ -34,6 +34,14 @@ public string Id { get; init; }
 
 Stable identifier, unique within its Ingredient. Becomes the variant's PNG entry name inside the archive, and is what the DNA records.
 
+### ItemMetadata { #p-itemmetadata }
+
+```csharp
+public ItemMetadataBlock? ItemMetadata { get; init; }
+```
+
+Optional item component authoring declarations. Never part of rolling, DNA or pixels.
+
 ### Name { #p-name }
 
 ```csharp

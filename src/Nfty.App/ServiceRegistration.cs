@@ -123,7 +123,8 @@ public static class ServiceRegistration
             bookCandidates: () => BookCandidates(sp),
             community: sp.GetRequiredService<Func<CommunityViewModel>>(),
             communityCache: sp.GetRequiredService<ICommunityCache>(),
-            communitySeen: sp.GetRequiredService<ICommunitySeen>()));
+            communitySeen: sp.GetRequiredService<ICommunitySeen>(),
+            publishing: sp.GetRequiredService<IPublishingSettings>()));
 
         services.AddSingleton<Func<LoadedIngredient, LoadedRecipe, LoadedCookBook, Func<bool>, IngredientEditorViewModel>>(sp =>
             (ing, recipe, book, isEditing) => RememberOnSave(sp, new IngredientEditorViewModel(ing, recipe, book,
@@ -194,7 +195,7 @@ public static class ServiceRegistration
                 sp.GetRequiredService<IFilePickerService>(),
                 sp.GetRequiredService<IFolderRevealer>(),
                 sp.GetRequiredService<IDialogService>(),
-                sp.GetRequiredService<IParallelismSetting>()));
+                sp.GetRequiredService<IParallelismSetting>(), sourcePath: sp.GetRequiredService<ICookBookSession>().SourcePath));
 
         services.AddSingleton<Func<LoadedCookBook, ExplorerViewModel>>(sp =>
             book => WithViewer(sp, new ExplorerViewModel(book,
@@ -236,7 +237,8 @@ public static class ServiceRegistration
             threads: sp.GetRequiredService<IParallelismSetting>(),
             publishing: sp.GetRequiredService<IPublishingSettings>(),
             clipboard: sp.GetRequiredService<IClipboardService>(),
-            shareCard: sp.GetRequiredService<Func<ShareSource, ShareDialogViewModel>>())));
+            shareCard: sp.GetRequiredService<Nfty.Core.Publish.Community.CommunityEndpoints>().SubmissionsEnabled
+                ? sp.GetRequiredService<Func<ShareSource, ShareDialogViewModel>>() : null)));
 
         // The community share card. Connect GitHub… opens Settings on its PUBLISHING page, where the
         // device flow lives, so there is one place the account is connected. The run itself is
@@ -355,7 +357,7 @@ public static class ServiceRegistration
         try
         {
             set = await BusyViewModel.RunAsync(dialogs, "Opening Set", "Unpacking…",
-                (busy, ct) => SetReader.ReadAsync(path, ct, par, busy.Counting("assets")), cancellable: true);
+                (busy, ct) => SetReader.ReadCurrentAsync(path, ct), cancellable: true);
         }
         catch (OperationCanceledException) { return; }
         catch (Exception ex)

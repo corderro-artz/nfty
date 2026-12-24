@@ -59,10 +59,9 @@ public class ModalFitTests
 
     private static LoadedSet CookedSet(out string dir)
     {
-        dir = Directory.CreateTempSubdirectory().FullName;
-        using var set = Generator.Generate(CoreTestBook.Tiny(), new GenerateOptions(2, "seed1"));
-        SetWriter.Write(set, dir, pack: false);
-        return SetReader.Read(dir);
+        dir = CurrentSetFixtures.FreshDestination();
+        CurrentSetFixtures.Tiny(new GenerateOptions(2, "seed1"), dir);
+        return SetReader.ReadCurrent(dir);
     }
 
     [AvaloniaTheory]
@@ -144,13 +143,12 @@ public class ModalFitTests
         using var browser = new SetBrowserViewModel(loaded);
         using var ins = new SetInspectViewModel(browser.Items, 0, new FilePickerService(),
             new DialogService(), new StatusService());
-        var export = new ExportDialogViewModel(VisualCapture.ExportCaptureSet(),
-            new FilePickerService(), new NoopFolderRevealer(), new FakeDialogs()) { IsSealed = true };
+        using var export=new PublicationRig();
         try
         {
             Control view = which == "inspector"
                 ? new Views.SetInspectView { DataContext = ins }
-                : new Views.ExportDialogView { DataContext = export };
+                : new Views.ItemMetadataDialogView { DataContext = export.Vm };
 
             // The page area at the app's own minimum, which is the tightest it ever gets.
             var window = new Window

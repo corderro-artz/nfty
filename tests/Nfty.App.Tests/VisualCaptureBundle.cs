@@ -29,19 +29,11 @@ public partial class VisualCapture
         string work = Directory.CreateTempSubdirectory("nfty-capture-bundle-").FullName;
         string book = DemoCookBook.WriteTo(work);
         string setDir = Path.Combine(work, "Chest Demo");
-        using (var loaded = CookBookArchive.Read(book))
+        SetWriter.CookCurrent(book, new GenerateOptions(24, "launch"), setDir);
+        string bundle = await BundleGalleryTests.Export(setDir, BundleGalleryTests.MarketplaceOptions() with
         {
-            using var set = Generator.Generate(loaded, new GenerateOptions(24, "launch"));
-            SetWriter.Write(set, setDir, pack: false);
-        }
-        string bundle = SetExporter.Export(setDir, Path.Combine(work, "upload"),
-            ExportOptions.For(ExportPreset.Marketplace) with
-            {
-                Shape = ExportShape.Folder, ImageBaseUri = "ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi/",
-                TokenNaming = TokenNaming.TokenId, RoyaltyPercent = 5,
-                FeeRecipient = "0x1234567890abcdef1234567890ABCDEF12345678",
-                ExternalLink = "https://chests.example/",
-            }).Path;
+            ImageBaseUri = "ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi/"
+        });
 
         foreach (var variant in Themes)
         {

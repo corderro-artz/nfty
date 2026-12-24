@@ -1,3 +1,4 @@
+using Avalonia;
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -45,6 +46,7 @@ public class ExportUploadTests
         public async Task<string> AddFolderAsync(string folder, string label, IProgress<PinProgress>? progress = null,
             CancellationToken cancellationToken = default)
         {
+            if (!reachable) throw new IOException("Local test pinning provider is not reachable.");
             if (gate is not null) await gate.Task.WaitAsync(cancellationToken);
             Labels.Add(label);
             return $"bafyfake{Labels.Count}000000000000000000";
@@ -65,170 +67,79 @@ public class ExportUploadTests
     internal static PublishingSettingsService Publishing(IPinningService pinning) =>
         new(StateStore.InMemory(), new InMemorySecretStore(), (_, _, _) => pinning);
 
-    private static ExportDialogViewModel Dialog(IPinningService pinning, string outDir, NoopClipboardService? clipboard = null)
+    [AvaloniaFact]
+    public async Task A_connected_provider_uploads_only_after_review_then_shows_resolved_addresses()
     {
-        var vm = new ExportDialogViewModel(VisualCapture.ExportCaptureSet(), new FixedFolder(outDir),
-            new NoopFolderRevealer(), new FakeDialogs(), publishing: Publishing(pinning), clipboard: clipboard);
-        vm.ApplyPresetCommand.Execute(vm.Presets.Single(p => p.Preset == ExportPreset.Marketplace));
-        vm.TokenIdNames = true;
-        vm.Packed = false;
-        vm.Tab = ExportTab.Upload;
-        return vm;
+        var fake=new FakePinning(true);using var r=new PublicationRig(publishing:Publishing(fake));r.Vm.Upload=true;
+        await r.Review();Assert.Empty(fake.Labels);Assert.Contains("PUBLIC UPLOAD",r.Vm.Disclosure);
+        Assert.Contains(fake.Provider,r.Vm.Disclosure);await r.Vm.ExportCommand.ExecuteAsync(null);
+        Assert.Equal(2,fake.Labels.Count);Assert.Contains("ipfs://bafyfake2",r.Vm.Disclosure);
+        Assert.Contains("collection.json",r.Vm.Disclosure);
+        var row=File.ReadAllText(Path.Combine(r.Output,"metadata","0001.json"));Assert.Contains("ipfs://bafyfake1",row);
+        Assert.DoesNotContain("approved-image-directory",row);
     }
 
     [AvaloniaFact]
-    public async Task A_connected_provider_uploads_and_shows_the_contract_addresses()
+    public async Task Resolved_metadata_reflects_the_actual_model_and_no_undisclosed_private_bytes()
     {
-        var outDir = Directory.CreateTempSubdirectory("nfty-upload-").FullName;
-        var pin = new FakePinning(true);
-        var clipboard = new NoopClipboardService();
-        var vm = Dialog(pin, outDir, clipboard);
-        await vm.PendingUploadCheck;
-
-        Assert.True(vm.IsUploadConnected);
-        Assert.Equal("", vm.UploadProblem);
-        Assert.True(vm.UploadCommand.CanExecute(null));
-
-        await vm.UploadCommand.ExecuteAsync(null);
-
-        Assert.True(vm.IsDone);
-        Assert.True(vm.HasUploadResult);
-        Assert.Equal("ipfs://bafyfake2000000000000000000/", vm.UploadBaseUri);
-        Assert.Equal("ipfs://bafyfake2000000000000000000/collection.json", vm.UploadContractUri);
-        Assert.Equal("ipfs://bafyfake1000000000000000000/", vm.UploadImagesUri);
-        Assert.Equal(["-images", "-metadata"], pin.Labels.Select(l => l[l.LastIndexOf('-')..]));
-
-        // The local export carries the uploaded address.
-        var meta = Directory.EnumerateFiles(Path.Combine(vm.OutputPath, "metadata")).Order(StringComparer.Ordinal).First();
-        using var doc = JsonDocument.Parse(File.ReadAllText(meta));
-        Assert.StartsWith("ipfs://bafyfake1000000000000000000/", doc.RootElement.GetProperty("image").GetString(), StringComparison.Ordinal);
-
-        await vm.CopyCommand.ExecuteAsync(vm.UploadBaseUri);
-        Assert.Equal(vm.UploadBaseUri, clipboard.Last);
-    }
-
-    private static ExportDialogViewModel ModeledMarketplace()
-    {
-        var vm = new ExportDialogViewModel(VisualCapture.ExportCaptureSet(withModels: true), new FixedFolder("x"),
-            new NoopFolderRevealer(), new FakeDialogs(), publishing: Publishing(new FakePinning(true)));
-        vm.ApplyPresetCommand.Execute(vm.Presets.Single(p => p.Preset == ExportPreset.Marketplace));
-        return vm;
+        var fake=new FakePinning(true);using var r=new PublicationRig(models:true,publishing:Publishing(fake));r.Vm.Upload=true;
+        await r.Review();Assert.Contains("models/0001.glb",r.Vm.Entries);await r.Vm.ExportCommand.ExecuteAsync(null);
+        Assert.Equal(3,fake.Labels.Count);var token=File.ReadAllText(Path.Combine(r.Output,"metadata","0001.json"));
+        Assert.Contains("ipfs://bafyfake2",token);Assert.DoesNotContain("approved-model-directory",token);
+        Assert.DoesNotContain("dna",token,StringComparison.OrdinalIgnoreCase);Assert.False(File.Exists(Path.Combine(r.Output,"set.json")));
+        Assert.Empty(r.Vm.Content);Assert.False(r.Vm.Reviewed);
     }
 
     [AvaloniaFact]
-    public async Task After_an_upload_the_manifest_describes_what_was_written_and_empty_rows_cannot_be_copied()
+    public async Task The_dialog_words_its_public_disclosure_without_command_line_flags()
     {
-        var vm = Dialog(new FakePinning(true), Directory.CreateTempSubdirectory("nfty-upload-").FullName);
-        await vm.PendingUploadCheck;
-
-        // Before the run, on UPLOAD, "will do" notes are not warnings: none of them is listed.
-        Assert.DoesNotContain(vm.Consequences, c => c.Contains("relative", StringComparison.Ordinal));
-        Assert.DoesNotContain(vm.Consequences, c => c.Contains("no image", StringComparison.Ordinal));
-        Assert.DoesNotContain(vm.Consequences, c => c.Contains('<'));
-        Assert.Contains("token id", vm.UploadChoicesNote, StringComparison.Ordinal);
-
-        await vm.UploadCommand.ExecuteAsync(null);
-
-        // After it, the plan is made from the addresses the upload gave: nothing stale is left.
-        vm.Tab = ExportTab.Contents;
-        Assert.DoesNotContain(vm.Consequences, c => c.Contains("relative", StringComparison.Ordinal));
-        Assert.DoesNotContain(vm.Consequences, c => c.Contains("no image", StringComparison.Ordinal));
-        Assert.DoesNotContain(vm.Consequences, c => c.Contains("--", StringComparison.Ordinal));
-
-        // This Set has no models: the row says none, and has nothing to copy. The contract row has one.
-        Assert.False(vm.HasUploadModels);
-        Assert.True(vm.HasUploadContract);
+        using var r=new PublicationRig(publishing:Publishing(new FakePinning(true)));r.Vm.Upload=true;await r.Review();
+        Assert.Contains("PUBLIC UPLOAD",r.Vm.Disclosure);Assert.Contains("IPFS",r.Vm.Disclosure);
+        Assert.DoesNotContain("--",r.Vm.Disclosure);Assert.DoesNotContain("passphrase",r.Vm.Content,StringComparison.OrdinalIgnoreCase);
     }
 
     [AvaloniaFact]
-    public void The_dialog_words_its_warnings_with_field_names_not_flags()
+    public async Task An_unreachable_provider_cannot_write_a_local_success_or_invent_addresses()
     {
-        var vm = new ExportDialogViewModel(VisualCapture.ExportCaptureSet(), new FixedFolder("x"),
-            new NoopFolderRevealer(), new FakeDialogs());
-        Assert.NotEmpty(vm.Consequences);
-        Assert.DoesNotContain(vm.Consequences, c => c.Contains("--", StringComparison.Ordinal));
-        Assert.Contains(vm.Consequences, c => c.Contains("Image base URI", StringComparison.Ordinal));
+        var fake=new FakePinning(false);using var r=new PublicationRig(publishing:Publishing(fake));r.Vm.Upload=true;
+        await r.Review();Assert.Empty(fake.Labels);await r.Vm.ExportCommand.ExecuteAsync(null);
+        Assert.False(Directory.Exists(r.Output));Assert.Empty(fake.Labels);Assert.DoesNotContain("ipfs://bafy",r.Vm.Disclosure);
+        Assert.False(r.Vm.Status.EndsWith("complete.",StringComparison.Ordinal));
     }
 
     [AvaloniaFact]
-    public async Task An_unreachable_provider_disables_Upload_and_says_what_to_start()
+    public async Task Private_packages_cannot_be_sent_even_when_a_prior_marketplace_review_existed()
     {
-        var vm = Dialog(new FakePinning(false), Directory.CreateTempSubdirectory().FullName);
-        await vm.PendingUploadCheck;
-
-        Assert.False(vm.IsUploadConnected);
-        Assert.False(vm.UploadCommand.CanExecute(null));
-        Assert.Contains("Start IPFS Desktop or Kubo", vm.UploadProblem, StringComparison.Ordinal);
+        var fake=new FakePinning(true);using var r=new PublicationRig(publishing:Publishing(fake));r.Vm.Upload=true;await r.Review();
+        r.Vm.Package=Nfty.Core.Publish.NativePackage.GamePack;Assert.False(r.Vm.CanUpload);Assert.False(r.Vm.Upload);
+        await r.Vm.ExportCommand.ExecuteAsync(null);Assert.Empty(fake.Labels);Assert.Empty(Directory.GetFileSystemEntries(r.Out));
     }
 
     [AvaloniaFact]
-    public async Task What_cannot_be_uploaded_is_refused_in_Cores_words()
+    public async Task A_running_upload_can_be_canceled_and_leaves_no_new_files()
     {
-        var vm = Dialog(new FakePinning(true), Directory.CreateTempSubdirectory().FullName);
-        await vm.PendingUploadCheck;
-        vm.OpenSeaMetadata = false;
-        Assert.Equal(MarketplaceUpload.Problem(ExportOptions.For(ExportPreset.Marketplace) with { OpenSeaMetadata = false }),
-            vm.UploadProblem);
-        Assert.False(vm.UploadCommand.CanExecute(null));
+        var gate=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dialogs=new FakeDialogs();var fake=new FakePinning(true,gate);using var r=new PublicationRig(publishing:Publishing(fake),dialogs:dialogs);
+        var marker=Path.Combine(r.Out,"keep.txt");File.WriteAllText(marker,"original");r.Vm.Upload=true;await r.Review();
+        var run=r.Vm.ExportCommand.ExecuteAsync(null);await Until(()=>dialogs.Active is BusyViewModel);
+        var busy=Assert.IsType<BusyViewModel>(dialogs.Active);Assert.True(busy.CanCancel);await busy.CancelAndWaitAsync();await run;
+        Assert.False(Directory.Exists(r.Output));Assert.Equal("original",File.ReadAllText(marker));Assert.Empty(fake.Labels);
     }
 
     [AvaloniaFact]
-    public async Task A_running_upload_is_busy_to_the_close_guard_and_cancels()
+    public async Task The_footer_action_tracks_local_or_remote_approval_without_resizing_the_card()
     {
-        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var vm = Dialog(new FakePinning(true, gate), Directory.CreateTempSubdirectory().FullName);
-        await vm.PendingUploadCheck;
-
-        var run = vm.UploadCommand.ExecuteAsync(null);
-        await Until(() => vm.IsRunning);
-
-        Assert.True(vm.IsBusy);
-        Assert.False(await vm.ConfirmLeaveAsync());
-        vm.CancelCommand.Execute(null);
-        await run;
-
-        Assert.False(vm.IsRunning);
-        Assert.False(vm.IsDone);
-        Assert.Contains("stays pinned", vm.PhaseText, StringComparison.Ordinal);
-    }
-
-    [AvaloniaFact]
-    public async Task The_footer_action_follows_the_page_and_the_card_keeps_its_height()
-    {
-        var vm = Dialog(new FakePinning(true), Directory.CreateTempSubdirectory().FullName);
-        // An address in the field, so no page carries the "links are relative" warnings: at this window
-        // those outgrow the manifest's reserved height on every page, which clamps the card and hides
-        // a height change behind the clamp. Without them the card is free to grow, so equal heights
-        // here mean the footer swap and the UPLOAD page really move nothing.
-        vm.ImageBaseUri = "ipfs://bafyexample/";
-        await vm.PendingUploadCheck;
-        var view = new Views.ExportDialogView { DataContext = vm };
-        var window = new Window
-        {
-            Content = view,
-            Width = ShellViewModel.MinWindowWidth / ShellViewModel.BaseScale,
-            Height = (ShellViewModel.MinWindowHeight - ShellViewModel.ChromeReserve) / ShellViewModel.BaseScale,
-        };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
-        try
-        {
-            var card = view.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("modal"));
-            var upload = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "UploadButton");
-            var export = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ExportButton");
-            Assert.True(upload.IsVisible);
-            Assert.False(export.IsVisible);
-            double uploadHeight = card.Bounds.Height;
-            string Rows() => string.Join(",", ((Grid)card.Child!).Children.Select(c => $"{c.GetType().Name}:{c.Bounds.Height:0.#}"));
-            string up = Rows();
-
-            vm.Tab = ExportTab.Contents;
-            Dispatcher.UIThread.RunJobs();
-            Assert.False(upload.IsVisible);
-            Assert.True(export.IsVisible);
-            Assert.True(card.Bounds.Height == uploadHeight, up + " vs " + Rows());
-        }
-        finally { window.Close(); }
+        using var r=new PublicationRig(publishing:Publishing(new FakePinning(true)));var(w,v)=r.Show(ShellViewModel.MinWindowWidth/ShellViewModel.BaseScale,
+            (ShellViewModel.MinWindowHeight-ShellViewModel.ChromeReserve)/ShellViewModel.BaseScale);
+        try{var card=v.GetVisualDescendants().OfType<Border>().First(b=>b.Classes.Contains("modal"));var height=card.Bounds.Height;
+            var button=v.GetVisualDescendants().OfType<Button>().Single(b=>ReferenceEquals(b.Command,r.Vm.ExportCommand));
+            var anchor=button.TranslatePoint(new Avalonia.Point(),v);var buttonHeight=button.Bounds.Height;
+            Assert.Equal("Approve and write",button.Content);r.Vm.Upload=true;Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Approve and upload",button.Content);Assert.Equal(height,card.Bounds.Height);
+            Assert.Equal(anchor,button.TranslatePoint(new Avalonia.Point(),v));Assert.Equal(buttonHeight,button.Bounds.Height);await r.Review();
+            Assert.True(button.Focusable);Assert.True(button.Focus());
+            Assert.True(button.IsEffectivelyEnabled);r.Vm.Upload=false;Dispatcher.UIThread.RunJobs();Assert.False(button.IsEffectivelyEnabled);}
+        finally{w.Close();}
     }
 
     [AvaloniaTheory]
@@ -236,40 +147,27 @@ public class ExportUploadTests
     [InlineData("unreachable")]
     [InlineData("running")]
     [InlineData("done")]
-    // The marketplace preset with no address yet, on CONTENTS: two link warnings in the manifest.
-    // Wrapped, they pushed the card past the window and every tab scrolled; one line each fits.
     [InlineData("contents")]
-    // The same with a Set that has models: a third link warning (models not linked) must not scroll it.
     [InlineData("contents-models")]
-    // A plain export that finished: the result line and path strip join the page.
     [InlineData("export-done")]
-    public async Task The_upload_page_never_scrolls_at_the_smallest_window(string state)
+    public async Task The_smallest_supported_window_keeps_review_and_approval_reachable(string state)
     {
-        ExportDialogViewModel vm = state switch
-        {
-            "done" => VisualCapture.UploadDone(new FakeDialogs()),
-            "contents-models" => ModeledMarketplace(),
-            _ => Dialog(new FakePinning(state != "unreachable"), Directory.CreateTempSubdirectory().FullName),
-        };
-        await vm.PendingUploadCheck;
-        if (state is "contents" or "contents-models") vm.Tab = ExportTab.Contents;
-        if (state == "export-done") { vm.Tab = ExportTab.Contents; vm.OutputPath = Path.Combine(Path.GetTempPath(), "Chest Demo.set"); vm.ResultText = "Exported 12 assets."; vm.IsDone = true; }
-        if (state == "running") { vm.IsRunning = true; vm.PhaseText = "Uploading images... 1.2 MB of 3.1 MB"; }
-        var view = new Views.ExportDialogView { DataContext = vm };
-        var window = new Window
-        {
-            Content = view,
-            Width = ShellViewModel.MinWindowWidth / ShellViewModel.BaseScale,
-            Height = (ShellViewModel.MinWindowHeight - ShellViewModel.ChromeReserve) / ShellViewModel.BaseScale,
-        };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
+        bool running=state=="running";var gate=running?new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously):null;
+        var fake=new FakePinning(state!="unreachable",gate);var dialogs=new FakeDialogs();
+        using var r=new PublicationRig(models:state=="contents-models",publishing:Publishing(fake),dialogs:dialogs);
+        r.Vm.Upload=state!="export-done";await r.Review();
+        Task? job=null;
+        if(state is "done" or "export-done" or "unreachable")await r.Vm.ExportCommand.ExecuteAsync(null);
+        if(running){job=r.Vm.ExportCommand.ExecuteAsync(null);await Until(()=>dialogs.Active is BusyViewModel);}
+        var(w,v)=r.Show(ShellViewModel.MinWindowWidth/ShellViewModel.BaseScale,(ShellViewModel.MinWindowHeight-ShellViewModel.ChromeReserve)/ShellViewModel.BaseScale);
         try
         {
-            var scroller = view.GetVisualDescendants().OfType<ScrollViewer>().First();
-            Assert.True(scroller.Extent.Height <= scroller.Viewport.Height + 0.5,
-                $"{state}: the body wants {scroller.Extent.Height:0} of {scroller.Viewport.Height:0}");
+            var button=v.GetVisualDescendants().OfType<Button>().Single(b=>ReferenceEquals(b.Command,r.Vm.ExportCommand));
+            var pos=button.TranslatePoint(new Avalonia.Point(),v);Assert.True(pos is {} pt && pt.X>=0 && pt.Y>=0 && pt.Y+button.Bounds.Height<=v.Bounds.Height+1);
+            Assert.True(button.IsEffectivelyVisible);Assert.Equal(r.Vm.WriteLabel,button.Content);
+            if(state=="unreachable"){Assert.False(Directory.Exists(r.Output));Assert.Empty(fake.Labels);}
+            if(state=="contents-models") Assert.Contains("models/0001.glb",r.Vm.Entries);
         }
-        finally { window.Close(); }
+        finally {w.Close();if(job is not null){gate!.TrySetResult();await job;}}
     }
 }

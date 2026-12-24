@@ -95,13 +95,16 @@ public class ArchiveReadDisposalTests
         VariantImages = new Dictionary<string, Image<Rgba32>> { ["x"] = new Image<Rgba32>(2, 2, new Rgba32(9, 9, 9, 255)) },
     };
 
+    private static byte[] RawIngredient(LoadedIngredient ingredient) => RawArchiveFixture.Bytes(ingredient.Manifest,
+        ingredient.VariantImages.Select(kv => ($"variants/{kv.Key}.png", ArchiveIo.EncodePng(kv.Value))).ToArray());
+
     private static void WriteRecipeWithMalformedSecondIngredient(string path)
     {
         var good = GoodIngredient("ing1");
         var bad = DuplicateIdIngredient("ing2");
-        RecipeArchive.Write(path,
+        RawArchiveFixture.Write(path,
             new RecipeManifest("cat", "Cat", new[] { "ing1", "ing2" }, Array.Empty<IncompatibilityRule>()),
-            new[] { good, bad });
+            ("ingredients/ing1.igt", RawIngredient(good)), ("ingredients/ing2.igt", RawIngredient(bad)));
         good.Dispose();
         bad.Dispose();
     }
@@ -148,7 +151,11 @@ public class ArchiveReadDisposalTests
             new Collection("VaporPets", "d", "VP"),
             new Dictionary<string, double> { ["r1"] = 1, ["r2"] = 1 });
 
-        CookBookArchive.Write(path, manifest, new[] { goodRecipe, badRecipe });
+        RawArchiveFixture.Write(path, manifest,
+            ("recipes/r1.rcp", RawArchiveFixture.Bytes(goodRecipe.Manifest,
+                ("ingredients/ing.igt", RawIngredient(goodRecipe.Ingredients[0])))),
+            ("recipes/r2.rcp", RawArchiveFixture.Bytes(badRecipe.Manifest,
+                ("ingredients/ing.igt", RawIngredient(badRecipe.Ingredients[0])))));
         goodRecipe.Dispose();
         badRecipe.Dispose();
     }
@@ -174,6 +181,40 @@ public class ArchiveReadDisposalTests
         int before = MemoryDiagnostics.TotalUndisposedAllocationCount;
         var ex = await Assert.ThrowsAsync<InvalidDataException>(() => CookBookArchive.ReadAsync(path));
         Assert.Contains("duplicate variant id", ex.Message);
+        Assert.Equal(before, MemoryDiagnostics.TotalUndisposedAllocationCount);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Missing_art_in_a_later_sibling_disposes_the_earlier_decoded_graph(bool book, bool asynchronous)
+    {
+        using var good = GoodIngredient("a");
+        using var later = GoodIngredient("z");
+        var first = RawIngredient(good);
+        var missing = RawArchiveFixture.Bytes(later.Manifest);
+        string path = TempPath(book ? "missing.cbk" : "missing.rcp");
+        if (book)
+        {
+            var manifest = new CookBookManifest("b", "B", new(2, 2), new("B", "D", "B"),
+                new Dictionary<string, double> { ["a"] = 1, ["z"] = 1 });
+            RawArchiveFixture.Write(path, manifest,
+                ("recipes/a.rcp", RawArchiveFixture.Bytes(new RecipeManifest("a", "A", ["a"], []), ("ingredients/a.igt", first))),
+                ("recipes/z.rcp", RawArchiveFixture.Bytes(new RecipeManifest("z", "Z", ["z"], []), ("ingredients/z.igt", missing))));
+        }
+        else RawArchiveFixture.Write(path, new RecipeManifest("r", "R", ["a", "z"], []),
+            ("ingredients/a.igt", first), ("ingredients/z.igt", missing));
+        int before = MemoryDiagnostics.TotalUndisposedAllocationCount;
+        var error = await Assert.ThrowsAsync<InvalidDataException>(async () =>
+        {
+            if (book && asynchronous) { using var x = await CookBookArchive.ReadAsync(path); }
+            else if (book) { using var x = CookBookArchive.Read(path); }
+            else if (asynchronous) { using var x = await RecipeArchive.ReadAsync(path); }
+            else { using var x = RecipeArchive.Read(path); }
+        });
+        Assert.Contains("variants/v.png", error.Message);
         Assert.Equal(before, MemoryDiagnostics.TotalUndisposedAllocationCount);
     }
 

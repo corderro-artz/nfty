@@ -28,11 +28,37 @@ Recipes and Ingredients inside it) is `IDisposable`, and `using var` frees the w
   (abandoning the enumeration leaves the last one undisposed).
 - It rolls sequentially and renders in parallel; `GenerateOptions.Parallelism` sets the width. Output
   is byte-identical at any width.
-- Async twins (`GenerateAsync`, `CookBookArchive.ReadAsync`, `SetWriter.WriteAsync`) report progress and
-  honor cancellation.
+- Async twins (`GenerateAsync`, `CookBookArchive.ReadAsync`) report progress and honor cancellation.
 
-`SetWriter.Write(set, dir, pack)` writes the Set to disk exactly as `nfty generate` does; give it an
-`IAssetModeler` (`Nfty.Model.SetModeler`) to write `models/` too.
+## Write and read a working Set
+
+Use the saved-source current APIs, not a transient `GeneratedSet`, to issue one
+authoritative private record per item. The saved archive and issued media are validated.
+
+```csharp
+using Nfty.Core.Output;
+
+var options = new GenerateOptions(Count: 3, Seed: "embed-demo");
+var manifest = SetWriter.CookCurrent("mybook.cbk", options, "new-working-set");
+SetWriter.PackCurrent("new-working-set", "new-working-set.set");
+
+var inventory = SetReader.SummarizeCurrent("new-working-set", includeDnas: false);
+using var view = SetReader.ReadCurrent("new-working-set.set");
+foreach (var row in view.Items)
+{
+    var native = row.Native!;
+    Console.WriteLine($"{native.RecipeId}: {native.SetNumber}");
+}
+```
+
+Choose unused paths with existing parent folders. The inventory operation verifies the
+records and media without retaining a gallery snapshot. The disposable current view
+owns its verified media paths until disposal. For extension use
+`SetWriter.ExtendCurrent` with the exact saved source, original working Set, different
+new destination, additional count and seed, and the recorded roll policy. Supply the same
+private game-rate table (if originally supplied) and modeler settings.
+The original is untouched. Async twins support cancellation and verified progress.
+Historical dual-metadata collections are not current editable inputs.
 
 ## Render a ticket
 
@@ -56,10 +82,25 @@ It validates first and writes nothing for a book with problems. An atlas past th
 
 ## Export and seal
 
-`SetExporter.Plan(...)` computes every file an export would write without writing it, and
-`SetExporter.Export(...)` writes exactly that list; `ExportPlan.Parts()` renders the same summary the
-CLI and app print. `ExportOptions` and `ExportPreset` carry the choices from
-[Export a Set](../publishing/export.md). Exporting from a sealed `.tin` is refused inside the library.
+Use a held current review plan:
+
+```csharp
+using Nfty.Core.Publish.Profiles;
+
+var request = new NativePublishRequest(
+    NativePackage.Marketplace, new PublicProfile(PublicTarget.OpenSea), "new-public-copy");
+var plan = await SetExporter.PlanCurrentAsync("new-working-set", request);
+// Show Summary, Entries, PublicationNotices and DisclosureDigest;
+// obtain explicit approval for this exact disclosure before committing.
+var approval = plan.Approve(plan.DisclosureDigest);
+await SetExporter.CommitCurrentAsync(plan, approval);
+```
+
+The last two statements apply only **after** the user approves the exact reviewed
+digest. Choose public profile, private package, media and naming deliberately.
+For a sealed public critique use `NativePackage.SealedCritique` with a new `.tin` path
+and supply the passphrase to the commit operation, never to its receipt.
+Current export refuses sealed and historical sources. See [Export a Set](../publishing/export.md).
 
 ## Run the sample
 

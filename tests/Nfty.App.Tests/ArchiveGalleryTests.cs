@@ -35,6 +35,7 @@ public class ArchiveGalleryTests
         private readonly Queue<string?> _answers = new(passphrases);
         public List<string> Errors { get; } = new();
         public List<string> PromptErrors { get; } = new();
+        public bool PublicCritique { get; init; }
         public int PromptsShown { get; private set; }
         public ViewModelBase? Active => null;
         public event Action? Changed { add { } remove { } }
@@ -44,6 +45,7 @@ public class ArchiveGalleryTests
             switch (dialog)
             {
                 case PassphraseDialogViewModel p:
+                    if (PublicCritique) p.Payload = p.Payloads.Single(x => x.Target == Nfty.Core.Publish.Profiles.PublicTarget.OpenSea);
                     PromptsShown++;
                     PromptErrors.Add(p.Error);
                     return Task.FromResult((TResult?)(object?)(_answers.Count > 0 ? _answers.Dequeue() : null));
@@ -91,21 +93,11 @@ public class ArchiveGalleryTests
                 },
             },
         };
-        using var set = Generator.Generate(book, new GenerateOptions(count, "launch"));
-        SetWriter.Write(set, dir, pack: false);
+        CurrentSetFixtures.Cook(book, new GenerateOptions(count, "launch"), dir);
         return dir;
     }
 
-    /// <summary>Seals a Set folder the way export does, at a cheap iteration count.</summary>
-    private static string Sealed(string setDir, string pass)
-    {
-        string zip = Path.Combine(Dir(), "payload.zip");
-        ZipFile.CreateFromDirectory(setDir, zip);
-        string tin = Path.Combine(Dir(), "x" + Archives.SealedExtension);
-        using var plain = File.OpenRead(zip);
-        Seal.Write(tin, plain, "Chest Demo", 4, null, SealPolicy.ViewOnly, pass, 1000);
-        return tin;
-    }
+    private static Task<string> Sealed(string setDir, string pass) => CurrentSetFixtures.SealCritique(setDir, pass);
 
     /// <summary>A gallery of real demo pictures, already decoded, plus one tile whose picture is gone:
     /// the state the contrast sweep and the capture need, deterministic (nothing decodes later).</summary>
@@ -273,8 +265,8 @@ public class ArchiveGalleryTests
     [AvaloniaFact]
     public async Task A_sealed_set_asks_for_the_passphrase_and_re_asks_when_wrong()
     {
-        string tin = Sealed(CookedSet(3), "correct-horse-battery");
-        var dialogs = new Scripted("wrong-wrong-wrong", "correct-horse-battery");
+        string tin = await Sealed(CookedSet(3), "correct-horse-battery");
+        var dialogs = new Scripted("wrong-wrong-wrong", "correct-horse-battery") { PublicCritique = true };
 
         using var subject = await ViewerOpener.OpenAsync(tin, dialogs);
 
@@ -288,8 +280,8 @@ public class ArchiveGalleryTests
     [AvaloniaFact]
     public async Task Canceling_the_passphrase_opens_nothing()
     {
-        string tin = Sealed(CookedSet(3), "correct-horse-battery");
-        var dialogs = new Scripted((string?)null);
+        string tin = await Sealed(CookedSet(3), "correct-horse-battery");
+        var dialogs = new Scripted((string?)null) { PublicCritique = true };
 
         var subject = await ViewerOpener.OpenAsync(tin, dialogs);
 
@@ -300,8 +292,8 @@ public class ArchiveGalleryTests
     [AvaloniaFact]
     public async Task Every_tile_of_a_sealed_set_is_view_only()
     {
-        string tin = Sealed(CookedSet(3), "correct-horse-battery");
-        using var subject = await ViewerOpener.OpenAsync(tin, new Scripted("correct-horse-battery"));
+        string tin = await Sealed(CookedSet(3), "correct-horse-battery");
+        using var subject = await ViewerOpener.OpenAsync(tin, new Scripted("correct-horse-battery") { PublicCritique = true });
         var gallery = Assert.IsType<GallerySubject>(subject).Gallery;
 
         Assert.False(subject!.AllowExport);

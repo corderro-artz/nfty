@@ -15,7 +15,7 @@ A complete template for one character type: which layers, in what order, and whi
 ### RecipeManifest(string, string, IReadOnlyList&lt;string&gt;, IReadOnlyList&lt;IncompatibilityRule&gt;, int, IReadOnlyDictionary&lt;string, double&gt;?, bool, Dimensions?) { #m-ctor-system-string-system-string-system-collections-ge-df4087 }
 
 ```csharp
-public RecipeManifest(string Id, string Name, IReadOnlyList<string> LayerOrder, IReadOnlyList<IncompatibilityRule> Rules, int SchemaVersion = 3, IReadOnlyDictionary<string, double>? AbsentPercent = null, bool PartialAlpha = false, Dimensions? Canvas = null);
+public RecipeManifest(string Id, string Name, IReadOnlyList<string> LayerOrder, IReadOnlyList<IncompatibilityRule> Rules, int SchemaVersion = 4, IReadOnlyDictionary<string, double>? AbsentPercent = null, bool PartialAlpha = false, Dimensions? Canvas = null);
 ```
 
 **Parameters**
@@ -70,6 +70,14 @@ public string Id { get; init; }
 ```
 
 Stable identifier, unique within its CookBook.
+
+### ItemMetadata { #p-itemmetadata }
+
+```csharp
+public ItemMetadataBlock? ItemMetadata { get; init; }
+```
+
+Optional item component authoring declarations. Never part of rolling, DNA or pixels.
 
 ### LayerOrder { #p-layerorder }
 

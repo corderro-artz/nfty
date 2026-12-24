@@ -264,23 +264,28 @@ public class DarkModeContrastTests
     public void A_refused_export_button_is_not_dimmed_accent(string theme)
     {
         var variant = theme == "Dark" ? ThemeVariant.Dark : ThemeVariant.Light;
-        var (vm, owner) = RisePages.SealedSetVm();
-        vm.ShowExportTabCommand.Execute(null);
-        var view = new Views.RiseView { DataContext = vm };
+        var open = RisePages.SealedGallery();
+        UiThreadWait.For(open);
+        using var gallery = open.Result;
+        var openingTile = gallery.Gallery.Items[0].Open();
+        UiThreadWait.For(openingTile);
+        using var tile = openingTile.Result;
+        var vm = new ViewerViewModel(tile, new FilePickerService(), new NoopClipboardService(), new FakeDialogs());
+        var view = new Views.ViewerView { DataContext = vm };
         var window = new Window { RequestedThemeVariant = variant, Content = view, Width = 1180, Height = 720 };
         window.Show();
         Dispatcher.UIThread.RunJobs();
         try
         {
             var button = view.GetVisualDescendants().OfType<Button>()
-                .First(b => ReferenceEquals(b.Command, vm.ExportCommand));
+                .First(b => ReferenceEquals(b.Command, vm.SaveStillCommand));
             Assert.False(button.IsEffectivelyEnabled, "the fixture no longer refuses the export");
             var presenter = button.GetVisualDescendants().OfType<ContentPresenter>()
                 .First(c => c.Name == "PART_ContentPresenter");
             var accent = ((ISolidColorBrush)Application.Current!.FindResource(variant, "AccentBrush")!).Color;
             Assert.NotEqual(accent, ((ISolidColorBrush)presenter.Background!).Color);
         }
-        finally { window.Close(); vm.Dispose(); owner.Dispose(); }
+        finally { window.Close(); vm.Dispose(); }
     }
 
     /// <summary>A brand-new, still-empty CookBook — no recipes, so the Validator reports a problem and
@@ -493,42 +498,13 @@ public class DarkModeContrastTests
         yield return ("dialog-book-settings-locked", new Views.BookSettingsDialogView { DataContext = lockedCard },
             lockedBook.Dispose);
 
-        // The EXPORT dialog, armed for sealing. That is its riskiest ink by a distance: the seal
-        // panel's caveat and the pinned manifest's consequence lines are both WarningBrush on a
-        // tinted ground, which is the pairing this sweep exists to catch, and the clean state paints
-        // neither. This list is hand-written, unlike the markup-derived sweeps, so a new view does
-        // NOT join it for free - and a screen that is never walked cannot be found unreadable.
-        yield return ("dialog-export", new Views.ExportDialogView
+        foreach(var (name,state) in new[] {
+            ("dialog-export","export-sealed"),("dialog-export-upload-unreachable","export-upload-unreachable"),
+            ("dialog-export-upload-done","export-upload-done"),("dialog-export-unmodeled","export-nomodels") })
         {
-            DataContext = new ExportDialogViewModel(VisualCapture.ExportCaptureSet(),
-                new FilePickerService(), new NoopFolderRevealer(), dialogs)
-            {
-                IsSealed = true,
-                Note = "Draft for review",
-            },
-        }, null);
-
-        // UPLOAD with the node down: the warning dot, the reason in the footer, a dim Upload button.
-        yield return ("dialog-export-upload-unreachable", new Views.ExportDialogView
-        {
-            DataContext = new ExportDialogViewModel(VisualCapture.ExportCaptureSet(),
-                new FilePickerService(), new NoopFolderRevealer(), dialogs,
-                publishing: ExportUploadTests.Publishing(new ExportUploadTests.FakePinning(false)))
-            { Tab = ExportTab.Upload },
-        }, null);
-        // UPLOAD finished: the copyable addresses, mono, beside their labels and Copy buttons.
-        yield return ("dialog-export-upload-done", new Views.ExportDialogView
-        {
-            DataContext = VisualCapture.UploadDone(dialogs),
-        }, null);
-
-        // The same dialog on CONTENTS for a Set with no models: the Models row is disabled (dimmed to
-        // 0.38) with its reason beside it, which is the state the sealed screen above does not show.
-        yield return ("dialog-export-unmodeled", new Views.ExportDialogView
-        {
-            DataContext = new ExportDialogViewModel(VisualCapture.ExportCaptureSet(),
-                new FilePickerService(), new NoopFolderRevealer(), dialogs),
-        }, null);
+            var prepare=VisualCapture.PreparePublicationCapture(state);UiThreadWait.For(prepare);
+            var capture=prepare.Result;yield return (name,capture.View,capture.Dispose);
+        }
 
         // Rise over a loose sheet whose typed grid does not divide it: the problem line is the only
         // warning-ink run on the grid row, and the clean sheet paints none.
@@ -593,10 +569,8 @@ public class DarkModeContrastTests
             DataContext = new ValidityDialogViewModel(dialogs, halfBuilt, Nfty.Core.Formats.Validator.Validate(halfBuilt)),
         }, halfBuilt.Dispose);
 
-        var sheetRefused = new ExportDialogViewModel(VisualCapture.ExportCaptureSet(), new FilePickerService(),
-            new NoopFolderRevealer(), dialogs)
-        { Tab = ExportTab.Images, MakeSpriteSheet = true, SheetColumns = 1, SheetRows = 1 };
-        yield return ("dialog-export-sheet-refused", new Views.ExportDialogView { DataContext = sheetRefused }, null);
+        var sheetCapture=VisualCapture.PreparePublicationCapture("sheet-invalid");UiThreadWait.For(sheetCapture);
+        var refusedSheet=sheetCapture.Result;yield return ("dialog-export-sheet-refused",refusedSheet.View,refusedSheet.Dispose);
         // The share card in its riskiest Editing state: a warning limit row (canvas, size) AND the extras block with a
         // scrolling list, so WarningBrush text, the dimmed checkboxes and the disabled accent button are all scored.
         var shareTask = ShareDialogLayoutTests.StateAsync("extras", r => r.Checker.Result = () => ShareFixtures.Ok(
@@ -614,13 +588,8 @@ public class DarkModeContrastTests
         }
 
 
-        var sealMismatch = new ExportDialogViewModel(VisualCapture.ExportCaptureSet(), new FilePickerService(),
-            new NoopFolderRevealer(), dialogs)
-        {
-            Tab = ExportTab.Seal, IsSealed = true,
-            Passphrase = "correct-horse-battery", PassphraseConfirm = "correct-horse-batterx",
-        };
-        yield return ("dialog-export-seal-mismatch", new Views.ExportDialogView { DataContext = sealMismatch }, null);
+        var mismatchCapture=VisualCapture.PreparePublicationCapture("seal-mismatch");UiThreadWait.For(mismatchCapture);
+        var mismatch=mismatchCapture.Result;yield return ("dialog-export-seal-mismatch",mismatch.View,mismatch.Dispose);
 
         var reportBook = ExplorerViewModelTests.TwoRecipeBook();
         yield return ("dialog-report", new Views.ReportDialogView
@@ -679,10 +648,13 @@ public class DarkModeContrastTests
         yield return ("rise-write-through", new Views.RiseView { DataContext = riseWrite }, riseWrite.Dispose);
         var voxelCard = RiseVoxelReadyTests.PreviewCard(dialogs, 14);
         yield return ("dialog-voxel-ready", new Views.VoxelReadyDialogView { DataContext = voxelCard }, voxelCard.Dispose);
-        var (riseSealed, riseSealedOwner) = RisePages.SealedSetVm();
-        riseSealed.ShowExportTabCommand.Execute(null);
-        yield return ("rise-sealed-export", new Views.RiseView { DataContext = riseSealed },
-            () => { riseSealed.Dispose(); riseSealedOwner.Dispose(); });
+        var openingGallery = RisePages.SealedGallery(); UiThreadWait.For(openingGallery);
+        var critique = openingGallery.Result;
+        var openingTile = critique.Gallery.Items[0].Open(); UiThreadWait.For(openingTile);
+        var sealedTile = openingTile.Result;
+        var sealedViewer = new ViewerViewModel(sealedTile, new FilePickerService(), new NoopClipboardService(), dialogs);
+        yield return ("viewer-sealed-export", new Views.ViewerView { DataContext = sealedViewer },
+            () => { sealedViewer.Dispose(); sealedTile.Dispose(); critique.Dispose(); });
 
         // V-5: a corner tile's caption row over the two worst pictures it can sit on. The art is an
         // Image the sweep cannot score, so the ground is stood in by a flat white and a flat black

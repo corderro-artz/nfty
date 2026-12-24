@@ -164,6 +164,14 @@ public const string ReasonTooManyFiles = "too many files";
 
 Reason: too many entries.
 
+### RichNative { #f-richnative }
+
+```csharp
+public const string RichNative = "This native item Set cannot be shared with the community gallery yet.";
+```
+
+Native item Sets need a reviewed public package before the gallery can accept them.
+
 ## Properties
 
 ### AccountTooYoung { #p-accounttooyoung }
@@ -741,6 +749,20 @@ GitHub can't be reached; a cached list is shown.
 
 **Returns.** The sentence shown to the person, naming the time of the cached list.
 
+### PresentedRefusal(SetManifest) { #m-presentedrefusal-nfty-core-output-setmanifest }
+
+```csharp
+public static string? PresentedRefusal(SetManifest manifest);
+```
+
+Explains if an already-opened envelope cannot be offered for sharing; does not authorize its current source path.
+
+**Parameters**
+
+- `manifest` (`SetManifest`) - The displayed Set header.
+
+**Returns.** Null for an ordinary header, otherwise the reason the share is disabled.
+
 ### RateLimited(int) { #m-ratelimited-system-int32 }
 
 ```csharp
@@ -797,6 +819,53 @@ A submodule sits in nfty-public; nfty can't delete it.
 
 **Returns.** The sentence shown to the person, naming that path.
 
+### RequireOptionSourcesAsync(string, SetManifest?, bool, string?, CancellationToken) { #m-requireoptionsourcesasync-system-string-nfty-core-outp-28196a }
+
+```csharp
+public static Task<string?> RequireOptionSourcesAsync(string path, SetManifest? presented, bool includeBook, string? bookPath, CancellationToken ct);
+```
+
+Checks the sources chosen by the share card before preparing an option preview.
+
+**Parameters**
+
+- `path` (`string`) - Working Set to admit.
+- `presented` (`SetManifest?`) - Previously shown header, if any; it cannot override the current source.
+- `includeBook` (`bool`) - Whether a source CookBook is requested.
+- `bookPath` (`string?`) - Its local path when included.
+- `ct` (`CancellationToken`) - Stops the check.
+
+**Returns.** The admitted Set's recorded source digest for a matching attachment; otherwise null when none is requested.
+
+### RequireRequestAsync(ShareRequest, CancellationToken) { #m-requirerequestasync-nfty-core-publish-community-sharer-343bb7 }
+
+```csharp
+public static Task<string?> RequireRequestAsync(ShareRequest request, CancellationToken ct);
+```
+
+Checks a share's working Set and any explicitly included original CookBook before account or transport work.
+
+**Parameters**
+
+- `request` (`ShareRequest`) - The local source and optional attachment.
+- `ct` (`CancellationToken`) - Stops admission.
+
+**Returns.** Verified digest of the ordinary source CookBook when attached, otherwise null.
+
+### RequireSource(string, SetManifest?, CancellationToken) { #m-requiresource-system-string-nfty-core-output-setmanife-3625fa }
+
+```csharp
+public static void RequireSource(string path, SetManifest? presented = null, CancellationToken ct = default);
+```
+
+Refuses an unsupported, missing or private source before starting a share operation.
+
+**Parameters**
+
+- `path` (`string`) - Local Set to check.
+- `presented` (`SetManifest?`) - Optional already-opened manifest.
+- `ct` (`CancellationToken`) - Stops the local check.
+
 ### SetTooLarge(long, long) { #m-settoolarge-system-int64-system-int64 }
 
 ```csharp
@@ -839,6 +908,22 @@ The slug is taken by a different collection of the user's.
 - `name` (`string`) - The name of the different collection already using the slug.
 
 **Returns.** The sentence shown to the person, naming that name.
+
+### SourceRefusal(string, SetManifest?, CancellationToken) { #m-sourcerefusal-system-string-nfty-core-output-setmanife-0f7111 }
+
+```csharp
+public static string? SourceRefusal(string path, SetManifest? presented = null, CancellationToken ct = default);
+```
+
+Local, header-only admission for Community. Performs no network or staging operations.
+
+**Parameters**
+
+- `path` (`string`) - Ordinary Set folder or packed Set.
+- `presented` (`SetManifest?`) - Optional previously opened manifest. A private document shown in the UI cannot authorize another path.
+- `ct` (`CancellationToken`) - Stops the local check.
+
+**Returns.** Null for an ordinary supported envelope, otherwise the user-facing refusal.
 
 ### TooManyAssets(int) { #m-toomanyassets-system-int32 }
 

@@ -1,0 +1,103 @@
+{
+  "format": 1,
+  "definitions": [
+    {
+      "key": {
+        "family": "clockout:gpu",
+        "revision": 1,
+        "componentDigest": "e56b6225f6a5e71b9863bdaafe718481d8066798c9108eeaaa661525b8866342"
+      },
+      "components": {
+        "game:item": {
+          "version": 1,
+          "value": {
+            "tier": "Common"
+          }
+        },
+        "pc:gpu": {
+          "version": 1,
+          "value": {
+            "boardW": 115,
+            "fans": 3,
+            "lengthMm": 285,
+            "memoryGB": 8
+          }
+        }
+      },
+      "schemas": {
+        "game:item": {
+          "version": 1,
+          "fields": {
+            "tier": {
+              "type": "string",
+              "required": true,
+              "public": true
+            },
+            "badge": {
+              "type": "string",
+              "required": false,
+              "public": false
+            }
+          }
+        },
+        "pc:gpu": {
+          "version": 1,
+          "fields": {
+            "fans": {
+              "type": "int",
+              "min": 1,
+              "max": 8,
+              "required": true,
+              "public": false
+            },
+            "lengthMm": {
+              "type": "int",
+              "min": 1,
+              "unit": "mm",
+              "required": true,
+              "public": false
+            },
+            "boardW": {
+              "type": "int",
+              "min": 1,
+              "unit": "W",
+              "required": true,
+              "public": false
+            },
+            "memoryGB": {
+              "type": "int",
+              "min": 1,
+              "unit": "GB",
+              "required": true,
+              "public": true
+            }
+          }
+        }
+      }
+    }
+  ],
+  "items": [
+    {
+      "setNumber": 2,
+      "key": {
+        "family": "clockout:gpu",
+        "revision": 1,
+        "componentDigest": "e56b6225f6a5e71b9863bdaafe718481d8066798c9108eeaaa661525b8866342"
+      },
+      "canvas": {
+        "width": 64,
+        "height": 32
+      },
+      "resources": [
+        {
+          "path": "images/0002.png",
+          "sha256": "1acad8691c3441c16c0389ac4bd980d9a7556ff872f12c6326883cea6273664a"
+        },
+        {
+          "path": "models/0002.glb",
+          "sha256": "2d99d076e803906723d91e75dd13360610af0c411d66ca012cc5a30c5e9d4b33"
+        }
+      ]
+    }
+  ]
+}

@@ -535,10 +535,7 @@ public partial class IngredientEditorViewModel : ViewModelBase, IDisposable, IUn
     }
 
     private static IngredientDraft BuildDraft(LoadedIngredient ing, Dimensions canvas) =>
-        new(ing.Manifest.Id, ing.Manifest.Name, ing.Manifest.Kind, ing.Manifest.Colorization, canvas,
-            ing.Manifest.Variants.Select(v => new VariantDraft(v.Id, v.Name, v.Weight,
-                ValueMap.FromImage(ing.VariantImages[v.Id]),
-                ing.Manifest.Kind == LayerKind.Custom ? ColorMap.FromImage(ing.VariantImages[v.Id]) : null)));
+        IngredientDraft.FromLoaded(ing, canvas);
 
     // The depth maps and undo stacks that belong with a freshly built draft: the stored depth, and one
     // empty history per variant and surface.
@@ -1779,7 +1776,7 @@ public partial class IngredientEditorViewModel : ViewModelBase, IDisposable, IUn
         try
         {
             await AtomicFile.ReplaceAsync(loosePath,
-                tmp => IngredientArchive.WriteAsync(tmp, manifest, images, depths));
+                tmp => IngredientArchive.WriteForNativeItemsAsync(tmp, saved));
             var replaced = _ing;
             _ing = saved;
             adopted = true;

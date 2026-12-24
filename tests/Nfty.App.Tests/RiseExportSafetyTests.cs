@@ -74,8 +74,7 @@ public class RiseExportSafetyTests
     {
         var (s, path) = RiseFixtures.OnDisk(RiseFixtures.ChestBook(FlatDepth(2)));
         var setDir = Path.Combine(Path.GetDirectoryName(path)!, "Chest Set");
-        using (var cooked = Generator.Generate(s.Current!, new GenerateOptions(count, "launch", EnforceUniqueDna: false)))
-            SetWriter.Write(cooked, setDir, pack: false);
+        SetWriter.CookCurrent(s.SourcePath!, new GenerateOptions(count, "launch", EnforceUniqueDna: false), setDir);
         s.Dispose();
         return setDir;
     }
@@ -209,7 +208,7 @@ public class RiseExportSafetyTests
     public void A_set_export_waits_for_the_book_so_it_writes_the_depth_the_page_will_show()
     {
         var setDir = CookedBesideBook();
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         using var gate = new ManualResetEventSlim(false);
         var src = new SetRiseSource(set, set.Items[0].Number, () => Array.Empty<string>(), new ImageBridge(),
             readBook: p => { gate.Wait(TimeSpan.FromSeconds(30)); return CookBookArchive.Read(p); });
@@ -241,7 +240,7 @@ public class RiseExportSafetyTests
     public void A_batch_card_counts_models_and_ends_full()
     {
         var setDir = CookedBesideBook();
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         var src = new SetRiseSource(set, set.Items[0].Number, () => Array.Empty<string>(), new ImageBridge());
         UiThreadWait.For(src.BookSearch);
         Dispatcher.UIThread.RunJobs();
@@ -266,7 +265,7 @@ public class RiseExportSafetyTests
     public void Canceling_a_zip_batch_writes_no_zip_and_says_so()
     {
         var setDir = CookedBesideBook();
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         var src = new SetRiseSource(set, set.Items[0].Number, () => Array.Empty<string>(), new ImageBridge());
         UiThreadWait.For(src.BookSearch);
         Dispatcher.UIThread.RunJobs();
@@ -286,7 +285,7 @@ public class RiseExportSafetyTests
     public async Task Cancel_stops_a_batch_still_waiting_for_the_book()
     {
         var setDir = CookedBesideBook();
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         using var gate = new ManualResetEventSlim(false);
         var src = new SetRiseSource(set, set.Items[0].Number, () => Array.Empty<string>(), new ImageBridge(),
             readBook: p => { gate.Wait(TimeSpan.FromSeconds(30)); return CookBookArchive.Read(p); });
@@ -309,7 +308,7 @@ public class RiseExportSafetyTests
     public async Task Cancel_stops_a_single_export_still_waiting_for_the_book()
     {
         var setDir = CookedBesideBook();
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         using var gate = new ManualResetEventSlim(false);
         var src = new SetRiseSource(set, set.Items[0].Number, () => Array.Empty<string>(), new ImageBridge(),
             readBook: p => { gate.Wait(TimeSpan.FromSeconds(30)); return CookBookArchive.Read(p); });
@@ -335,7 +334,7 @@ public class RiseExportSafetyTests
     public void A_folder_batch_canceled_before_any_model_says_none_was_written()
     {
         var setDir = CookedBesideBook();
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         var src = new SetRiseSource(set, set.Items[0].Number, () => Array.Empty<string>(), new ImageBridge());
         UiThreadWait.For(src.BookSearch);
         Dispatcher.UIThread.RunJobs();
@@ -355,7 +354,7 @@ public class RiseExportSafetyTests
     public void A_folder_batch_stopped_after_a_model_landed_names_the_folder_holding_it()
     {
         var setDir = CookedBesideBook();
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         var src = new SetRiseSource(set, set.Items[0].Number, () => Array.Empty<string>(), new ImageBridge());
         UiThreadWait.For(src.BookSearch);
         Dispatcher.UIThread.RunJobs();
@@ -391,7 +390,7 @@ public class RiseExportSafetyTests
     public void Browsing_a_set_keeps_one_asset_loaded_and_frees_every_one_it_left()
     {
         var setDir = CookedBesideBook();
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         var src = new SetRiseSource(set, set.Items[0].Number, () => Array.Empty<string>(), new ImageBridge());
         UiThreadWait.For(src.BookSearch);
         Dispatcher.UIThread.RunJobs();
@@ -416,7 +415,7 @@ public class RiseExportSafetyTests
     public void A_left_asset_that_cannot_rise_stays_listed_as_2d_only()
     {
         var setDir = CookedBesideBook();
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         using (var damaged = SixLabors.ImageSharp.Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(set.Items[1].ImagePath))
         {
             damaged[3, 3] = new SixLabors.ImageSharp.PixelFormats.Rgba32(200, 40, 40, 128);

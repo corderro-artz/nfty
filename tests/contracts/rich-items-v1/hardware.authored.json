@@ -1,0 +1,105 @@
+{
+  "book": {
+    "format": 1,
+    "schemas": {
+      "pc:gpu": {
+        "version": 1,
+        "fields": {
+          "fans": {
+            "type": "int",
+            "min": 1,
+            "max": 8,
+            "required": true
+          },
+          "lengthMm": {
+            "type": "int",
+            "min": 1,
+            "unit": "mm",
+            "required": true
+          },
+          "boardW": {
+            "type": "int",
+            "min": 1,
+            "unit": "W",
+            "required": true
+          },
+          "memoryGB": {
+            "type": "int",
+            "min": 1,
+            "unit": "GB",
+            "public": true,
+            "required": true
+          }
+        }
+      },
+      "game:item": {
+        "version": 1,
+        "fields": {
+          "tier": {
+            "type": "string",
+            "public": true,
+            "required": true
+          },
+          "badge": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "values": {
+      "game:item": {
+        "tier": "Common"
+      }
+    },
+    "traits": [
+      {
+        "name": "Tier",
+        "path": "/game:item/tier",
+        "required": true
+      }
+    ]
+  },
+  "gpu": {
+    "family": "clockout:gpu",
+    "revision": 1,
+    "requires": [
+      "pc:gpu"
+    ],
+    "values": {
+      "pc:gpu": {
+        "boardW": 115,
+        "memoryGB": 8
+      }
+    },
+    "traits": [
+      {
+        "name": "VRAM (GB)",
+        "path": "/pc:gpu/memoryGB",
+        "required": true
+      }
+    ]
+  },
+  "cooler": {
+    "values": {
+      "pc:gpu": {
+        "fans": 2,
+        "lengthMm": 199
+      }
+    }
+  },
+  "long": {
+    "values": {
+      "pc:gpu": {
+        "fans": 3,
+        "lengthMm": 285
+      }
+    }
+  },
+  "badge": {
+    "values": {
+      "game:item": {
+        "badge": "PRIVATE_OPTIONAL_BADGE"
+      }
+    }
+  }
+}

@@ -49,16 +49,15 @@ the layer's absent chance; aim at that, because it is what a buyer sees. A Set's
 drift from the prediction by chance, less so the larger the Set.
 
 Rarity is **collection-wide**: "3% of assets have this hat" changes the moment the collection grows.
-Extending a Set rewrites every existing item's `rarity` field. Images and DNA never change.
+Extending recomputes observed counts and `rarity` in a separate new copy only. The original, images, DNA, selections and seeds are unchanged.
 
 ## An asset's combined chance
 
-The Set browser shows, beside each asset, its combined chance (for example `this combo 1 in 43,200`).
-When nfty can find the CookBook that cooked the Set (by its hash), the figure is exact: the
-probability of that whole roll, with rules accounted for. When it cannot, the figure is marked `~`
-and is the product of the trait shares, which assumes the layers are independent; its tooltip says
-so. You can read rarities as percentages or as odds (`1 in 24`); the page header toggles every figure
-at once.
+The current Set browser displays the stored generation rate of the exact recipe,
+variant IDs and omissions per legal draw, before uniqueness. It is exact, bounded or
+unavailable with a reason, and does not multiply marginal observed trait shares.
+Exact color is excluded from this event. Observed frequency across the Set and
+supplied matching game rates are separate. See [Cook and compare odds](../cli/items.md#cook-and-compare-odds).
 
 ## Colors and absences are traits
 

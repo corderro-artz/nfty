@@ -12,6 +12,20 @@ Opens a cooked Set — a folder, or a packed `.set` archive.
 
 ## Methods
 
+### IsCurrentFolder(string) { #m-iscurrentfolder-system-string }
+
+```csharp
+public static bool IsCurrentFolder(string path);
+```
+
+Recognize a working Set folder by its current envelope, without reading items or an index.
+
+**Parameters**
+
+- `path` (`string`) - A possible directory.
+
+**Returns.** False when no manifest exists. An unsupported or malformed manifest is an error, not a reason to try another reader.
+
 ### IsSetFolder(string) { #m-issetfolder-system-string }
 
 ```csharp
@@ -67,3 +81,67 @@ Reads a Set off the calling thread, honoring `ct` throughout: during the unpack 
 - `progress` (`IProgress<SetReadProgress>?`) - Receives one report per asset parsed, in increasing order, one at a time; nothing during the unpack of a `.set`, which counts nothing it could report.
 
 **Returns.** The manifest and items; the caller owns it and must dispose it.
+
+### ReadCurrent(string, CancellationToken, IProgress&lt;SetReadProgress&gt;?) { #m-readcurrent-system-string-system-threading-cancellatio-1751a4 }
+
+```csharp
+public static LoadedSet ReadCurrent(string source, CancellationToken ct = default, IProgress<SetReadProgress>? progress = null);
+```
+
+Open a validated current working Set for browsing. No marketplace files or original CookBook are required.
+
+**Parameters**
+
+- `source` (`string`) - A working folder, its set.json, or a packed .set.
+- `ct` (`CancellationToken`) - Cancels loading; any temporary material is removed.
+- `progress` (`IProgress<SetReadProgress>?`) - Optional ordered item verification progress.
+
+**Returns.** A disposable owner of the verified native rows and a private working snapshot of their media.
+
+### ReadCurrentAsync(string, CancellationToken, IProgress&lt;SetReadProgress&gt;?) { #m-readcurrentasync-system-string-system-threading-cancel-23b3bb }
+
+```csharp
+public static Task<LoadedSet> ReadCurrentAsync(string source, CancellationToken ct = default, IProgress<SetReadProgress>? progress = null);
+```
+
+Open a validated current working Set for browsing. No marketplace files or original CookBook are required.
+
+**Parameters**
+
+- `source` (`string`) - A working folder, its set.json, or a packed .set.
+- `ct` (`CancellationToken`) - Cancels loading; any temporary material is removed.
+- `progress` (`IProgress<SetReadProgress>?`) - Optional ordered item verification progress.
+
+**Returns.** A disposable owner of the verified native rows and a private working snapshot of their media.
+
+### SummarizeCurrent(string, bool, CancellationToken) { #m-summarizecurrent-system-string-system-boolean-system-t-a806b8 }
+
+```csharp
+public static CurrentSetSummary SummarizeCurrent(string source, bool includeDnas = true, CancellationToken ct = default);
+```
+
+Verify an entire current Set and return only its inventory, without retaining a gallery or decoded media.
+
+**Parameters**
+
+- `source` (`string`) - Working folder, its set.json, or packed .set.
+- `includeDnas` (`bool`) - Collect issued DNAs in number order. False avoids retaining the list.
+- `ct` (`CancellationToken`) - Cancels the walk and removes temporary archive extraction.
+
+**Returns.** The verified manifest, next number and requested DNA inventory.
+
+### SummarizeCurrentAsync(string, bool, CancellationToken) { #m-summarizecurrentasync-system-string-system-boolean-sys-f1d461 }
+
+```csharp
+public static Task<CurrentSetSummary> SummarizeCurrentAsync(string source, bool includeDnas = true, CancellationToken ct = default);
+```
+
+Verify an entire current Set and return only its inventory, without retaining a gallery or decoded media.
+
+**Parameters**
+
+- `source` (`string`) - Working folder, its set.json, or packed .set.
+- `includeDnas` (`bool`) - Collect issued DNAs in number order. False avoids retaining the list.
+- `ct` (`CancellationToken`) - Cancels the walk and removes temporary archive extraction.
+
+**Returns.** The verified manifest, next number and requested DNA inventory.

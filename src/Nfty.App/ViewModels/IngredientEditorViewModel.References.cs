@@ -376,7 +376,7 @@ public partial class IngredientEditorViewModel
     private ReferenceLayer NewKitchenRow(string path)
     {
         IReadOnlyList<Dimensions>? sizes = null;
-        try { sizes = ArchivePeek.IngredientSizes(path); }
+        try { sizes = ArchivePeek.IngredientSizesForReference(path); }
         catch (NotSupportedException) { }   // a schema this build refuses: the toggle's own read says so
         string name = Path.GetFileNameWithoutExtension(path);
         string recipe = CanvasWords.Of(_draft.Canvas);
@@ -591,7 +591,11 @@ public partial class IngredientEditorViewModel
         if (row.IsKitchen && !_kitchenOpen.ContainsKey(row.Key))
         {
             LoadedIngredient opened;
-            try { opened = IngredientArchive.Read(row.Key); }
+            try
+            {
+                opened = ArchivePeek.IsRichIngredient(row.Key)
+                    ? IngredientArchive.ReadForNativeItems(row.Key) : IngredientArchive.Read(row.Key);
+            }
             catch (Exception ex) { await _dialogs.ShowErrorAsync("Could not open", ErrorText.For(ex)); return; }
 
             try

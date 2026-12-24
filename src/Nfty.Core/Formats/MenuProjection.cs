@@ -45,7 +45,8 @@ public static class MenuProjection
             var byId = r.Ingredients.ToDictionary(i => i.Id, StringComparer.Ordinal);
             var layers = r.Manifest.LayerOrder
                 .Select(id => byId[id])
-                .Select(i => new MenuLayer(i.Id, i.Name, i.Kind, i.Colorization, i.Variants))
+                .Select(i => new MenuLayer(i.Id, i.Name, i.Kind, i.Colorization,
+                    i.Variants.Select(v => new Variant(v.Id, v.Name, v.Weight)).ToList()))
                 .ToList();
 
             return new MenuRecipe(

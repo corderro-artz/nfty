@@ -46,12 +46,9 @@ public class InspectBundleTests
             [recipe]);
         string set = Path.Combine(root, "cooked");
         Assert.Equal(0, Run("generate", cbk, "--count", "2", "--seed", "s", "--out", set));
-        return SetExporter.Export(set, Path.Combine(root, "out"),
-            ExportOptions.For(ExportPreset.Marketplace) with
-            {
-                Shape = ExportShape.Folder, TokenNaming = TokenNaming.TokenId, ImageBaseUri = "ipfs://CID/",
-                RoyaltyPercent = 2.5, FeeRecipient = "0x1234567890abcdef1234567890ABCDEF12345678",
-            }).Path;
+        return CurrentCliFixture.Approve(set, Path.Combine(root, "out"), out _, "--preset", "marketplace", "--folder",
+            "--token-names", "token-id", "--image-base-uri", "ipfs://CID/", "--royalty", "2.5",
+            "--fee-recipient", "0x1234567890abcdef1234567890ABCDEF12345678");
     }
 
     [Fact]

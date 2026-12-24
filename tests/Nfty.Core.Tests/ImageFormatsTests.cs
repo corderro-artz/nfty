@@ -119,7 +119,7 @@ public class ImageFormatsTests
     [Fact]
     public void An_archive_whose_variant_is_a_tiff_is_refused_on_read()
     {
-        string copy = TempFile("aura.igt", File.ReadAllBytes(Path.Combine(RepoRoot(), "tests", "fixtures", "aura.igt")));
+        string copy = TempFile("aura.igt", File.ReadAllBytes(Path.Combine(RepoRoot(), "tests", "fixtures", "v4", "aura.igt")));
         using (var zip = ZipFile.Open(copy, ZipArchiveMode.Update))
         {
             zip.GetEntry("variants/glow.png")!.Delete();

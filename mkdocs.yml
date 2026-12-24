@@ -196,6 +196,7 @@ nav:
   - Command line:
       - cli/index.md
       - cli/inspect.md
+      - cli/items.md
       - cli/build-a-project.md
       - cli/cook.md
       - cli/models.md

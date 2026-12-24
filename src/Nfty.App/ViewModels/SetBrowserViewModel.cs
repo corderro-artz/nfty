@@ -603,7 +603,8 @@ public partial class SetBrowserViewModel : ViewModelBase, IDisposable
         if (_set.Manifest.CookbookSha256 is not { Length: > 0 } hash) return;
 
         var named = (_bookCandidates?.Invoke() ?? Array.Empty<string>()).ToList();
-        string directory = _set.SourceDirectory;
+        if (_set.Manifest.ItemFormat == 1) return; // native rates are stored, never re-derived
+        string directory = _set.CookbookSearchDirectory ?? _set.SourceDirectory;
         var dispatcher = Dispatcher.UIThread;
 
         BookSearch = Task.Run(() =>
@@ -804,6 +805,9 @@ public partial class SetBrowserViewModel : ViewModelBase, IDisposable
             var item = Shown?.Item;
             if (item is null) return "";
 
+            if (item.Native is {} current)
+                return "this combo " + ItemMetadataDialogViewModel.GenerationText(current.DropRates.Generation,ShowRarityAsOdds);
+
             if (ExactChance(item) is { } exact)
                 return $"this combo {SelectionOdds.Describe(exact, ShowRarityAsOdds)}";
 
@@ -822,6 +826,7 @@ public partial class SetBrowserViewModel : ViewModelBase, IDisposable
     /// </remarks>
     public string CombinedTip =>
         Shown is null ? ""
+        : Shown.Item.Native is {} native ? $"Verified generation rate before uniqueness ({native.DropRates.Generation.RecipeMode}). Exact colors, observed frequencies and game rates are separate."
         : ExactChance(Shown.Item) is not null
             ? $"The chance of rolling this exact combination, computed from {_sourceBookName} - the "
               + "CookBook this Set was cooked from, matched by its hash. Incompatibility rules and "
@@ -991,24 +996,28 @@ public partial class SetBrowserViewModel : ViewModelBase, IDisposable
     /// click is not something that can be made fast afterwards.
     /// </remarks>
     [RelayCommand(CanExecute = nameof(CanExport))]
-    private async Task ExportAsync() =>
-        await _dialogs.ShowAsync<object>(
-            new ExportDialogViewModel(_set.SourceDirectory, _picker, _revealer, _dialogs,
-                // A Set records its book's HASH and never the book, so the dialog cannot follow a
-                // path - but it can CHECK one. These are the books this app can already name; the
-                // dialog also looks beside the Set, and accepts only the one that hashes right.
-                _set.Manifest.CookbookSha256, _bookCandidates?.Invoke() ?? Array.Empty<string>(), _threads,
-                _publishing, _clipboard));
+    private async Task ExportAsync()
+    {
+        if (!CanExport) return;
+        // The verified snapshot stays alive for this modal. Use the same selected item for the
+        // item report and optional single-item export; no sibling public JSON participates.
+        using var dialog = new ItemMetadataDialogViewModel(_set.SourceDirectory,null,_dialogs,_picker,_bridge ?? new ImageBridge(),_publishing,_set.Manifest.Name,_set.Manifest.CookbookSha256,_set.CookbookSearchDirectory,_bookCandidates)
+        {
+            Page=4, Number=(Shown?.Number ?? 1).ToString(CultureInfo.InvariantCulture)
+        };
+        await _dialogs.ShowAsync<object>(dialog);
+    }
 
     /// <summary>Whether this Set can be shared with the community: the same gate as Export, and a card to open.</summary>
-    public bool CanShare => CanExport && _shareCard is not null;
+    public bool CanShare => CanExport && _shareCard is not null && Nfty.Core.Publish.Community.ShareRules.PresentedRefusal(_set.Manifest) is null;
 
     /// <summary>Why Share… is unavailable, in <see cref="Nfty.Core.Publish.Community.ShareRules"/>' words, or empty.</summary>
     /// <remarks>Signed out is NOT a reason: the card opens on its sign-in state rather than the button hiding.</remarks>
     public string ShareReason =>
         IsSealed ? Nfty.Core.Publish.Community.ShareRules.Sealed
         : _set.SourceDirectory.Length == 0 ? Nfty.Core.Publish.Community.ShareRules.NotASet
-        : _shareCard is null ? Nfty.Core.Publish.Community.ShareRules.NotSetUp
+        : Nfty.Core.Publish.Community.ShareRules.PresentedRefusal(_set.Manifest) is { } refusal ? refusal
+        : _shareCard is null ? Nfty.Core.Publish.Community.ShareRules.SubmissionsPaused
         : "";
 
     /// <summary>The tooltip on Share…: what it does, or why it can't.</summary>
@@ -1020,6 +1029,16 @@ public partial class SetBrowserViewModel : ViewModelBase, IDisposable
     [RelayCommand(CanExecute = nameof(CanShare))]
     private async Task ShareAsync()
     {
+        if (Nfty.Core.Publish.Community.ShareRules.SourceRefusal(_set.SourceDirectory, _set.Manifest) is { } reason)
+        {
+            _status.Warn(reason);
+            return;
+        }
+        if (_shareCard is null)
+        {
+            _status.Warn(ShareReason);
+            return;
+        }
         string? first = _set.Items.Count > 0 ? _set.Items[0].ImagePath : null;
         var source = new ShareSource(_set.SourceDirectory, _set.Manifest, first,
             (_bookCandidates?.Invoke() ?? Array.Empty<string>()).ToList());

@@ -83,9 +83,9 @@ public class RiseEntryJourneyTests
         return accessor.GetProperty("max")[2].GetDouble() - accessor.GetProperty("min")[2].GetDouble();
     }
 
-    private static CookDialogViewModel CookOver(LoadedCookBook book, string dir, int count)
+    private static CookDialogViewModel CookOver(LoadedCookBook book, string source, string dir, int count)
     {
-        var vm = new CookDialogViewModel(book, new FixedFolder(dir), new NoReveal(), new FakeDialogs())
+        var vm = new CookDialogViewModel(book, new FixedFolder(dir), new NoReveal(), new FakeDialogs(), sourcePath:source)
         { Count = count, Seed = "journey", Unlimited = true };
         return vm;
     }
@@ -121,13 +121,14 @@ public class RiseEntryJourneyTests
 
             // Cook the book that was saved, with models. Both variants are rolled (two legal outcomes),
             // so one model is the thick oak and the other the flat ghost.
-            var cook = CookOver(reread, outDir, count: 2);
+            var cook = CookOver(reread, path, outDir, count: 2);
+            cook.Unlimited=false; // Require both distinct tickets, rather than hoping two replacement draws differ.
             cook.IncludeModels = true;
             cook.ModelPivot = Pivot.MinCorner;                    // z from 0, so the extent is the max
             await cook.CookCommand.ExecuteAsync(null);
             Assert.True(cook.IsDone);
 
-            var extents = Directory.GetFiles(Path.Combine(outDir, "models"), "*.glb")
+            var extents = Directory.GetFiles(Path.Combine(outDir, "items", "models"), "*.glb")
                 .Select(ZExtent).OrderBy(e => e).ToArray();
             // 1 voxel of body + 3 front = 4; the depthless ghost is one voxel thick.
             Assert.Equal(new[] { 1.0, 4.0 }, extents);
@@ -146,13 +147,14 @@ public class RiseEntryJourneyTests
             // The Cook dialog refuses: the box is shut, the sentence says why, and a forced tick writes none.
             using (var before = CookBookArchive.Read(path))
             {
-                var refused = CookOver(before, outDir, count: 2);
+                var refused = CookOver(before, path, outDir, count: 2);
                 await refused.ScanTask;
                 Assert.True(refused.BookIsTwoDOnly);
                 Assert.Contains("Make voxel-ready", refused.ModelsNote);
                 refused.IncludeModels = true;
                 await refused.CookCommand.ExecuteAsync(null);
-                Assert.False(Directory.Exists(Path.Combine(outDir, "models")));
+                Assert.True(refused.IsDone);Assert.True(File.Exists(Path.Combine(outDir,"items","set.json")));
+                Assert.False(Directory.Exists(Path.Combine(outDir, "items", "models")));
             }
             Directory.Delete(outDir, true);
             Directory.CreateDirectory(outDir);
@@ -167,13 +169,13 @@ public class RiseEntryJourneyTests
 
             // The same file, reopened: no longer 2D only, and the Cook dialog now makes models.
             using var after = CookBookArchive.Read(path);
-            var cook = CookOver(after, outDir, count: 2);
+            var cook = CookOver(after, path, outDir, count: 2);
             await cook.ScanTask;
             Assert.False(cook.BookIsTwoDOnly);
             cook.IncludeModels = true;
             await cook.CookCommand.ExecuteAsync(null);
             Assert.True(cook.IsDone);
-            Assert.Equal(2, Directory.GetFiles(Path.Combine(outDir, "models"), "*.glb").Length);
+            Assert.Equal(2, Directory.GetFiles(Path.Combine(outDir, "items", "models"), "*.glb").Length);
         }
         finally { try { Directory.Delete(outDir, true); } catch (IOException) { } }
     }

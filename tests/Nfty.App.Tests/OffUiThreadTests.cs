@@ -106,12 +106,11 @@ public class OffUiThreadTests
     [AvaloniaFact]
     public async Task Opening_the_set_after_a_cook_goes_through_the_busy_card()
     {
-        var dir = Directory.CreateTempSubdirectory().FullName;
+        var dir = CurrentSetFixtures.FreshDestination();
         try
         {
             using (var source = ExplorerViewModelTests.TwoRecipeBook())
-            using (var cooked = Generator.Generate(source, new GenerateOptions(2, "seed1")))
-                SetWriter.Write(cooked, dir, pack: false);
+            CurrentSetFixtures.Cook(source, new GenerateOptions(2, "seed1"), dir);
 
             var nav = new FakeNav();
             var dialogs = new RecordingDialogs(cookAnswer: dir);
@@ -225,8 +224,10 @@ public class OffUiThreadTests
         {
             var held = new HeldScan();
             using var book = CookDialogModelsTests.Book();
+            string sourcePath = Path.Combine(dir, "scan.cbk");
+            Nfty.Core.Formats.CookBookArchive.WriteForNativeItems(sourcePath, book);
             var vm = new CookDialogViewModel(book, new FixedFolder(dir), new NoReveal(), new FakeDialogs(),
-                scan: held.Run);
+                scan: held.Run, sourcePath: sourcePath);
             vm.Count = 1; vm.Seed = "s"; vm.Unlimited = true; vm.IncludeModels = true;
 
             var run = vm.CookCommand.ExecuteAsync(null);
@@ -237,7 +238,7 @@ public class OffUiThreadTests
             await run;
 
             Assert.True(vm.IsDone);
-            Assert.False(Directory.Exists(Path.Combine(dir, "models")),
+            Assert.False(Directory.Exists(Path.Combine(vm.OutputPath, "models")),
                 "the box was ticked, but the scan said the book cannot be modeled");
         }
         finally { Directory.Delete(dir, recursive: true); }
@@ -265,11 +266,10 @@ public class OffUiThreadTests
 
     private static LoadedSet CookedSet(out string dir, int count)
     {
-        dir = Directory.CreateTempSubdirectory().FullName;
+        dir = CurrentSetFixtures.FreshDestination();
         using (var source = CookDialogModelsTests.Book(variants: 3))
-        using (var cooked = Generator.Generate(source, new GenerateOptions(count, "t", EnforceUniqueDna: false)))
-            SetWriter.Write(cooked, dir, pack: false);
-        return SetReader.Read(dir);
+        CurrentSetFixtures.Cook(source, new GenerateOptions(count, "t", EnforceUniqueDna: false), dir);
+        return SetReader.ReadCurrent(dir);
     }
 
     private static void PumpUntil(Func<bool> done, int timeoutMs = 10000)

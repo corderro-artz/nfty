@@ -15,22 +15,22 @@ The manifest schema range this build can read and write.
 ### Current { #f-current }
 
 ```csharp
-public const int Current = 3;
+public const int Current = 4;
 ```
 
 The schema version this build writes. It reads the inclusive range [`Schema.Oldest`](Nfty.Core.Model.Schema.md#f-oldest) through this version.
 
 **Remarks**
 
-Schema 3 adds a recipe's optional `canvas`. By the additive-field rule an optional field needs no bump, but this one changes what the book canvas MEANS: it stops being every asset's size and becomes the default for recipes that state none. An older build reading a schema-3 book would ignore the field and validate (or cook) every recipe at the book's size, refusing valid art with a nonsensical message or rendering a loose recipe at the wrong size. Bumping makes that build refuse the archive by name instead. Schema 2 still reads: an absent `canvas` means the book's.
+Version 4 adds optional private authored item facts. Older readers cannot safely edit, cook or disclose those facts; this current-only contract has no implicit upgrader. Recipe-specific canvas behavior is unchanged.
 
 ### Oldest { #f-oldest }
 
 ```csharp
-public const int Oldest = 2;
+public const int Oldest = 4;
 ```
 
-The oldest schema this build reads. Schema 1 support was deliberately dropped when schema 2 introduced depth maps and the `partialAlpha` listing cache; older and newer versions are both refused rather than silently misparsed.
+Oldest readable authoring schema. Kitchen and Menu have independent ranges.
 
 ## Methods
 
@@ -40,13 +40,13 @@ The oldest schema this build reads. Schema 1 support was deliberately dropped wh
 public static int ForWrite(int declared);
 ```
 
-The version a writer stamps on a manifest it writes: [`Schema.Current`](Nfty.Core.Model.Schema.md#f-current) for any version this build reads, so a schema-2 book opened, given a schema-3 field and saved is never written claiming schema 2 (an older build would read it and ignore the field).
+Validates the version stamped by an authoring writer. No implicit upgrades.
 
 **Parameters**
 
-- `declared` (`int`) - The version the manifest record carries.
+- `declared` (`int`) - Version of the supplied book, recipe or ingredient.
 
-**Returns.** [`Schema.Current`](Nfty.Core.Model.Schema.md#f-current) when `declared` is readable; otherwise `declared` unchanged. A manifest read from an archive is always readable (the reader refuses the rest), so only a deliberately forged record — how the tests write an archive the reader must refuse — keeps an out-of-range version.
+**Returns.** The supported current version.
 
 ### IsSupported(int, int) { #m-issupported-system-int32-system-int32 }
 

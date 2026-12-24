@@ -1,3 +1,4 @@
+using Nfty.Core.Publish;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -80,7 +81,7 @@ public class CollectionNameOnCardTests
     }
 
     [AvaloniaFact]
-    public void What_the_card_promises_is_what_the_writer_publishes()
+    public async Task What_the_card_promises_is_what_the_writer_publishes()
     {
         // THE ASSERTION THAT MAKES THIS MORE THAN A LABEL. A figure on screen must come from the
         // code that owns it: the card's string is compared against a metadata file a real cook
@@ -91,10 +92,13 @@ public class CollectionNameOnCardTests
         string dir = Directory.CreateTempSubdirectory().FullName;
         try
         {
-            using (var set = Generator.Generate(SplitNameBook(), new GenerateOptions(1, "seed1")))
-                SetWriter.Write(set, dir, pack: false);
-
-            string json = File.ReadAllText(Path.Combine(dir, "metadata", "0001.json"));
+            string setDir = Path.Combine(dir, "set");
+            CurrentSetFixtures.Cook(book, new GenerateOptions(1, "seed1"), setDir);
+            var publish = await SetExporter.PlanCurrentAsync(setDir, new(NativePackage.PublicAssetPack,
+                new Nfty.Core.Publish.Profiles.PublicProfile(Nfty.Core.Publish.Profiles.PublicTarget.OpenSea),
+                Path.Combine(dir, "public")));
+            string output = await SetExporter.CommitCurrentAsync(publish, publish.Approve(publish.DisclosureDigest));
+            string json = File.ReadAllText(Path.Combine(output, "metadata", "0001.json"));
             string published = JsonDocument.Parse(json).RootElement.GetProperty("name").GetString()!;
 
             Assert.Equal("Vapor Pets #1", published);

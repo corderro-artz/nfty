@@ -1,13 +1,15 @@
 # Cook, extend and model
 
-`generate` cooks a new Set from a CookBook; `extend` grows an existing one. Both can write a 3D model
-of every asset.
+`generate` cooks a current Set from a saved version-4 CookBook; `extend` grows
+a verified Set into a separate copy. Both can write 3D models. Ordinary art requires
+no gameplay fields and uses the same private native item record. Historical
+dual-metadata output is not silently upgraded.
 
 ## Generate a Set
 
 ```bash
 nfty generate book.cbk --count 500 --seed launch --out ./collection
-nfty generate book.cbk --count 500 --seed launch --out ./collection --pack
+nfty generate book.cbk --count 500 --seed launch --out ./packed-collection --pack
 nfty generate book.cbk --count 50 --seed test --out ./cats --recipe cat
 nfty generate book.cbk --count 100000 --seed big --out ./big --unlimited
 ```
@@ -15,16 +17,18 @@ nfty generate book.cbk --count 100000 --seed big --out ./big --unlimited
 | Option | Does |
 |---|---|
 | `--count` | How many assets. Required. |
-| `--out` | The folder to write. Required. |
+| `--out` | New folder with an existing parent. Required; occupied paths are refused. |
 | `--seed` | The seed (default `nfty`). Same book and seed give byte-identical output. |
-| `--pack` | Also write the folder as one `.set`, inside the folder and named after it. |
+| `--pack` | Also write the sibling `.set`; both destinations must be new. |
 | `--recipe <id>` | Roll only this Recipe instead of choosing one per asset by weight. |
 | `--unlimited` | Allow repeated DNA, removing the uniqueness limit. Identity becomes the token number. Validation, rules and bounded retries still apply. |
 | `--max-rerolls` | Per-asset budget for finding a legal, unique roll (default 10,000). |
+| `--set-id` | Optional stable private Set identifier. |
+| `--rates` | Optional private supplied game-rate table. |
+| `--json` | Versioned private result. |
 
 The book is validated first. Generation samples within a per-asset retry budget; failure reports
-the known count or bound, and can occur before all legal DNA has been found. A failed fresh cook
-removes the files it added. What the folder holds is in
+the known count or bound, and can occur before all legal DNA has been found. A failed fresh cook does not publish a partial output. What the folder holds is in
 [What a Set contains](../reference/set-contents.md). Check the run afterward with `nfty inspect
 ./collection`.
 
@@ -51,37 +55,28 @@ options are recorded in `set.json`.
 ## Extend a Set
 
 ```bash
-nfty extend book.cbk ./collection --to 750
-nfty extend book.cbk ./collection --to 750 --seed second-drop --pack
+nfty extend book.cbk ./collection --to 750 --out ./collection-expanded
+nfty extend book.cbk ./packed-collection.set --to 750 --out ./new-drop --seed second-drop --pack
 ```
 
-`extend` keeps existing images and DNA and continues the numbering. With uniqueness enforced it
-rejects collisions with earlier DNA; `--unlimited` permits repeats.
+The original folder or packed Set stays intact. Choose a fresh destination outside
+the original working Set. If the requested total is already met, the command reports
+the verified count and writes nothing.
 
 | Option | Does |
 |---|---|
-| `--to` | The total the Set should reach. Required. |
-| `--seed` | The seed for the new rolls (default `nfty-extend`). |
-| `--unlimited`, `--max-rerolls` | As for `generate`. |
-| `--pack` | Repackage the extended Set as a `.set`. |
+| `--to` | Target total, required. |
+| `--out` | New destination, required when adding assets. |
+| `--seed` | New draw seed, default `nfty-extend`. |
+| `--pack` | Write a new sibling .set too. |
+| `--rates` | Supply the original private table if the original run used one. |
+| `--max-rerolls`, `--unlimited` | Must not change the recorded roll/uniqueness policy. |
 
-Things to know:
-
-- **Rarity is recomputed** across the whole collection, so existing items' `rarity` fields are
-  rewritten. Their images and DNA never change. Canceling removes newly added files but does not
-  restore rarity fields already rewritten on older items.
-- **A changed book is warned about, not refused.** If the book's hash differs from the one in
-  `set.json`, `extend` prints a warning on stderr and carries on. A book that gained a layer or was
-  reordered rolls differently; see [Why a seed reproduces a collection](../concepts/seeds.md).
-- **Models follow the Set.** `extend` takes no model options: a Set cooked with models gets models for
-  the new assets in the recorded format; a Set without stays without.
-- **A recipe whose size changed is refused.** One Set never holds two sizes of one Recipe: if a
-  Recipe's canvas differs from what the Set recorded, `extend` stops before writing anything. See
-  [Set contents](../reference/set-contents.md#canvases-of-mixed-sizes).
-- **Exports cannot be extended.** An export whose files were renamed for a marketplace is refused;
-  extend the source Set, then export again.
-- The app does the same thing when you cook into a folder that already holds a Set; see
-  [Add assets to an existing Set](../app/cooking.md#add-assets-to-an-existing-set).
+Existing IDs, DNA, selections, seeds and media are retained. Observed counts and rarity
+are recomputed only in the new copy. A mismatched saved CookBook, incompatible policy or
+lineage is refused; cook a changed design into a new Set instead. The recorded recipe
+mix and model configuration follow the original. Public bundles, historical Sets and sealed
+copies cannot be extended. See [Add assets to an existing Set](../app/cooking.md#add-assets-to-an-existing-set).
 
 ## Next
 

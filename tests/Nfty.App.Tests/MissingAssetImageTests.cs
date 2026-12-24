@@ -33,10 +33,9 @@ public class MissingAssetImageTests
 {
     private static LoadedSet CookedSet(out string dir)
     {
-        dir = Directory.CreateTempSubdirectory().FullName;
-        using var set = Generator.Generate(CoreTestBook.Tiny(), new GenerateOptions(2, "seed1"));
-        SetWriter.Write(set, dir, pack: false);
-        return SetReader.Read(dir);
+        dir = CurrentSetFixtures.FreshDestination();
+        CurrentSetFixtures.Tiny(new GenerateOptions(2, "seed1"), dir);
+        return SetReader.ReadCurrent(dir);
     }
 
     private static void PumpUntil(Func<bool> done, int timeoutMs = 5000)

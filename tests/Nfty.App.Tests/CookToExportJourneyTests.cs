@@ -65,7 +65,9 @@ public class CookToExportJourneyTests
         {
             var dialogs = new PathDialogs();
             using var book = ExplorerViewModelTests.TwoRecipeBook();
-            var vm = new CookDialogViewModel(book, new FolderPicker(dir), new NoRevealer(), dialogs);
+            var source = Path.Combine(dir, "journey.cbk");
+            CookBookArchive.WriteForNativeItems(source, book);
+            var vm = new CookDialogViewModel(book, new FolderPicker(dir), new NoRevealer(), dialogs, sourcePath: source);
             vm.Count = 2; vm.Seed = "seed1";
 
             // Before the run there is nothing to open, and the button is not offered.
@@ -77,7 +79,10 @@ public class CookToExportJourneyTests
 
             vm.OpenSetCommand.Execute(null);
             Assert.True(dialogs.DidClose);
-            Assert.Equal(dir, dialogs.Closed);
+            Assert.Equal(dir, Path.GetDirectoryName(vm.OutputPath));
+            Assert.Equal(vm.OutputPath, dialogs.Closed);
+            using var verified = SetReader.ReadCurrent(vm.OutputPath);
+            Assert.Equal(2, verified.Items.Count);
         }
         finally { Directory.Delete(dir, recursive: true); }
     }
@@ -89,15 +94,11 @@ public class CookToExportJourneyTests
         // the page is one whose Export button is available. CanExport is what gates it, and it is
         // false for a Set with no source directory — which is exactly what a browser handed the
         // wrong thing would have.
-        string dir = Directory.CreateTempSubdirectory().FullName;
+        string dir = CurrentSetFixtures.FreshDestination();
         try
         {
             using (var source = ExplorerViewModelTests.TwoRecipeBook())
-            using (var cooked = Nfty.Core.Generation.Generator.Generate(
-                source, new Nfty.Core.Generation.GenerateOptions(2, "seed1")))
-            {
-                SetWriter.Write(cooked, dir, pack: false);
-            }
+                CurrentSetFixtures.Cook(source, new Nfty.Core.Generation.GenerateOptions(2, "seed1"), dir);
 
             var nav = new FakeNav();
             var dialogs = new PathDialogs(dir);

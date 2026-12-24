@@ -48,6 +48,21 @@ A failed command prints one sentence on stderr and exits `1`.
 Options that belong to another form of a command, or that depend on an option you did not give, are
 **refused**, not ignored.
 
+## Native items
+
+See [Private item metadata](../cli/items.md) for a complete example.
+Current cooking and publication use the native item contract by default. `--native` explicitly requests that same contract, not a second writer. `--json` requests structured output; keep native results private.
+
+| Operation | Options |
+|---|---|
+| `inspect` | `--metadata` returns the editable batch. Use `--selection FILE` or `--ticket FILE` with `--explain` for an exact trace. Use `--item N` for a native Set. |
+| `set metadata ARCHIVE` | `--from BATCH` or `--target OWNER` with `--from BLOCK` or `--clear`. Optional `--out PATH`, `--dry-run`. |
+| `validate`, `stats` | `--native` for a supported native input. Stats also accepts `--item N` or an exact `--selection` or `--ticket`. |
+| `preview` | `--selection FILE` or `--ticket FILE`, separate `--out PNG` and `--resolved JSON` paths. Exact selection/inspect/stats/preview accept `--forced-recipe` to use the pinned-recipe roll policy. |
+| `generate`, `extend` | Optional `--rates FILE`, `--pack`. Use `--set-id ID` when generating and `--out NEW_FOLDER` when adding items. No in-place extension. |
+| `export` | `--native`, `--item N`, `--profile` or `--policy FILE`, `--cover-item N`, `--dry-run` then `--approve DIGEST`. For reusable parts use `--recipe ID` and optionally `--ingredient ID`. |
+| `add ingredient`, `add recipe` | Portable import to a new `--out FILE.cbk`. Review with `--dry-run`; approve each missing ID using `--approve-schema ID` and the exact `--approve-import DIGEST`. |
+
 ## Reading
 
 ### demo
@@ -87,7 +102,7 @@ observed trait shares); for a `.tin`, its header, and with a key, its contents.
 nfty validate <file>
 ```
 
-`<file>`: a `.cbk`, `.rcp` or `.igt`. Prints `OK — no problems.` and exits `0`, or prints every problem
+`<file>` can be a current authoring archive, current native Set or item, or a public token specified with `--profile`. Authoring validation prints `OK — no problems.` and exits `0`, or prints every problem
 on stderr and exits `1`. A loose `.rcp` or `.igt` is checked for everything that needs no canvas.
 
 ### stats
@@ -150,9 +165,9 @@ nfty generate <cookbook> --count <n> --out <dir> [options]
 | Option | Does |
 |---|---|
 | `--count <n>` | How many assets. Required. |
-| `--out <dir>` | Folder to write the Set into. Required. |
+| `--out <dir>` | New output folder, required; the parent must exist. |
 | `--seed <text>` | Default `nfty`. Same book and seed give byte-identical output. |
-| `--pack` | Also write the folder as one `.set`, inside it. |
+| `--pack` | Also write its sibling `.set`; neither path may exist. |
 | `--recipe <id>` | Roll only this Recipe. |
 | `--unlimited` | Allow repeats: no unique-DNA requirement; identity is the token number. Rules still apply. |
 | `--max-rerolls <n>` | Per-asset reroll budget. Default 10000. |
@@ -163,20 +178,24 @@ nfty generate <cookbook> --count <n> --out <dir> [options]
 ### extend
 
 ```text
-nfty extend <cookbook> <set-dir> --to <n> [options]
+nfty extend <cookbook> <set-dir-or-pack> --to <n> --out <new-folder> [options]
 ```
 
-Rolls only the new assets needed to reach `--to`, keeps every existing one, and recomputes rarity
-across the whole Set. Warns on stderr when the book's hash differs from the Set's record. Models follow
-the Set's recorded `models` block; there are no model options. Refused on an export with renamed files.
+Checks the original current Set and its matching saved CookBook. Adds only the
+number required to attain the target total, preserving original item identities,
+seeds, exact selections and media. Recomputes observed counts and rarity in a new
+copy. A target already met writes nothing. Historical/public/sealed sources and
+changed source hash or run policy are refused.
 
 | Option | Does |
 |---|---|
-| `--to <n>` | Target total. Required. |
-| `--seed <text>` | Seed for the new rolls. Default `nfty-extend`. |
-| `--unlimited` | As for `generate`. |
-| `--pack` | Repackage the Set as a `.set`. |
-| `--max-rerolls <n>` | As for `generate`. |
+| `--to <n>` | Required target total. |
+| `--out <dir>` | New destination, required when adding items. |
+| `--seed <text>` | New draw seed; default `nfty-extend`. |
+| `--rates <file>` | Original game-rate table if one was used. |
+| `--unlimited` / `--max-rerolls <n>` | Must not change the recorded policy. |
+| `--pack` | Also make a new sibling pack. |
+| `--json` | Versioned result. |
 
 ## Menus
 
@@ -211,64 +230,61 @@ Exactly one of `--seed` and `--ticket`. Prints the DNA and Recipe.
 ### export
 
 ```text
-nfty export <set> --out <dir> [options]
+nfty export <set> --out <new-path> --preset <name> --dry-run --json [options]
+nfty export <set> --out <new-path> --preset <name> --approve <disclosureDigest> [same options]
 ```
 
-`<set>`: the folder `generate` wrote, or a `.set`. The export is named after the collection.
-
-**Contents and shape**
-
-| Option | Does |
-|---|---|
-| `-o`, `--out <dir>` | Folder to write into. Required. |
-| `--preset <name>` | `marketplace`, `assetpack`, `fullproject` or `sealedcritique`. Every flag below overrides it. |
-| `--images` / `--no-images` | `images/`. |
-| `--opensea` / `--no-opensea` | `metadata/`, the standard ERC-721 fields. |
-| `--nfty` / `--no-nfty` | `nfty/`: per-asset DNA, seed and colors. |
-| `--models` / `--no-models` | `models/`. `--models` is refused on a Set without them. |
-| `--set-manifest` / `--no-set-manifest` | `set.json`. Without it the export is an upload bundle and cannot be sealed. |
-| `--book <cbk>` | Ship this CookBook alongside. Warned about if its hash does not match the Set. |
-| `--folder` / `--pack` | Write a folder, or one archive (the default). |
-| `--sheet` | Also write `spritesheet.png`, carrying its grid. |
-| `--sheet-cols <n>` / `--sheet-rows <n>` | The sheet's grid. Need `--sheet`. |
-| `--watermark` | Stamp each exported image with its set number. Never the Set, never models. |
-| `--watermark-corner` | `top-left`, `top-right`, `bottom-left`, `bottom-right` (default). Needs `--watermark`. |
-
-**Sealing**
+Review then approve exactly the same request. The dry run lists every admitted
+member's name, length and hash, selected public token previews (up to ten) and the
+disclosure digest. A destination, option or source-byte change requires another
+review. A current working folder, `set.json`, packed `.set` or supported detached
+item is the source. No in-place overwrite or sealed/historical/public source
+fallback.
 
 | Option | Does |
 |---|---|
-| `--seal` | Encrypt and mark view-only. Writes a `.tin`. |
-| `--key <source>` | Where the passphrase comes from ([sources](#where-a-secret-comes-from)). Omit to be asked. |
-| `--note "<text>"` | A line for the recipient, readable without the passphrase. |
+| `--preset` | `marketplace`, `public-asset-pack`, `assetpack`, `fullproject`, `sealedcritique`, `standalone`, `game-pack`, `images-only`, `models-only`, `sprite-sheet`, `art-only`. Choose the intended disclosure. |
+| `--item N` | One logical Set item (one-based). |
+| `--book <cbk>` | Only for FullProject; explicitly selected exact saved-source match. |
+| `--folder` / `--pack` | Exact folder or archive path; archive is default. A seal requires `.tin`. |
+| `--profile` | `openSea`, `erc721`, `erc721OpenSea` or `erc1155`. |
+| `--policy FILE` | Complete public profile JSON instead of separate profile/naming/link options. |
+| `--models` / `--no-models` | Require or omit models where the selected package permits it. |
+| `--art-only` | Visual delivery, images plus available models only. |
+| `--sheet` / `--sheet-cols N` / `--sheet-rows N` | Local public image-bearing package only; grid sizes need `--sheet`. |
+| `--watermark` / `--watermark-corner` | Derivative PNG logical-number stamp; top-left, top-right, bottom-left or bottom-right. Local public image-bearing exports only. |
+| `--seal` / `--key SOURCE` / `--note TEXT` | Sealed public critique, passphrase source and optional cleartext note. No sheet or private working records. |
+| `--rates FILE` | Revised supplied game rate table for a new private GamePack. |
+| `--dry-run` / `--approve DIGEST` | Mutually exclusive review and commit. |
 
-**Marketplace**
+**Public profile options**
 
 | Option | Does |
 |---|---|
-| `--art-only` | Only `images/` (and `models/`): step one of a by-hand upload. |
-| `--image-base-uri <uri>` | Each `image` becomes this plus the file name. Absolute (`ipfs`, `https`, `http`, `ar`), ending in `/`. |
-| `--model-base-uri <uri>` | Each glb model's `animation_url`. Same rules. |
-| `--token-names padded\|token-id` | `padded` (`0001.json`, default) or `token-id` (`metadata/1`, `images/1.png`). `marketplace` starts at `token-id`. |
-| `--start-id 0\|1` | First token id. Default 1. |
-| `--external-url <uri>` | Each item's `external_url`: this plus its token id. |
-| `--collection` / `--no-collection` | `collection.json` (on for `marketplace`). |
-| `--external-link <uri>` | `collection.json`'s `external_link`. |
-| `--royalty <percent>` | 0 to 100, two decimals at most. Needs `--fee-recipient`. |
-| `--fee-recipient <0x…>` | `0x` and 40 hex digits. |
-| `--collection-image <uri>` | `collection.json`'s `image`. Default: the first token's image. |
+| `--image-base-uri` / `--model-base-uri` | Approved absolute URI prefix ending in `/` for images or admitted models. |
+| `--token-names padded\|token-id` | Working-style padded names, or decimal token-ID filenames. Explicit Marketplace defaults to token IDs; untouched default profile is padded. |
+| `--start-id 0\|1` | Token numbering origin, default 1. |
+| `--external-url` | Token website prefix. |
+| `--collection` / `--no-collection` | Public collection record where allowed. |
+| `--external-link` / `--cover-item N` | Collection website and logical cover item. |
+| `--royalty` / `--fee-recipient` | Positive royalty requires recipient; percent 0–100, receiver 0x plus 40 hexadecimal digits. |
 
-The `collection.json` options need `--collection`. Base URIs need metadata or `collection.json` to
-write into.
+Legacy content switches cannot override a package's privacy and validation boundaries.
+Unsupported combinations are refused rather than silently discarded.
 
 **Upload**
 
-| Option | Does |
-|---|---|
-| `--upload` | Pin `images/` (and `models/`), write metadata with those addresses, pin `metadata/` with `collection.json`, then write the export to `--out`. Prints the CIDs, `baseURI` and `contractURI`. Refused beside `--seal`, `--art-only` and the base URIs. |
-| `--api <url>` | Local node RPC address. Default `http://127.0.0.1:5001`. |
-| `--pinata` | Upload to Pinata instead of the local node. |
-| `--pinata-key <source>` | Where the Pinata JWT comes from ([sources](#where-a-secret-comes-from)). Omit to be asked. |
+Marketplace `--upload` reviews the public projection before any pins. Then the
+approved operation pins admitted images/models, substitutes acquired CIDs, pins
+public metadata and returns the addresses. Use `--api URL` or `--pinata` with the
+named `--pinata-key SOURCE`. A sheet or watermark needs a separate local export;
+do not supply explicit URI bases for integrated upload.
+
+**Portable extraction**
+
+For a CookBook source, `nfty export book.cbk --recipe ID [--ingredient ID] --out part.rcp`
+(or `part.igt` for an ingredient) writes a new reusable part with schema closure.
+`--dry-run` previews the extraction. This is not Set publication.
 
 ### ipfs status
 
@@ -317,7 +333,7 @@ An unprefixed value is an error: `--key hunter2` is refused rather than putting 
 process list, shell history and CI logs. There is deliberately no `--passphrase`.
 
 ```bash
-printf '%s' "$PASS" | nfty export ./set --out ./dist --preset sealedcritique --key stdin
+printf '%s' "$PASS" | nfty export ./set --out ./review.tin --preset sealedcritique --approve "$DIGEST" --key stdin
 ```
 
 ## Authoring

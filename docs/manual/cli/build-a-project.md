@@ -20,6 +20,10 @@ Files are found **by id**: a variant `glow` is `<images>/glow.png`, a layer `aur
 
 ## The manifests
 
+New Ingredients, Recipes and CookBooks use schema version 4. This is the current authoring
+contract, not an instruction to change the version stamp of an older archive; older files need the
+release that supports them.
+
 **Ingredient** (`new ingredient out.igt --manifest m.json --images <dir>`):
 
 ```json
@@ -40,7 +44,7 @@ Files are found **by id**: a variant `glow` is `<images>/glow.png`, a layer `aur
     { "id": "plain", "name": "Plain", "weight": 3 },
     { "id": "stripes", "name": "Stripes", "weight": 1 }
   ],
-  "schemaVersion": 2
+  "schemaVersion": 4
 }
 ```
 
@@ -67,7 +71,7 @@ Files are found **by id**: a variant `glow` is `<images>/glow.png`, a layer `aur
     }
   ],
   "absentPercent": { "trim": 55, "glow": 72 },
-  "schemaVersion": 2
+  "schemaVersion": 4
 }
 ```
 
@@ -85,7 +89,7 @@ Files are found **by id**: a variant `glow` is `<images>/glow.png`, a layer `aur
   "recipeWeights": { "chest": 65, "strongbox": 35 },
   "targetSupply": 1200,
   "palette": ["hex:8a5a2b", "hex:c9a227"],
-  "schemaVersion": 2
+  "schemaVersion": 4
 }
 ```
 

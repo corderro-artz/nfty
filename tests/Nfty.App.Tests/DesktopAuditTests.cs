@@ -451,14 +451,8 @@ public class DesktopAuditTests
     {
         var directory = Directory.CreateTempSubdirectory();
         var setDirectory = Path.Combine(directory.FullName, "set");
-        using (var book = CoreTestBook.Tiny())
-        using (var set = Generator.Generate(book, new GenerateOptions(1, "desktop-late")))
-            SetWriter.Write(set, setDirectory, pack: false);
-        var packed = Path.Combine(directory.FullName, "set.zip");
-        ZipFile.CreateFromDirectory(setDirectory, packed);
-        var tin = Path.Combine(directory.FullName, "set.tin");
-        using (var plain = File.OpenRead(packed))
-            Seal.Write(tin, plain, "Book", 1, null, SealPolicy.ViewOnly, "desktop-test-pass", 1000);
+        CurrentSetFixtures.Tiny(new GenerateOptions(1, "desktop-late"), setDirectory);
+        var tin = await CurrentSetFixtures.SealCritique(setDirectory, "desktop-test-pass");
         var host = new RecordingHost();
         ViewerLaunchWindow? launch = null;
         bool askedToClose = false;
@@ -473,7 +467,11 @@ public class DesktopAuditTests
                 launch = (ViewerLaunchWindow)args![0]!;
                 launch.Dialogs.Changed += () =>
                 {
-                    if (launch.Dialogs.Active is PassphraseDialogViewModel) launch.Dialogs.Close("desktop-test-pass");
+                    if (launch.Dialogs.Active is PassphraseDialogViewModel prompt)
+                    {
+                        prompt.Payload = prompt.Payloads.Single(x => x.Target == Nfty.Core.Publish.Profiles.PublicTarget.OpenSea);
+                        launch.Dialogs.Close("desktop-test-pass");
+                    }
                     else if (launch.Dialogs.Active is BusyViewModel && !askedToClose)
                     {
                         askedToClose = true;

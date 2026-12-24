@@ -219,7 +219,7 @@
           <Border Grid.Row="2" x:Name="FactTabs" Classes="facttabs" IsVisible="{Binding ShowTabs}">
             <ItemsControl ItemsSource="{Binding Tabs}">
               <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="10" /></ItemsPanelTemplate>
+                <ItemsPanelTemplate><ctl:StripPanel Spacing="10" LineSpacing="3" /></ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vw:ViewerFactTab">

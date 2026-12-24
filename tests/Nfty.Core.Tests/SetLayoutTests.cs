@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.Json;
+using Nfty.Core.Formats;
 using Nfty.Core.Output;
 
 namespace Nfty.Core.Tests;
@@ -9,11 +11,14 @@ namespace Nfty.Core.Tests;
 /// </summary>
 public class SetLayoutTests
 {
+    private static void WriteManifest(string dir) => File.WriteAllText(SetLayout.ManifestPath(dir),
+        JsonSerializer.Serialize(new SetManifest("Test", 1, "s", null, "test", [], []), Json.Options));
+
     /// <summary>A folder holding a Set's parts plus a pile of the author's own files.</summary>
     private static string FolderWithSetAndClutter()
     {
         var dir = Directory.CreateTempSubdirectory().FullName;
-        File.WriteAllText(SetLayout.ManifestPath(dir), "{}");
+        WriteManifest(dir);
         foreach (var name in SetLayout.Directories)
         {
             Directory.CreateDirectory(Path.Combine(dir, name));
@@ -63,7 +68,7 @@ public class SetLayoutTests
         // CULTURE, so the same Set would pack to different bytes on an en-US box than a sv-SE one -
         // the rule every sort that reaches an output file here follows.
         var dir = Directory.CreateTempSubdirectory().FullName;
-        File.WriteAllText(SetLayout.ManifestPath(dir), "{}");
+        WriteManifest(dir);
         Directory.CreateDirectory(Path.Combine(dir, SetLayout.ImagesDir));
         // Chosen so the two comparers genuinely disagree: ordinal compares code points, which puts
         // every uppercase letter before every lowercase one ('B' is 66, 'a' is 97), while a

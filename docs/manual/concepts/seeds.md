@@ -44,8 +44,7 @@ book as a different collection rather than assuming it is the old one restacked.
 
 A Set records a SHA-256 of the CookBook that produced it (`cookbookSha256` in `set.json`). When you
 [extend](../cli/cook.md#extend-a-set) a Set, nfty compares that hash with the book you give it and
-**warns** if they differ. It warns rather than refuses, because extending an edited book is
-sometimes exactly what you meant.
+**refuses** a mismatch. A current Set is pinned to its saved source and recorded roll policy; cook an edited design into a different new Set.
 
 !!! note "A random seed is offered, not imposed"
 

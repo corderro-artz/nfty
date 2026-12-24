@@ -62,6 +62,14 @@ public IReadOnlyList<LayerColor> Layers { get; init; }
 
 The per-layer color record.
 
+### Native { #p-native }
+
+```csharp
+public NativeItem? Native { get; }
+```
+
+The validated private item when opened through the current reader. Do not serialize private facts into a view or public export.
+
 ### Number { #p-number }
 
 ```csharp

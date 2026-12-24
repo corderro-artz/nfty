@@ -36,10 +36,9 @@ public class ViewerOpeningTests
 {
     private static LoadedSet CookedSet(out string dir)
     {
-        dir = Directory.CreateTempSubdirectory("nfty-open-").FullName;
-        using var set = Generator.Generate(CoreTestBook.Tiny(), new GenerateOptions(3, "seed1"));
-        SetWriter.Write(set, dir, pack: false);
-        return SetReader.Read(dir);
+        dir = CurrentSetFixtures.FreshDestination("nfty-open-");
+        CurrentSetFixtures.Tiny(new GenerateOptions(3, "seed1"), dir);
+        return SetReader.ReadCurrent(dir);
     }
 
     private static async Task<T> Until<T>(Func<T?> read) where T : class
@@ -127,20 +126,13 @@ public class ViewerOpeningTests
     public async Task Popping_out_of_a_sealed_set_requests_a_view_only_subject()
     {
         CookedSet(out var dir).Dispose();
-        string zip = Path.Combine(Directory.CreateTempSubdirectory("nfty-open-").FullName, "payload.zip");
-        ZipFile.CreateFromDirectory(dir, zip);
-        string tin = Path.Combine(Path.GetDirectoryName(zip)!, "x" + Archives.SealedExtension);
-        using (var plain = File.OpenRead(zip))
-            Seal.Write(tin, plain, "Sealed", 3, null, SealPolicy.ViewOnly, "correct-horse-battery", 1000);
-        using var sealedSet = SealedSetReader.Open(tin, "correct-horse-battery");
-        var host = new ArchiveGalleryTests.Host();
-        using var vm = new SetBrowserViewModel(sealedSet) { Viewer = host };
-
-        await vm.PopOutCommand.ExecuteAsync(vm.Items[0]);
-
-        var subject = Assert.Single(host.Opened);
+        string tin = await CurrentSetFixtures.SealCritique(dir, "correct-horse-battery");
+        var dialogs = new ArchiveGalleryTests.Scripted("correct-horse-battery") { PublicCritique = true };
+        using var subject = Assert.IsType<GallerySubject>(await ViewerOpener.OpenAsync(tin, dialogs));
+        using var tile = await subject.Gallery.Items[0].Open();
         Assert.False(subject.AllowExport);
-        subject.Dispose();
+        Assert.False(tile.AllowExport);
+        Assert.Empty(dialogs.Errors);
     }
 
     [AvaloniaFact]

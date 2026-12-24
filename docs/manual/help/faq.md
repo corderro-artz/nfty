@@ -91,8 +91,10 @@ Books and Sets are the files you chose. Recents, palettes and settings are in a 
 [Settings files](../reference/settings.md).
 
 **Why won't nfty open my old archives?**
-Archives before schema version 2 are refused by name rather than misread. Archives newer than your
-build are refused too: a field your build cannot see might change what the file means.
+Current CookBooks, Recipes and Ingredients require schema version 4 at every level. Earlier and
+later versions are refused rather than misread; keep older archives with their matching release.
+Changing the version number by hand does not upgrade a file. Kitchen markers and Menus have their
+own version checks. See [File formats](../reference/file-formats.md#versioning).
 
 **Ctrl+click does not open the viewer on my Mac.**
 On macOS, Ctrl+click is a right click. Use middle-click or the pop-out button.

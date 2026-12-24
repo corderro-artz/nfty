@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using Nfty.Core.Formats;
 using Nfty.Core.Generation;
+using Nfty.Core.Items;
 using Nfty.Core.Model;
 using Nfty.Core.Output;
 
@@ -11,7 +12,7 @@ namespace Nfty.Core.Stats;
 /// The chance of one roll producing a particular selection, and what that figure is.
 /// </summary>
 /// <param name="Probability">The probability, 0..1. Zero whenever <paramref name="Certainty"/> is
-/// <see cref="SpaceCertainty.Unknown"/> — a figure that means nothing is not carried as a number
+/// <see cref="SpaceCertainty.Unknown"/> - a figure that means nothing is not carried as a number
 /// that looks like one.</param>
 /// <param name="Certainty">
 /// <see cref="SpaceCertainty.Exact"/> when nothing gave up; <see cref="SpaceCertainty.AtLeast"/>
@@ -42,13 +43,13 @@ public record SelectionChance(double Probability, SpaceCertainty Certainty)
 /// <remarks>
 /// <para><b>The Set browser could already multiply its rarity table together, and that product is
 /// an estimate.</b> It assumes the layers roll independently, which is true of a plain book and
-/// false of every book that uses incompatibility rules or optional layers — a rule makes a
+/// false of every book that uses incompatibility rules or optional layers - a rule makes a
 /// combination impossible and hands its share to the survivors, so the product understates every
 /// combination that survives. This is the figure without the assumption.</para>
 ///
 /// <para><b>It is rejection sampling, so the normaliser is the whole point.</b> The generator rolls
 /// a recipe, rolls each of its layers, and throws the entire attempt away if the recipe's rules
-/// reject it — recipe included, which is why the denominator sums over the book rather than over
+/// reject it - recipe included, which is why the denominator sums over the book rather than over
 /// one recipe. So the chance of a selection is its own unconditional mass divided by the mass of
 /// everything legal:</para>
 ///
@@ -59,14 +60,14 @@ public record SelectionChance(double Probability, SpaceCertainty Certainty)
 /// </code>
 ///
 /// <para>With no rules anywhere the denominator is exactly 1 and this reduces to the product the
-/// browser was already showing — which is the right relationship between the two: the estimate is
+/// browser was already showing - which is the right relationship between the two: the estimate is
 /// not a different model, it is this one with its correction dropped.</para>
 ///
 /// <para><b>The denominator is the only expensive part, and giving up on it costs a DIRECTION, not
 /// the answer.</b> Each recipe's legal mass needs a walk of its combinations, budgeted exactly as
 /// <see cref="UniqueSpace"/> budgets its own. Every legal mass is at most 1, so the denominator is
 /// at most 1, so dropping it can only make the figure too SMALL. An un-walkable book therefore
-/// reports the numerator as <see cref="SpaceCertainty.AtLeast"/> — a real bound — and never the
+/// reports the numerator as <see cref="SpaceCertainty.AtLeast"/> - a real bound - and never the
 /// upside-down one <see cref="SpaceCertainty"/> exists to have caught.</para>
 ///
 /// <para><b>What it is a chance OF: one roll of this CookBook.</b> Two things deliberately do not
@@ -79,7 +80,7 @@ public record SelectionChance(double Probability, SpaceCertainty Certainty)
 public static class SelectionOdds
 {
     /// <summary>
-    /// Resolves everything about a book that does not depend on which asset is being priced — the
+    /// Resolves everything about a book that does not depend on which asset is being priced - the
     /// per-layer outcome probabilities and, above all, the denominator.
     /// </summary>
     /// <param name="book">The book to price against. Never throws on a broken one; it simply cannot
@@ -104,10 +105,37 @@ public static class SelectionOdds
         // immediately, so every recipe reports itself unwalkable and the whole book silently
         // downgrades to a floor.
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(enumerationBudget);
-        return new BookOdds(book, enumerationBudget);
+        return new BookOdds(book, enumerationBudget, default, sharedBudget: false);
     }
 
-    /// <summary>Prepares and prices in one step. Prefer <see cref="Prepare"/> plus
+    /// <summary>Prepares the legal-draw normalizer for the actual cook policy. A forced recipe
+    /// replaces the weight table with that recipe at weight one, exactly as Generator does.
+    /// Unlike the legacy display-price API, this native policy shares its combination budget across
+    /// all eligible recipes; a collection of individually small ruled recipes cannot multiply it.</summary>
+    /// <param name="book">The effective book manifests, without pixel data.</param>
+    /// <param name="forcedRecipeId">Pinned recipe ID, or null for a roll under the book weights.</param>
+    /// <param name="enumerationBudget">Deterministic combination budget for computing the book's legal mass.</param>
+    /// <param name="cancellationToken">Cancels preparation or scoring without advancing the generator.</param>
+    /// <returns>A reusable normalizer for ID-based or display-based pricing.</returns>
+    public static BookOdds Prepare(PeekedCookBook book, string? forcedRecipeId,
+        long enumerationBudget = UniqueSpace.DefaultEnumerationBudget, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(book);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(enumerationBudget);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (forcedRecipeId is not null)
+        {
+            var recipe = book.Recipes.SingleOrDefault(r => r.Manifest.Id == forcedRecipeId)
+                ?? throw new ArgumentException("Forced recipe ID not found.", nameof(forcedRecipeId));
+            book = new PeekedCookBook(book.Manifest with
+            {
+                RecipeWeights = new Dictionary<string, double>(StringComparer.Ordinal) { [forcedRecipeId] = 1 },
+            }, [recipe]);
+        }
+        return new BookOdds(book, enumerationBudget, cancellationToken, sharedBudget: true);
+    }
+
+    /// <summary>Prepares and prices in one step. Prefer <see cref="Prepare(PeekedCookBook,long)"/> plus
     /// <see cref="BookOdds.Of(SetItem)"/> when pricing more than one asset.</summary>
     /// <param name="book">The book the Set was cooked from.</param>
     /// <param name="item">The asset, as its metadata records it.</param>
@@ -117,7 +145,7 @@ public static class SelectionOdds
         long enumerationBudget = UniqueSpace.DefaultEnumerationBudget) =>
         Prepare(book, enumerationBudget).Of(item);
 
-    /// <summary>Prepares and prices in one step. Prefer <see cref="Prepare"/> plus
+    /// <summary>Prepares and prices in one step. Prefer <see cref="Prepare(PeekedCookBook,long)"/> plus
     /// <see cref="BookOdds.Of(string, IReadOnlyDictionary{string, string}, IReadOnlyCollection{string})"/>
     /// when pricing more than one asset.</summary>
     /// <param name="book">The book to score against.</param>
@@ -141,8 +169,8 @@ public static class SelectionOdds
     /// <remarks>
     /// Worded HERE rather than in a front-end, for the reason <see cref="SpaceText"/> already
     /// records: the CLI and the GUI printing one number two ways is a defect nothing fails on. Note
-    /// the direction INVERTS between the two units — a floor on the probability is a ceiling on the
-    /// odds — which is exactly the kind of flip two hand-written copies get wrong in opposite ways.
+    /// the direction INVERTS between the two units - a floor on the probability is a ceiling on the
+    /// odds - which is exactly the kind of flip two hand-written copies get wrong in opposite ways.
     /// </remarks>
     public static string Describe(SelectionChance chance, bool asOdds)
     {
@@ -167,7 +195,7 @@ public static class SelectionOdds
         // `bounded` means the probability is a FLOOR, so the odds are a CEILING: all that is known
         // is `odds <= one`, and `one` is itself at least a trillion. "at most 1 in a trillion"
         // substitutes a trillion for `one` and so states a TIGHTER bound than the arithmetic
-        // supports — the true odds could be one in three trillion, which that sentence denies.
+        // supports - the true odds could be one in three trillion, which that sentence denies.
         // Saying "over a trillion" on both sides keeps the ceiling honest; only the "at most"
         // distinguishes them, which is exactly the direction this method exists to get right.
         double one = chance.OneIn;
@@ -181,7 +209,7 @@ public static class SelectionOdds
 
 /// <summary>
 /// One CookBook, resolved down to what pricing an asset against it needs. Build one with
-/// <see cref="SelectionOdds.Prepare"/>; see <see cref="SelectionOdds"/> for the arithmetic.
+/// <see cref="SelectionOdds.Prepare(PeekedCookBook,long)"/>; see <see cref="SelectionOdds"/> for the arithmetic.
 /// </summary>
 /// <remarks>
 /// Immutable once built and safe to share: nothing here is written after the constructor, so a
@@ -200,10 +228,13 @@ public sealed class BookOdds
     /// <summary>One recipe, resolved: its rules and its per-layer outcome probabilities.</summary>
     private sealed record Resolved(IReadOnlyList<IncompatibilityRule> Rules, IReadOnlyList<LayerOdds> Layers);
 
-    internal BookOdds(PeekedCookBook book, long budget)
+    internal string UnpricedReason { get; private set; } = "selectionUnavailable";
+
+    internal BookOdds(PeekedCookBook book, long budget, CancellationToken cancellationToken, bool sharedBudget)
     {
         _budget = budget;
-        _weights = book.Manifest.RecipeWeights;
+        _weights = book.Manifest.RecipeWeights.OrderBy(kv => kv.Key, StringComparer.Ordinal)
+            .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
 
         double total = 0;
         bool usable = true;
@@ -214,17 +245,20 @@ public sealed class BookOdds
         }
         usable &= WeightPrecision.CanReport(_weights.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Value));
         _weightTotal = usable && total > 0 ? total : 0;
-        if (_weightTotal <= 0) return;     // nothing can be priced; every Of() returns Nothing
+        if (_weightTotal <= 0) { UnpricedReason = "weightPrecisionUnavailable"; return; }
 
         foreach (var recipe in book.Recipes)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (TryLayers(recipe, out var layers, out bool precisionAvailable))
-                _recipes[recipe.Manifest.Id] = new Resolved(recipe.Manifest.Rules, layers);
+                _recipes[recipe.Manifest.Id] = new Resolved(
+                    recipe.Manifest.Rules.Select(r => r with { Targets = r.Targets.ToArray() }).ToArray(), layers);
             else if (!precisionAvailable && _weights.GetValueOrDefault(recipe.Manifest.Id) > 0)
             {
                 // This is not a budgeted rule walk: its nominal weighted probabilities cannot
                 // describe this draw, so do not turn an unavailable normalizer into a floor.
                 _weightTotal = 0;
+                UnpricedReason = "weightPrecisionUnavailable";
                 return;
             }
         }
@@ -233,22 +267,38 @@ public sealed class BookOdds
         // books and costs nothing to notice; otherwise one budgeted walk per ruled recipe, which is
         // the only part of this that can cost real time and the reason this type exists.
         double denominator = 0;
+        bool anyRules = false;
+        long remaining = _budget;
         foreach (var (id, w) in _weights)
         {
             // A SHELVED recipe is never rolled, so it is not part of the denominator and its own
             // resolvability does not matter. Every ROLLABLE one is, and a share this cannot account
-            // for leaves the denominator unknown rather than merely smaller — which is exactly the
+            // for leaves the denominator unknown rather than merely smaller - which is exactly the
             // case the floor exists for.
             if (!(w > 0)) continue;
             if (!_recipes.TryGetValue(id, out var resolved)) return;
-            double mass = LegalMass(resolved.Layers, resolved.Rules, _budget, out bool walked);
+            cancellationToken.ThrowIfCancellationRequested();
+            bool walked = true;
+            long visited = 0;
+            anyRules |= resolved.Rules.Count != 0;
+            double mass = resolved.Rules.Count == 0 ? 1 :
+                LegalMass(resolved.Layers, resolved.Rules, remaining, out walked, out visited, cancellationToken);
+            if (sharedBudget) remaining -= visited;
             if (!walked) return;                       // _denominator stays null: a floor is all we have
             // Use the same association as the numerator. (mass*w)/total can round below
             // mass*(w/total), making a guaranteed outcome look larger than the whole legal mass.
-            denominator += mass * (w / _weightTotal);
+            denominator = SumMass(denominator, ProductMass(mass, w / _weightTotal));
+            if (!double.IsFinite(denominator))
+            {
+                // This is a precision failure, not an exhausted enumeration budget: returning
+                // the numerator as a useful bound would conceal that a positive mass was lost.
+                _weightTotal = 0;
+                UnpricedReason = MassPrecisionReason;
+                return;
+            }
         }
 
-        if (denominator > 0) _denominator = denominator;
+        if (denominator > 0) _denominator = anyRules ? denominator : 1;
     }
 
     /// <summary>
@@ -261,13 +311,18 @@ public sealed class BookOdds
     {
         ArgumentNullException.ThrowIfNull(item);
 
+        // This is a query AGAINST THIS prepared book and its weighted/forced policy.
+        // Its answer may deliberately differ from the price frozen at mint time. Display
+        // the latter through NativeItem.DropRates.Generation without supplying any book.
+        if (item.Native is { } native)
+            return Of(native.RecipeId,native.Selection);
         var absent = new HashSet<string>(item.AbsentLayers ?? Array.Empty<string>(), StringComparer.Ordinal);
 
         // Built from the rarity table's own rows, minus the two kinds that are not layer selections:
         // the recipe (carried separately, as an ID, so it needs no name lookup at all) and the
         // absent layers, whose rows exist to be COUNTED and carry a placeholder in place of a
         // variant name. Absence is read off item.AbsentLayers rather than off that placeholder
-        // string deliberately — a variant may legally be named anything, the sentinel included.
+        // string deliberately - a variant may legally be named anything, the sentinel included.
         var traits = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var r in item.Rarity)
         {
@@ -282,7 +337,7 @@ public sealed class BookOdds
     /// <summary>
     /// The chance of rolling a selection, named the way a Set's metadata names one.
     /// </summary>
-    /// <param name="recipeId">The recipe's <b>id</b> — what <c>nfty/NNNN.json</c> records.</param>
+    /// <param name="recipeId">The recipe's <b>id</b> - what <c>nfty/NNNN.json</c> records.</param>
     /// <param name="traits">Variant NAME per layer NAME, for the layers that are present. Names
     /// rather than ids because names are all a Set records; a layer carrying two variants of one
     /// name is scored as either of them, which is the event the metadata actually describes.</param>
@@ -304,7 +359,7 @@ public sealed class BookOdds
         if (!(recipeWeight > 0)) return SelectionChance.Nothing;
         if (!_recipes.TryGetValue(recipeId, out var resolved)) return SelectionChance.Nothing;
 
-        // THE NUMERATOR, restricted to the outcomes the metadata names — normally one per layer, so
+        // THE NUMERATOR, restricted to the outcomes the metadata names - normally one per layer, so
         // the walk below is a single legality check unless a layer carries two variants of one name.
         var wanted = new List<LayerOdds>(resolved.Layers.Count);
         var absent = new HashSet<string>(absentLayers, StringComparer.Ordinal);
@@ -325,19 +380,91 @@ public sealed class BookOdds
             wanted.Add(layer with { Present = matching, AbsentP = 0 });
         }
 
-        double numerator = LegalMass(wanted, resolved.Rules, _budget, out bool walked);
-        if (!walked || !(numerator > 0)) return SelectionChance.Nothing;
-        numerator *= recipeWeight / _weightTotal;
+        return Price(recipeWeight, resolved, wanted, out _);
+    }
+
+    /// <summary>Prices exactly the recorded recipe and ingredient/variant IDs including every omission.
+    /// Colors and labels never participate. Duplicate, extra, or missing layer IDs are not a draw.</summary>
+    /// <param name="recipeId">The accepted recipe's stable ID, never its display label.</param>
+    /// <param name="layers">Complete ingredient IDs and selected variant IDs; null marks an explicit omission.</param>
+    /// <param name="cancellationToken">Cancels preparation or scoring without advancing the generator.</param>
+    /// <returns>The exact price, a proven floor, or an unknown result.</returns>
+    public SelectionChance Of(string recipeId, IReadOnlyList<ExactLayerSelection> layers,
+        CancellationToken cancellationToken = default) => OfIds(recipeId, layers, out _, cancellationToken);
+
+    internal SelectionChance OfIds(string recipeId, IReadOnlyList<ExactLayerSelection> layers,
+        out string unpricedReason, CancellationToken cancellationToken)
+    {
+        unpricedReason = UnpricedReason;
+        ArgumentNullException.ThrowIfNull(recipeId);
+        ArgumentNullException.ThrowIfNull(layers);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_weightTotal <= 0 || !_weights.TryGetValue(recipeId, out var weight) || !(weight > 0)
+            || !_recipes.TryGetValue(recipeId, out var recipe) || layers.Count != recipe.Layers.Count)
+            return SelectionChance.Nothing;
+
+        var byId = new Dictionary<string, string?>(layers.Count, StringComparer.Ordinal);
+        foreach (var layer in layers)
+            if (layer is null || string.IsNullOrEmpty(layer.IngredientId)
+                || !byId.TryAdd(layer.IngredientId, layer.VariantId))
+                return SelectionChance.Nothing;
+        var wanted = new List<LayerOdds>(layers.Count);
+        foreach (var layer in recipe.Layers)
+        {
+            if (!byId.TryGetValue(layer.Id, out var variant)) return SelectionChance.Nothing;
+            if (variant is null)
+            {
+                if (!(layer.AbsentP > 0)) return SelectionChance.Nothing;
+                wanted.Add(layer with { Present = [] });
+            }
+            else
+            {
+                var match = layer.Present.FirstOrDefault(v => v.Id == variant);
+                if (match is null) return SelectionChance.Nothing;
+                wanted.Add(layer with { Present = [match], AbsentP = 0 });
+            }
+        }
+        return Price(weight, recipe, wanted, out unpricedReason, cancellationToken);
+    }
+
+    private const string MassPrecisionReason = "probabilityPrecisionUnavailable";
+
+    // All masses are nonnegative. Zero from no legal outcomes is real; zero or a subnormal
+    // from two positive factors has lost relative precision. NaN stays strictly internal.
+    private static double ProductMass(double a, double b)
+    {
+        double result = a * b;
+        return a > 0 && b > 0 && !double.IsNormal(result) ? double.NaN : result;
+    }
+
+    private static double SumMass(double a, double b)
+    {
+        double result = a + b;
+        return a > 0 && b > 0 && (result == a || result == b) ? double.NaN : result;
+    }
+
+    private SelectionChance Price(double recipeWeight, Resolved resolved, List<LayerOdds> wanted,
+        out string unpricedReason, CancellationToken cancellationToken = default)
+    {
+        unpricedReason = UnpricedReason;
+        double legal = LegalMass(wanted, resolved.Rules, _budget, out bool walked, out _, cancellationToken);
+        if (!walked || legal == 0) return SelectionChance.Nothing;
+        double numerator = ProductMass(legal, recipeWeight / _weightTotal);
+        if (!double.IsNormal(numerator))
+        {
+            unpricedReason = MassPrecisionReason;
+            return SelectionChance.Nothing;
+        }
 
         // No denominator means one could not be walked. The missing factor is at most 1, so the
-        // numerator alone is a true FLOOR on the probability — and a ceiling on the odds.
+        // numerator alone is a true FLOOR on the probability - and a ceiling on the odds.
         if (_denominator is not { } denominator)
             return new SelectionChance(numerator, SpaceCertainty.AtLeast);
 
         double p = numerator / denominator;
-        return p is > 0 and <= 1
-            ? new SelectionChance(p, SpaceCertainty.Exact)
-            : SelectionChance.Nothing;
+        if (double.IsNormal(p) && p is > 0 and <= 1) return new SelectionChance(p, SpaceCertainty.Exact);
+        unpricedReason = MassPrecisionReason;
+        return SelectionChance.Nothing;
     }
 
     /// <summary>One outcome of one layer, with the chance a single roll lands on it.</summary>
@@ -362,11 +489,11 @@ public sealed class BookOdds
     /// The arithmetic mirrors <c>Ticketer.Prepare</c> and
     /// <see cref="WeightedRoller.AbsentWeight"/> exactly: the absent weight solves <c>a/(a+W) = p</c>,
     /// so the absent outcome's probability IS the stored percent over a hundred, and each variant's
-    /// share of what is left is its weight over the layer's whole variant total — the total
+    /// share of what is left is its weight over the layer's whole variant total - the total
     /// including shelved zero-weight variants, which contribute nothing to it either way.
     /// Pinned by <c>SelectionOddsTests.The_predicted_chance_matches_what_the_generator_actually_rolls</c>,
-    /// which cooks 4,000 assets through <see cref="Generator.Generate"/> — rolling through
-    /// <c>Ticketer</c> — over a book with a rule, an absent percent and uneven recipe weights, and
+    /// which cooks 4,000 assets through <see cref="Generator.Generate"/> - rolling through
+    /// <c>Ticketer</c> - over a book with a rule, an absent percent and uneven recipe weights, and
     /// checks the prediction against the observed rate.
     /// </remarks>
     private static bool TryLayers(PeekedRecipe recipe, out List<LayerOdds> layers, out bool precisionAvailable)
@@ -380,7 +507,7 @@ public sealed class BookOdds
             if (!byId.TryGetValue(id, out var ing)) { layers.Clear(); return false; }
 
             double percent = recipe.Manifest.AbsentPercentOf(id);
-            if (!double.IsFinite(percent) || percent < 0) { layers.Clear(); return false; }
+            if (!double.IsFinite(percent) || percent is < 0 or > 100) { layers.Clear(); return false; }
 
             if (WeightedRoller.AlwaysAbsent(percent))
             {
@@ -397,7 +524,8 @@ public sealed class BookOdds
             }
 
             double variantTotal = 0;
-            foreach (var v in ing.Variants)
+            var sorted = ing.Variants.OrderBy(v => v.Id, StringComparer.Ordinal).ToArray();
+            foreach (var v in sorted)
             {
                 if (!double.IsFinite(v.Weight) || v.Weight < 0) { layers.Clear(); return false; }
                 variantTotal += v.Weight;
@@ -405,7 +533,7 @@ public sealed class BookOdds
             if (!(variantTotal > 0)) { layers.Clear(); return false; }
 
             double present = 1 - percent / 100.0;
-            var outcomes = ing.Variants
+            var outcomes = sorted
                 .Where(v => v.Weight > 0)
                 .DistinctBy(v => v.Id, StringComparer.Ordinal)
                 .Select(v => new VariantOdds(v.Id, v.Name, v.Weight / variantTotal * present))
@@ -423,27 +551,30 @@ public sealed class BookOdds
     /// <param name="layers">The layers, each restricted to the outcomes in play.</param>
     /// <param name="rules">The recipe's rules.</param>
     /// <param name="budget">How many combinations may be walked.</param>
+    /// <param name="cancellationToken">Stops a bounded rule walk without consuming generator state.</param>
+    /// <param name="visited">Number of completed rule evaluations charged to the budget.</param>
     /// <param name="walked">False when there were more combinations than the budget allows.</param>
     /// <returns>The probability mass of the legal combinations.</returns>
     /// <remarks>
-    /// The walk is <see cref="UniqueSpace"/>'s, summing probability where that one sums shapes —
+    /// The walk is <see cref="UniqueSpace"/>'s, summing probability where that one sums shapes -
     /// absence included the same way, by leaving the layer OUT of the selection dictionary, which is
     /// already what <see cref="RulesEngine"/> reads as "not present". With no rules there is nothing
     /// to reject, so the mass is the plain product and nothing is walked at all.
     /// </remarks>
     private static double LegalMass(
         IReadOnlyList<LayerOdds> layers, IReadOnlyList<IncompatibilityRule> rules,
-        long budget, out bool walked)
+        long budget, out bool walked, out long visited, CancellationToken cancellationToken = default)
     {
         walked = true;
+        visited = 0;
         if (rules.Count == 0)
         {
             double product = 1;
             foreach (var l in layers)
             {
                 double mass = l.AbsentP;
-                foreach (var v in l.Present) mass += v.P;
-                product *= mass;
+                foreach (var v in l.Present) mass = SumMass(mass, v.P);
+                product = ProductMass(product, mass);
             }
             return product;
         }
@@ -452,7 +583,7 @@ public sealed class BookOdds
         // was `long combos *= branches`, safe only by an argument about the factors: the check is
         // inside the loop, so `combos` stays under the budget until the last multiply, and a
         // million times an int cannot overflow. That argument holds for the DEFAULT budget and for
-        // no other — `enumerationBudget` is a public parameter, and at a large one the check never
+        // no other - `enumerationBudget` is a public parameter, and at a large one the check never
         // trips, `combos` wraps to a negative, the gate opens and Walk recurses over a space that
         // was too big to walk. Widening costs nothing here (a handful of multiplies, once per
         // recipe) and removes the argument rather than restating it.
@@ -463,29 +594,51 @@ public sealed class BookOdds
             if (combos > budget) { walked = false; return 0; }
         }
 
+        if (combos > budget) { walked = false; return 0; } // includes an empty layer stack
+        visited = (long)combos;
         double total = 0;
         var selection = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        void Walk(int depth, double mass)
+        // Iterative DFS keeps the operation budget independent of the call-stack depth.
+        var next = new int[layers.Count];
+        var massAt = new double[layers.Count + 1];
+        massAt[0] = 1;
+        int depth = 0;
+        while (depth >= 0)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (depth == layers.Count)
             {
-                if (RulesEngine.IsLegal(selection, rules)) total += mass;
-                return;
+                if (RulesEngine.IsLegal(selection, rules))
+                {
+                    total = SumMass(total, massAt[depth]);
+                    if (!double.IsFinite(total)) return double.NaN;
+                }
+                depth--;
+                continue;
             }
-
             var layer = layers[depth];
-            foreach (var v in layer.Present)
+            int branch = next[depth]++;
+            if (branch >= layer.Branches)
             {
-                selection[layer.Id] = v.Id;
-                Walk(depth + 1, mass * v.P);
+                next[depth] = 0;
+                selection.Remove(layer.Id);
+                depth--;
+                continue;
             }
-            selection.Remove(layer.Id);
-
-            if (layer.AbsentP > 0) Walk(depth + 1, mass * layer.AbsentP);
+            if (branch == layer.Present.Count)
+            {
+                selection.Remove(layer.Id);
+                massAt[depth + 1] = ProductMass(massAt[depth], layer.AbsentP);
+            }
+            else
+            {
+                var v = layer.Present[branch];
+                selection[layer.Id] = v.Id;
+                massAt[depth + 1] = ProductMass(massAt[depth], v.P);
+            }
+            depth++;
         }
-
-        Walk(0, 1);
         return total;
     }
 }

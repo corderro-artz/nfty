@@ -10,23 +10,10 @@ namespace Nfty.Core.Tests;
 /// <summary>Writing a Set at any thread count lands the same bytes, and the sync twin can be stopped.</summary>
 public class SetWriterParallelismTests
 {
-    private static GeneratedSet MakeSet(int count)
+    private static string Archive(string root)
     {
-        var assets = new List<GeneratedAsset>();
-        for (var n = 1; n <= count; n++)
-        {
-            var img = new Image<Rgba32>(4, 4);
-            for (var y = 0; y < 4; y++)
-                for (var x = 0; x < 4; x++) img[x, y] = new Rgba32((byte)(n * 7 + x), (byte)(y * 20), (byte)n, 255);
-            assets.Add(new GeneratedAsset
-            {
-                SetNumber = n, Dna = $"dna-{n:D4}", RecipeId = n % 2 == 0 ? "cat" : "dog",
-                RecipeName = n % 2 == 0 ? "Cat" : "Dog", Image = img,
-                Traits = new[] { new TraitSelection("bg", "Background", $"v{n % 3}", $"V{n % 3}") },
-                ColorRolls = new[] { new ColorRoll("bg", LayerKind.Dynamic, ColorModel.Hsv, n * 10.5, 0.5) },
-            });
-        }
-        return new GeneratedSet("Pets", "desc", "PT", "seed", assets);
+        using var authored=Wave3SliceHarness.Hardware(false);
+        return CurrentSetFixture.Save(authored,Path.Combine(root,"art.cbk"));
     }
 
     private static Dictionary<string, byte[]> Snapshot(string dir) =>
@@ -40,15 +27,17 @@ public class SetWriterParallelismTests
         var root = Directory.CreateTempSubdirectory();
         try
         {
-            using (var a = MakeSet(40)) SetWriter.Write(a, Path.Combine(root.FullName, "one"), false,
-                parallelism: Parallelism.Sequential);
-            using (var b = MakeSet(40)) SetWriter.Write(b, Path.Combine(root.FullName, "many"), false,
-                parallelism: Parallelism.All);
+            string book=Archive(root.FullName);
+            var options=Wave3SliceHarness.Options(40);
+            SetWriter.CookCurrent(book,options with {Parallelism=Parallelism.Sequential},Path.Combine(root.FullName,"one"));
+            SetWriter.CookCurrent(book,options with {Parallelism=Parallelism.All},Path.Combine(root.FullName,"many"));
 
             var one = Snapshot(Path.Combine(root.FullName, "one"));
             var many = Snapshot(Path.Combine(root.FullName, "many"));
             Assert.Equal(one.Keys.Order(StringComparer.Ordinal), many.Keys.Order(StringComparer.Ordinal));
-            Assert.True(one.Count >= 40 * 3);
+            Assert.Equal(40,one.Keys.Count(k=>k.StartsWith("images/",StringComparison.Ordinal)));
+            Assert.Equal(40,one.Keys.Count(k=>k.StartsWith("nfty/",StringComparison.Ordinal)));
+            Assert.DoesNotContain(one.Keys,k=>k.StartsWith("metadata/",StringComparison.Ordinal));
             foreach (var (path, bytes) in one) Assert.True(bytes.SequenceEqual(many[path]), path);
         }
         finally { root.Delete(true); }
@@ -60,18 +49,18 @@ public class SetWriterParallelismTests
         var root = Directory.CreateTempSubdirectory();
         try
         {
-            using var set = MakeSet(30);
+            string book=Archive(root.FullName);
+            var opts=Wave3SliceHarness.Options(30) with {Parallelism=Parallelism.All};
             var seen = new List<int>();
-            SetWriter.Write(set, Path.Combine(root.FullName, "ok"), false,
-                progress: new SyncProgress(p => seen.Add(p.Completed)), parallelism: Parallelism.All);
+            SetWriter.CookCurrent(book,opts,Path.Combine(root.FullName, "ok"),
+                progress: new SyncProgress(p => seen.Add(p.Completed)));
             Assert.Equal(Enumerable.Range(1, 30), seen);
 
             using var cts = new CancellationTokenSource();
             cts.Cancel();
-            using var set2 = MakeSet(30);
-            Assert.ThrowsAny<OperationCanceledException>(() =>
-                SetWriter.Write(set2, Path.Combine(root.FullName, "stopped"), false,
-                    cancellationToken: cts.Token, parallelism: Parallelism.All));
+            string stopped=Path.Combine(root.FullName,"stopped");
+            Assert.ThrowsAny<OperationCanceledException>(()=>SetWriter.CookCurrent(book,opts,stopped,ct:cts.Token));
+            Assert.False(Path.Exists(stopped));
         }
         finally { root.Delete(true); }
     }

@@ -1,3 +1,5 @@
+using Nfty.Core.Model;
+
 namespace Nfty.Core.Editing;
 
 /// <summary>An editable variant: identity + weight + its pixels, in one or both of the two forms a
@@ -26,6 +28,11 @@ public sealed class VariantDraft
     /// <summary>The editable full-color pixels, or null while this variant has only ever been a
     /// value-map. Set when color mode is entered, and the only thing a Custom layer exports.</summary>
     public ColorMap? Color { get; set; }
+
+    /// <summary>Authored local contributions and override permissions; immutable contents.</summary>
+    public ItemMetadataBlock? ItemMetadata { get; set; }
+    /// <summary>Optional immutable per-pixel depth payload, independent of the color raster.</summary>
+    public DepthMap? Depth { get; set; }
 
     /// <summary>Creates a variant being edited.</summary>
     /// <param name="id">Stable identifier.</param>

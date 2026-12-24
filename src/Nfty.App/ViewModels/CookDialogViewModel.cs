@@ -24,6 +24,7 @@ public partial class CookDialogViewModel : ViewModelBase, IUnsavedWork, ICancell
     public Task<bool> ConfirmLeaveAsync() => Task.FromResult(!IsBusy);
 
     private readonly LoadedCookBook _book;
+    private string? _sourcePath;
     private readonly IFilePickerService _picker;
     private readonly IFolderRevealer _revealer;
     private readonly IDialogService _dialogs;
@@ -61,13 +62,13 @@ public partial class CookDialogViewModel : ViewModelBase, IUnsavedWork, ICancell
 
     /// <summary>Choose a parent folder and cook into its CookBook-named child instead of directly
     /// into the selected folder. Off by default; an existing readable Set child is extended.</summary>
-    [ObservableProperty] private bool _nameFolderAfterCookBook;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(NamedFolderHint))] private bool _nameFolderAfterCookBook;
 
     /// <summary>The portable, lowercase, hyphenated child folder name derived from this CookBook.</summary>
     public string OutputFolderName => CookOutputDirectory.Slug(_book.Manifest.Name);
 
     /// <summary>Explains parent selection and extension without adding a changing layout row.</summary>
-    public string NamedFolderHint => $"Choose a parent folder. Cook into '{OutputFolderName}' inside it; an existing Set there is extended. Other nonempty folders are refused.";
+    public string NamedFolderHint => $"Create a new '{(NameFolderAfterCookBook ? OutputFolderName : "items")}' child in the chosen parent. Select a working Set to extend into a separate copy.";
 
     /// <summary>Accept every roll instead of requiring each asset to have distinct DNA.</summary>
     /// <remarks>
@@ -257,11 +258,12 @@ public partial class CookDialogViewModel : ViewModelBase, IUnsavedWork, ICancell
     /// null runs at the default.</param>
     /// <param name="scan">Counts the book's partial-alpha variants; null scans with <see cref="VoxelReport"/>.
     /// A seam so a test can prove the constructor does not run it.</param>
+    /// <param name="sourcePath">The saved current CookBook shown by the Explorer. An unsaved book must be saved before it can issue pinned items.</param>
     public CookDialogViewModel(LoadedCookBook book, IFilePickerService picker, IFolderRevealer revealer, IDialogService dialogs,
-        IParallelismSetting? threads = null, Func<LoadedCookBook, Parallelism, int>? scan = null)
+        IParallelismSetting? threads = null, Func<LoadedCookBook, Parallelism, int>? scan = null, string? sourcePath = null)
     {
         _book = book; _picker = picker; _revealer = revealer; _dialogs = dialogs; _threads = threads;
-        _scan = scan;
+        _scan = scan; _sourcePath = sourcePath;
         RecipeChoices = BuildRecipeChoices(book);
         _selectedRecipe = RecipeChoices[0];
         ScanTask = ScanAsync();
@@ -342,85 +344,108 @@ public partial class CookDialogViewModel : ViewModelBase, IUnsavedWork, ICancell
         using var cts = new CancellationTokenSource();
         _cts = cts;
         CloseCommand.NotifyCanExecuteChanged();
-        GeneratedSet? set = null;
+
         try
         {
             // Retain the accepted operation through scan and picker awaits. A dismissal can request
             // cancellation here too; a later picker answer must not start a new write.
             await ScanTask;
             cts.Token.ThrowIfCancellationRequested();
-            bool namedFolder = NameFolderAfterCookBook;
-            string folderName = OutputFolderName;
-            var selected = await _picker.PickFolderAsync(namedFolder ? $"Choose parent folder for {folderName}" : "Cook to folder");
+            var bookPath = _sourcePath;
+            if (bookPath is null)
+            {
+                bookPath = await _picker.SaveFileAsync("Save a new source CookBook before cooking", ".cbk");
+                if (bookPath is null) return;
+                // Never replace a file from a save-before-cook prompt. Pin what actually reached disk.
+                string temp = AtomicFile.TempBeside(bookPath);
+                try
+                {
+                    await Task.Run(() => CookBookArchive.WriteForNativeItems(temp, _book), cts.Token);
+                    cts.Token.ThrowIfCancellationRequested();
+                    File.Move(temp, bookPath);
+                }
+                finally { File.Delete(temp); }
+                _sourcePath = bookPath;
+            }
+            string child = NameFolderAfterCookBook ? OutputFolderName : "items";
+            var selected = await _picker.PickFolderAsync($"Create '{child}' in a parent folder, or choose a Set to extend");
             if (selected is null) return;
             cts.Token.ThrowIfCancellationRequested();
-            var dir = namedFolder ? Path.Combine(selected, folderName) : selected;
 
-            var par = Threads;
+            // The folder picker can return a link, as can a Set's manifest. Inspect the
+            // route before reading any header or displaying a confirmation based on it.
+            SetLayout.NoLinks(selected);
+            var selectedHeader = SetLayout.ManifestPath(selected);
+            SetLayout.NoLinks(selectedHeader);
+            string? previous = File.Exists(selectedHeader) ? selected : null;
+            var dir = Path.Combine(selected,child);
+            var options = new GenerateOptions(Count,Seed,RecipeId:SelectedRecipe.Id,EnforceUniqueDna:!Unlimited,Parallelism:Threads);
+            IsExtending = previous is not null;
+            bool recipeSetAside = false;
+            ExistingCount = 0;
             ProvenanceWarning = "";
+            if (previous is not null)
+            {
+                // Use the same source-bound policy as the original run. Core verifies the complete
+                // parent again and refuses mismatches before publishing the new destination.
+                var manifest = NativeSetContract.Read(SetLayout.ManifestPath(previous), nativeItems:true);
+                var run = manifest.Lineage?.Runs[0] ?? throw new InvalidDataException("This Set has no verified run lineage.");
+                if (IncludeModels && manifest.Models is null)
+                    throw new InvalidOperationException("This Set was cooked without models. Extending it cannot add models. Start a new Set to include 3D models.");
+                ExistingCount = manifest.Count;
+                recipeSetAside = options.RecipeId is not null
+                    && !string.Equals(options.RecipeId, run.Policy.ForcedRecipeId, StringComparison.Ordinal);
+                options = options with { RecipeId=run.Policy.ForcedRecipeId, EnforceUniqueDna=manifest.UniqueDna==true,
+                    MaxRerollsPerAsset=run.MaxRerollsPerAsset };
+                string leaf = Path.GetFileName(Path.TrimEndingDirectorySeparator(previous)) + "-extended";
+                var parent = await _picker.PickFolderAsync($"Choose a parent for '{leaf}'. The original Set stays unchanged.");
+                if (parent is null) return;
+                dir = Path.Combine(parent,leaf);
+                if (!await _dialogs.ShowAsync<bool>(new ConfirmDialogViewModel(_dialogs,"Extend into a new Set?",
+                    $"Keep {previous} unchanged and write the extended collection to {dir}.","Extend"))) return;
+            }
+
+            var packPath = dir + ".set";
+            // Classify a real link before the ordinary collision message. Core still
+            // checks the destination again at the write boundary; this check is not approval.
+            SetLayout.NoLinks(dir);
+            if (Pack) SetLayout.NoLinks(packPath);
+            string? occupied = Path.Exists(dir) ? dir : Pack && Path.Exists(packPath) ? packPath : null;
+            if (occupied is not null)
+                throw new IOException($"The new destination '{Path.GetFileName(occupied)}' already exists. Choose another parent. Nothing was changed.");
             IsRunning = true; IsDone = false; Progress = 0;
-            PhaseText = "Checking output folder…";
-            await CookOutputDirectory.ValidateAsync(dir, cts.Token, par);
-            // EXTEND, when the folder already holds a Set. This is the `extend` command's whole
-            // mechanism - CLAUDE.md: "not a second pipeline, the same Generator.Generate call with
-            // its existingDnas / startNumber supplied" - and until now the GUI never supplied them.
-            //
-            // That was not merely a missing feature. SetWriter names files by asset.SetNumber, so
-            // generating from 1 into a folder that already had 0001.png would have OVERWRITTEN the
-            // existing assets, and without the existing DNAs the new ones could duplicate them. The
-            // writer was already extend-aware (it loads the existing items and regrades rarity
-            // across the whole collection); only the generator was being told nothing.
-            PhaseText = "Reading existing…";
-            var existing = await SetWriter.ReadExistingAsync(dir, cts.Token, par);
-            IsExtending = existing.Dnas.Count > 0;
-            // The CLI's rule and the CLI's words: a warning, never a refusal. Re-cooking a
-            // deliberately edited book is legitimate, and the author is the one who knows.
-            if (IsExtending && SetProvenance.Warning(existing.CookbookSha256, _book.SourceSha256) is { } warning)
-                ProvenanceWarning = warning;
-            // The items the reader actually loaded, not the highest number: a Set with a deleted item
-            // holds fewer than its top number says, and the total is a count of what it holds.
-            ExistingCount = IsExtending ? existing.Dnas.Count : 0;
-
-            // A Set cooked with models keeps making them, whatever the box says: models are decided
-            // once, at its first cook, as `extend` does. Built BEFORE rolling so a 2D-only book is
-            // refused with nothing generated. The box is a label; the gate is checked here too.
-            SetModeler? modeler = existing.Models is { } recorded
-                ? new SetModeler(_book, ModelTokens.OptionsOf(recorded))
-                : IncludeModels && !BookIsTwoDOnly
-                    ? new SetModeler(_book, new RiseOptions
-                    {
-                        VoxelSize = (float)VoxelSize,
-                        Pivot = ModelPivot,
-                        Format = ModelFormat,
-                    })
-                    : null;
-
-            // An extend continues the Set's own mix, so the recipe choice is ignored then: the combo is
-            // disabled, but a disabled box is a label, and the gate is checked here too.
-            var opts = new GenerateOptions(Count, Seed, RecipeId: IsExtending ? null : SelectedRecipe.Id,
-                EnforceUniqueDna: !Unlimited, Parallelism: par);
-            PhaseText = !IsExtending ? "Generating…"
-                : $"Extending {ExistingCount} assets {ResultingTotalText}…" + (SelectedRecipe.Id is null ? "" : " " + RecipeSetAsideText);
-            var genProgress = new Progress<GenerationProgress>(p => { if (ReferenceEquals(_cts, cts) && IsRunning) Progress = p.Fraction; });
-            set = await Generator.GenerateAsync(_book, opts, existing.Dnas, existing.NextNumber,
-                genProgress, cts.Token);
-
-            PhaseText = modeler is null ? "Writing…" : "Writing models…"; Progress = 0;
-            var writeProgress = new Progress<WriteProgress>(p => { if (ReferenceEquals(_cts, cts) && IsRunning) Progress = p.Fraction; });
-            await SetWriter.WriteAsync(set, dir, Pack, writeProgress, cts.Token, models: modeler, parallelism: par);
+            PhaseText = IsExtending
+                ? $"Extending {ExistingCount} assets into a new Set." + (recipeSetAside ? " " + RecipeSetAsideText : "")
+                : "Cooking Set.";
+            var modelOptions = IncludeModels && !BookIsTwoDOnly ? new RiseOptions {
+                VoxelSize=(float)VoxelSize, Pivot=ModelPivot, Format=ModelFormat
+            } : null;
+            IAssetModeler? BuildModels(LoadedCookBook held, SetModels? recorded)
+            {
+                if (_book.SourceSha256 is {} expected && held.SourceSha256 != expected)
+                    throw new IOException("The source CookBook changed since it was opened. Reopen it before cooking.");
+                var choice = recorded is not null ? ModelTokens.OptionsOf(recorded) : previous is null ? modelOptions : null;
+                return choice is null ? null : new SetModeler(held,choice);
+            }
+            var progress = new Progress<WriteProgress>(p => { if (ReferenceEquals(_cts,cts) && IsRunning) Progress=p.Fraction; });
+            var written = previous is null
+                ? await SetWriter.CookCurrentAsync(bookPath,options,dir,modelerFactory:BuildModels,progress:progress,ct:cts.Token)
+                : await SetWriter.ExtendCurrentAsync(bookPath,previous,dir,options,modelerFactory:BuildModels,progress:progress,ct:cts.Token);
 
             _outDir = dir;
             OutputPath = dir;
-            int made = set.Assets.Count;
-            string noun = made == 1 ? "asset" : "assets";
-            ResultText = IsExtending
-                ? $"Added +{made} {noun} — {ExistingCount + made} total in the collection."
-                : $"Cooked {made} {noun}.";
-            if (modeler is not null)
+            int made=written.Count-ExistingCount;
+            string noun=made==1 ? "asset" : "assets";
+            ResultText = IsExtending ? $"Added +{made} {noun} - {written.Count} total in the new collection." : $"Cooked {made} {noun}.";
+            if (written.Models is {} savedModels)
             {
-                var written = (await SetWriter.ReadExistingAsync(dir, cts.Token, par, needDnas: false)).Models;
-                int skipped = (written?.Skipped ?? []).Count(n => n >= existing.NextNumber);
-                ResultText += $" · {made - skipped} models" + (skipped > 0 ? $" · {skipped} skipped" : "");
+                int skipped = (savedModels.Skipped ?? []).Count(n=>n>ExistingCount);
+                ResultText += $" · {made-skipped} models" + (skipped>0 ? $" · {skipped} skipped" : "");
+            }
+            if (Pack)
+            {
+                try { await SetWriter.PackCurrentAsync(dir,packPath,cts.Token); }
+                catch(Exception ex) { await _dialogs.ShowErrorAsync("Set was cooked; packing did not finish",ErrorText.For(ex)); }
             }
             IsDone = true;
         }
@@ -431,7 +456,7 @@ public partial class CookDialogViewModel : ViewModelBase, IUnsavedWork, ICancell
         }
         finally
         {
-            set?.Dispose();
+
             IsRunning = false;
             if (ReferenceEquals(_cts, cts)) _cts = null;
             CloseCommand.NotifyCanExecuteChanged();

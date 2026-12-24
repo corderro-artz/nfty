@@ -155,21 +155,17 @@ public class TextBaselineTests
         riseSheet.GridA = 5;
         Sweep("rise-sheet-grid", new Views.RiseView { DataContext = riseSheet });
         riseSheet.Dispose();
-        Sweep("export-models-row", new Views.ExportDialogView
-        {
-            DataContext = new ExportDialogViewModel(VisualCapture.ExportCaptureSet(withModels: true),
-                new FilePickerService(), new NoopFolderRevealer(), dialogs),
-        });
+        using (var export=new PublicationRig(models:true))
+            Sweep("export-models-row",new Views.ItemMetadataDialogView {DataContext=export.Vm});
         var (actBook, actRecipe) = VisualCapture.RecipeWithRules();
         using (var vm = new RecipeDetailViewModel(actRecipe, actBook, new ImageBridge(), _ => { }, rise: _ => { }))
             Sweep("recipe-actions", new Views.RecipeDetailView { DataContext = vm });
 
-        var dir = Directory.CreateTempSubdirectory().FullName;
+        var dir = CurrentSetFixtures.FreshDestination();
         try
         {
-            using var generated = Generator.Generate(CoreTestBook.Tiny(), new GenerateOptions(6, "seed1"));
-            SetWriter.Write(generated, dir, pack: false);
-            var loaded = SetReader.Read(dir);
+            CurrentSetFixtures.Tiny(new GenerateOptions(6, "seed1"), dir);
+            var loaded = SetReader.ReadCurrent(dir);
             var setVm = new SetBrowserViewModel(loaded);
             setVm.SelectedItem = setVm.Items[0];
             Sweep("set-browser", new Views.SetBrowserView { DataContext = setVm });
