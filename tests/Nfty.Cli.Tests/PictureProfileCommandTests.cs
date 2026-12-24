@@ -45,6 +45,50 @@ public class PictureProfileCommandTests
     }
 
     [Fact]
+    public void Executable_json_import_keeps_color_conversion_hints_off_stdout()
+    {
+        var tmp = Directory.CreateTempSubdirectory();
+        try
+        {
+            string m = CustomIngredient(tmp.FullName, IccProfiles.DisplayP3);
+            string imgDir = Path.Combine(tmp.FullName, "img");
+            string output = Path.Combine(tmp.FullName, "art.igt");
+            string kept = Path.Combine(tmp.FullName, "kept.igt");
+            var made = ProgramTests.Run("new", "ingredient", output, "--manifest", m, "--images", imgDir, "--json");
+            Assert.Equal(0, made.Code);
+            using (var doc = JsonDocument.Parse(made.Out))
+            {
+                Assert.Equal(1, doc.RootElement.GetProperty("format").GetInt32());
+                Assert.True(doc.RootElement.GetProperty("written").GetBoolean());
+            }
+            Assert.Contains("one.png: converted from Display P3 to sRGB", made.Err);
+            Assert.DoesNotContain(tmp.FullName, made.Err);
+            var raw = ProgramTests.Run("new", "ingredient", kept, "--manifest", m, "--images", imgDir, "--keep-profile", "--json");
+            Assert.Equal(0, raw.Code);
+            using (var doc = JsonDocument.Parse(raw.Out)) Assert.True(doc.RootElement.GetProperty("written").GetBoolean());
+            Assert.DoesNotContain("converted from", raw.Err);
+            using (var loaded = IngredientArchive.ReadForNativeItems(kept))
+                Assert.Equal(new Rgba32(200, 150, 100, 255), loaded.VariantImages["one"][0, 0]);
+
+            var added = ProgramTests.Run("add", "variant", output, "--id", "two", "--weight", "1",
+                "--image", Path.Combine(imgDir, "one.png"), "--json");
+            Assert.Equal(0, added.Code);
+            using (var doc = JsonDocument.Parse(added.Out)) Assert.True(doc.RootElement.GetProperty("written").GetBoolean());
+            Assert.Contains("one.png: converted from Display P3 to sRGB", added.Err);
+            using (var loaded = IngredientArchive.ReadForNativeItems(output))
+            {
+                Assert.Equal(new Rgba32(209, 147, 91, 255), loaded.VariantImages["one"][0, 0]);
+                Assert.Equal(new Rgba32(209, 147, 91, 255), loaded.VariantImages["two"][0, 0]);
+            }
+            string human = Path.Combine(tmp.FullName, "human.igt");
+            var result = ProgramTests.Run("new", "ingredient", human, "--manifest", m, "--images", imgDir);
+            Assert.Equal(0, result.Code);
+            Assert.Contains("one.png: converted from Display P3 to sRGB", result.Out);
+        }
+        finally { tmp.Delete(recursive: true); }
+    }
+
+    [Fact]
     public void Keep_profile_imports_the_pixels_as_stored()
     {
         var tmp = Directory.CreateTempSubdirectory();

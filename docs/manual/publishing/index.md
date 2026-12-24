@@ -16,22 +16,19 @@ copy, and who that somebody is decides what goes in it. Your cooked Set is never
 
 ## The four presets
 
-| Preset | For | Art | Marketplace metadata | nfty metadata | `set.json` | CookBook | Sealed |
-|---|---|:--:|:--:|:--:|:--:|:--:|:--:|
-| **Marketplace** | A public listing or contract drop | ✓ | ✓ (+ `collection.json`) | – | – | – | – |
-| **Asset pack** | A buyer of the collection | ✓ | ✓ | ✓ | ✓ | – | – |
-| **Full project** | A collaborator, or your backup | ✓ | ✓ | ✓ | ✓ | ✓ | – |
-| **Sealed critique** | A reviewer | ✓ | ✓ | ✓ | ✓ | – | ✓ |
+The four original recipient roles remain, now with explicit current package boundaries
+and additional public, game and visual choices.
 
-3D models, when the Set has them, are included in every preset. A preset is a starting point: every
-box stays yours to change, and the card stops naming a preset once the contents differ from it.
+| Preset | Contents and audience |
+|---|---|
+| **Marketplace** | Public token and collection metadata with admitted visual media. No private working records. |
+| **AssetPack** | Trusted private working records and verified resources. |
+| **FullProject** | Trusted working package plus the explicitly selected, hash-matched source CookBook. |
+| **SealedCritique** | Encrypted view-only public display, not the private working Set. |
+| **PublicAssetPack** | Public display package with approved media. |
+| **Standalone** | One private native record and its verified media. |
+| **GamePack** | Private game definitions, rates and item-to-media links. |
+| **ImagesOnly / ModelsOnly / SpriteSheet / ArtOnly** | Visual delivery without editable metadata. |
 
-## A typical marketplace drop
-
-1. [Cook](../app/cooking.md) the collection, with models if you want a 3D viewer on the listing.
-2. Open the Set, press **Export…**, choose **Marketplace**, and fill in the
-   [MARKETPLACE tab](marketplace.md): token-id file names, royalty, links.
-3. On the **UPLOAD** tab press **Upload**: nfty pins the art, writes the metadata with the real
-   `ipfs://` addresses, pins that, and keeps a byte-identical copy. See [Upload to IPFS](ipfs.md).
-4. Copy the **Base URI** and **Contract URI** into your contract. nfty does not deploy contracts or
-   mint.
+Choose the intended recipient, review the exact plan, then approve it. A native
+item's private fields are not made public by default. No source files are edited.

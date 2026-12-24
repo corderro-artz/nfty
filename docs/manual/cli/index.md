@@ -9,6 +9,7 @@ organized by task.
 |---|---|
 | Look inside any nfty file, find problems, see the odds | [Check a project](inspect.md) |
 | Create and change CookBooks, Recipes and Ingredients from files | [Build a project from a script](build-a-project.md) |
+| Inspect and edit private item facts, preview exact selections and export approved files | [Private item metadata](items.md) |
 | Generate a Set, grow it, write models | [Cook, extend and model](cook.md) |
 | Rise pictures, set depth, snap soft edges, work with sheet grids | [Models, depth and sheets](models.md) |
 | Export, upload and seal | [Publishing](../publishing/index.md) |
@@ -65,7 +66,8 @@ set -e
 nfty validate book.cbk                       # exit 1 lists every problem
 nfty generate book.cbk --count 1000 --seed "$RELEASE" --out out --pack
 nfty inspect out                              # what the run produced
-NFTY_KEY="$SECRET" nfty export out --out dist --preset sealedcritique --key env:NFTY_KEY
+# after an identical --dry-run, DIGEST is its reviewed disclosureDigest
+NFTY_KEY="$SECRET" nfty export out --out review.tin --preset sealedcritique --approve "$DIGEST" --key env:NFTY_KEY
 ```
 
 `nfty ipfs status` exits `1` when the upload service cannot be reached, so a pipeline can check before

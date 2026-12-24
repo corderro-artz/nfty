@@ -71,7 +71,7 @@ public sealed record UploadResult(
 /// where every export puts it.</para>
 /// <para><b>Refused up front</b> when the service cannot be reached, before anything is written.</para>
 /// </remarks>
-public static class MarketplaceUpload
+public static partial class MarketplaceUpload
 {
     /// <summary>Why these options cannot be uploaded, or null when they can. One sentence, shared by
     /// the CLI and the export dialog.</summary>

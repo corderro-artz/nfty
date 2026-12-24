@@ -46,10 +46,9 @@ public class RowsAndDragPerfTests
 
     private static (Window Window, SetBrowserViewModel Vm, Views.SetBrowserView View, string Dir) RenderSet()
     {
-        var dir = Directory.CreateTempSubdirectory().FullName;
-        using (var cooked = Generator.Generate(CoreTestBook.Tiny(), new GenerateOptions(6, "rows")))
-            SetWriter.Write(cooked, dir, pack: false);
-        var vm = new SetBrowserViewModel(SetReader.Read(dir), new FilePickerService(), new NoDialogs(),
+        var dir = CurrentSetFixtures.FreshDestination();
+        CurrentSetFixtures.Tiny(new GenerateOptions(6, "rows"), dir);
+        var vm = new SetBrowserViewModel(SetReader.ReadCurrent(dir), new FilePickerService(), new NoDialogs(),
             new StatusService(), new NoopFolderRevealer());
         var view = new Views.SetBrowserView { DataContext = vm };
         var window = new Window { Content = view, Width = 1180, Height = 720 };

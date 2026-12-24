@@ -11,11 +11,15 @@ namespace Nfty.Core.Formats;
 /// </summary>
 public static class KitchenArchive
 {
+    private static int ForWrite(int version) =>
+        version is >= KitchenManifest.OldestVersion and <= KitchenManifest.CurrentVersion
+            ? KitchenManifest.CurrentVersion : version;
+
     /// <summary>Writes the manifest into an already-open archive.</summary>
     /// <param name="zip">The open archive.</param>
     /// <param name="manifest">The workspace's identity.</param>
     public static void Write(ZipArchive zip, KitchenManifest manifest) =>
-        ArchiveIo.WriteManifest(zip, manifest with { SchemaVersion = Schema.ForWrite(manifest.SchemaVersion) });
+        ArchiveIo.WriteManifest(zip, manifest with { SchemaVersion = ForWrite(manifest.SchemaVersion) });
 
     /// <summary>Reads the manifest from an already-open archive.</summary>
     /// <exception cref="InvalidDataException">The archive, or a manifest or image inside it, is missing or unreadable.</exception>
@@ -62,7 +66,7 @@ public static class KitchenArchive
             bufferSize: 4096, useAsync: true);
         await using var fileScope = file.ConfigureAwait(false);
         using var zip = new ZipArchive(file, ZipArchiveMode.Create);
-        await ArchiveIo.WriteManifestAsync(zip, manifest with { SchemaVersion = Schema.ForWrite(manifest.SchemaVersion) }, cancellationToken).ConfigureAwait(false);
+        await ArchiveIo.WriteManifestAsync(zip, manifest with { SchemaVersion = ForWrite(manifest.SchemaVersion) }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Reads a <c>.ktn</c>.</summary>

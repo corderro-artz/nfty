@@ -1747,7 +1747,7 @@ public partial class ExplorerViewModel : ViewModelBase, IDisposable, IUnsavedWor
         try
         {
             set = await BusyViewModel.RunAsync(_dialogs, "Opening Set", "Reading the collection…",
-                (busy, ct) => SetReader.ReadAsync(dir, ct, par, busy.Counting("assets")), cancellable: true);
+                (busy, ct) => SetReader.ReadCurrentAsync(dir, ct), cancellable: true);
         }
         catch (OperationCanceledException) { return; }   // the user stopped it: nothing opened
         catch (Exception ex)

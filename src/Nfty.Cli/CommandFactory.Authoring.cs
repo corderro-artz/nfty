@@ -72,6 +72,14 @@ public static partial class CommandFactory
         return cmd;
     }
 
+    private static int ReportNewProblems(IReadOnlyList<string> problems, bool json)
+    {
+        if (json) return Diagnostics(problems.Select(_ => new Nfty.Core.Items.ItemDiagnostic(
+            "archive.invalid", "/", "", "Invalid authoring archive.")).ToArray());
+        Report(problems);
+        return 1;
+    }
+
     /// <summary>Builds an ingredient from a manifest and variant pictures.</summary>
     private static Command NewIngredient()
     {
@@ -87,21 +95,23 @@ public static partial class CommandFactory
             Required = true,
         };
         var keep = KeepProfileOption();
+        var json = JsonOption();
         var cmd = new Command("ingredient",
             "Build an .igt from an ingredient manifest and one PNG per variant (named {variantId}.png).")
-            { outPath, manifest, images, keep };
-        cmd.SetAction(parse =>
+            { outPath, manifest, images, keep, json };
+        cmd.SetAction(parse => ItemCommand(parse.GetValue(json), () =>
         {
-            var m = ManifestFile.Read<IngredientManifest>(parse.GetValue(manifest)!);
+            var m = ArchiveIo.ReadLoose<IngredientManifest>(parse.GetValue(manifest)!, inspectRich: true);
             string imagesDir = parse.GetValue(images)!;
-            var loaded = LoadVariantImages(m, imagesDir, !parse.GetValue(keep));
+            var loaded = LoadVariantImages(m, imagesDir, !parse.GetValue(keep), parse.GetValue(json));
             try
             {
                 var ing = new LoadedIngredient { Manifest = m, VariantImages = loaded };
                 var problems = Validator.ValidateIngredient(ing);
-                if (problems.Count > 0) { Report(problems); return 1; }
+                if (problems.Count > 0) return ReportNewProblems(problems, parse.GetValue(json));
 
-                IngredientArchive.Write(parse.GetValue(outPath)!, m, loaded, DepthMaps.None);
+                IngredientArchive.WriteForNativeItems(parse.GetValue(outPath)!, ing);
+                if (parse.GetValue(json)) return PrintJson(new { format = 1, written = true, destination = parse.GetValue(outPath) });
                 Console.WriteLine($"Wrote {parse.GetValue(outPath)} ({loaded.Count} variants)");
                 return 0;
             }
@@ -110,7 +120,7 @@ public static partial class CommandFactory
                 // These images have no other owner: the LoadedIngredient above only wraps them.
                 foreach (var img in loaded.Values) img.Dispose();
             }
-        });
+        }));
         return cmd;
     }
 
@@ -128,12 +138,13 @@ public static partial class CommandFactory
             Description = "Directory of .igt files; each layerOrder id resolves to <dir>/{id}.igt.",
             Required = true,
         };
+        var json = JsonOption();
         var cmd = new Command("recipe",
             "Build a .rcp from a recipe manifest and one .igt per layerOrder id (named {id}.igt).")
-            { outPath, manifest, ingredients };
-        cmd.SetAction(parse =>
+            { outPath, manifest, ingredients, json };
+        cmd.SetAction(parse => ItemCommand(parse.GetValue(json), () =>
         {
-            var m = ManifestFile.Read<RecipeManifest>(parse.GetValue(manifest)!);
+            var m = ArchiveIo.ReadLoose<RecipeManifest>(parse.GetValue(manifest)!, inspectRich: true);
             string dir = parse.GetValue(ingredients)!;
             var loaded = new List<LoadedIngredient>();
             try
@@ -143,14 +154,21 @@ public static partial class CommandFactory
                     string igt = Path.Combine(dir, $"{id}.igt");
                     if (!File.Exists(igt))
                         throw new FileNotFoundException($"No ingredient for layer '{id}': expected {igt}", igt);
-                    loaded.Add(IngredientArchive.Read(igt));
+                    var child = IngredientArchive.ReadForNativeItems(igt);
+                    try
+                    {
+                        loaded.Add(new LoadedIngredient { Manifest = PortablePartEmbedding.ForParent(child.Manifest, m.ItemMetadata),
+                            VariantImages = child.VariantImages, Depths = child.Depths });
+                    }
+                    catch { child.Dispose(); throw; }
                 }
 
                 var recipe = new LoadedRecipe { Manifest = m, Ingredients = loaded };
                 var problems = Validator.ValidateRecipe(recipe);
-                if (problems.Count > 0) { Report(problems); return 1; }
+                if (problems.Count > 0) return ReportNewProblems(problems, parse.GetValue(json));
 
-                RecipeArchive.Write(parse.GetValue(outPath)!, m, loaded);
+                RecipeArchive.WriteForNativeItems(parse.GetValue(outPath)!, recipe);
+                if (parse.GetValue(json)) return PrintJson(new { format = 1, written = true, destination = parse.GetValue(outPath) });
                 Console.WriteLine($"Wrote {parse.GetValue(outPath)} ({loaded.Count} ingredients)");
                 return 0;
             }
@@ -158,7 +176,7 @@ public static partial class CommandFactory
             {
                 foreach (var ing in loaded) ing.Dispose();
             }
-        });
+        }));
         return cmd;
     }
 
@@ -181,12 +199,13 @@ public static partial class CommandFactory
             Description = "Write even if validation reports problems (they are printed as warnings). "
                 + "Use only for deliberate work-in-progress; generate will still refuse the book.",
         };
+        var json = JsonOption();
         var cmd = new Command("cookbook",
             "Assemble a .cbk from a cookbook manifest and one .rcp per recipeWeights key (named {id}.rcp).")
-            { outPath, manifest, recipes, force };
-        cmd.SetAction(parse =>
+            { outPath, manifest, recipes, force, json };
+        cmd.SetAction(parse => ItemCommand(parse.GetValue(json), () =>
         {
-            var m = ManifestFile.Read<CookBookManifest>(parse.GetValue(manifest)!);
+            var m = ArchiveIo.ReadLoose<CookBookManifest>(parse.GetValue(manifest)!, inspectRich: true);
             string dir = parse.GetValue(recipes)!;
             var loaded = new List<LoadedRecipe>();
             try
@@ -196,19 +215,26 @@ public static partial class CommandFactory
                     string rcp = Path.Combine(dir, $"{id}.rcp");
                     if (!File.Exists(rcp))
                         throw new FileNotFoundException($"No recipe '{id}': expected {rcp}", rcp);
-                    loaded.Add(RecipeArchive.Read(rcp));
+                    var child = RecipeArchive.ReadForNativeItems(rcp);
+                    try
+                    {
+                        loaded.Add(new LoadedRecipe { Manifest = PortablePartEmbedding.ForParent(child.Manifest, m.ItemMetadata),
+                            Ingredients = child.Ingredients });
+                    }
+                    catch { child.Dispose(); throw; }
                 }
 
                 var book = new LoadedCookBook { Manifest = m, Recipes = loaded, SourceSha256 = null };
                 var problems = Validator.Validate(book);
                 if (problems.Count > 0)
                 {
+                    if (!parse.GetValue(force)) return ReportNewProblems(problems, parse.GetValue(json));
                     Report(problems);
-                    if (!parse.GetValue(force)) return 1;
                     Console.Error.WriteLine("--force: writing despite the problems above.");
                 }
 
-                CookBookArchive.Write(parse.GetValue(outPath)!, m, loaded);
+                CookBookArchive.WriteForNativeItems(parse.GetValue(outPath)!, book);
+                if (parse.GetValue(json)) return PrintJson(new { format = 1, written = true, destination = parse.GetValue(outPath) });
                 Console.WriteLine($"Wrote {parse.GetValue(outPath)} ({loaded.Count} recipes)");
                 return 0;
             }
@@ -216,7 +242,7 @@ public static partial class CommandFactory
             {
                 foreach (var r in loaded) r.Dispose();
             }
-        });
+        }));
         return cmd;
     }
 
@@ -241,6 +267,7 @@ public static partial class CommandFactory
     {
         var group = new Command("set", "Change a property of an existing archive.");
         group.Subcommands.Add(SetChance());
+        group.Subcommands.Add(SetMetadata());
         group.Subcommands.Add(SetDepth());
         group.Subcommands.Add(SetVariant());
         group.Subcommands.Add(SetRecipe());
@@ -312,7 +339,7 @@ public static partial class CommandFactory
             string path = parse.GetValue(igtPath)!;
             string vid = parse.GetValue(variant)!;
             string mapPath = parse.GetValue(map)!;
-            using var existing = IngredientArchive.Read(path);
+            using var existing = IngredientArchive.ReadForNativeItems(path);
 
             if (!existing.VariantImages.TryGetValue(vid, out var art))
                 throw new InvalidOperationException(
@@ -343,8 +370,8 @@ public static partial class CommandFactory
 
             // The writer zeroes depth under clear pixels and drops a flat map, so what was stored
             // is read back rather than assumed: the line below states the file, not the request.
-            WriteReplacing(path, p => IngredientArchive.Write(p, existing.Manifest, existing.VariantImages, depths));
-            using var stored = IngredientArchive.Read(path);
+            IngredientArchive.WriteForNativeItems(path, new LoadedIngredient { Manifest = existing.Manifest, VariantImages = existing.VariantImages, Depths = depths });
+            using var stored = IngredientArchive.ReadForNativeItems(path);
             if (!stored.Depths.TryGetValue(vid, out var kept))
             {
                 Console.WriteLine($"Depth of variant '{vid}' cleared in {path}");
@@ -405,7 +432,7 @@ public static partial class CommandFactory
         cmd.SetAction(parse =>
         {
             string path = parse.GetValue(rcpPath)!;
-            using var recipe = RecipeArchive.Read(path);
+            using var recipe = RecipeArchive.ReadForNativeItems(path);
 
             string ingredientId = parse.GetValue(id)!;
             double percent = parse.GetValue(absent);
@@ -424,7 +451,7 @@ public static partial class CommandFactory
             var problems = Validator.ValidateRecipe(merged);
             if (problems.Count > 0) { Report(problems); return 1; }
 
-            WriteReplacing(path, p => RecipeArchive.Write(p, manifest, recipe.Ingredients));
+            RecipeArchive.WriteForNativeItems(path, new LoadedRecipe { Manifest = manifest, Ingredients = recipe.Ingredients });
             Console.WriteLine(percent == 0
                 ? $"Layer '{ingredientId}' now always appears in {path}"
                 : $"Layer '{ingredientId}' is now left out {Pct(percent)} of the time in {path}");
@@ -510,7 +537,7 @@ public static partial class CommandFactory
         cmd.SetAction(parse =>
         {
             string path = parse.GetValue(rcpPath)!;
-            using var recipe = RecipeArchive.Read(path);
+            using var recipe = RecipeArchive.ReadForNativeItems(path);
 
             var rule = new IncompatibilityRule(
                 parse.GetValue(type),
@@ -522,7 +549,7 @@ public static partial class CommandFactory
             var problems = Validator.ValidateRecipe(merged);
             if (problems.Count > 0) { Report(problems); return 1; }
 
-            WriteReplacing(path, p => RecipeArchive.Write(p, manifest, recipe.Ingredients));
+            RecipeArchive.WriteForNativeItems(path, new LoadedRecipe { Manifest = manifest, Ingredients = recipe.Ingredients });
             Console.WriteLine($"Added rule {manifest.Rules.Count} to {path}: {RuleLine(rule)}");
             return 0;
         });
@@ -554,7 +581,7 @@ public static partial class CommandFactory
         cmd.SetAction(parse =>
         {
             string path = parse.GetValue(rcpPath)!;
-            using var recipe = RecipeArchive.Read(path);
+            using var recipe = RecipeArchive.ReadForNativeItems(path);
 
             int position = parse.GetValue(at);
             int count = recipe.Manifest.Rules.Count;
@@ -579,7 +606,7 @@ public static partial class CommandFactory
 
             // No re-validation: removing a constraint cannot make a recipe less legal, and a book
             // already reporting problems must not have this refused on top of them.
-            WriteReplacing(path, p => RecipeArchive.Write(p, manifest, recipe.Ingredients));
+            RecipeArchive.WriteForNativeItems(path, new LoadedRecipe { Manifest = manifest, Ingredients = recipe.Ingredients });
             Console.WriteLine($"Removed rule {position} from {path}: {RuleLine(removed)}");
             return 0;
         });
@@ -612,36 +639,40 @@ public static partial class CommandFactory
         weight.Required = true;
         var image = new Option<string>("--image") { Description = "PNG for this variant.", Required = true };
         var keep = KeepProfileOption();
+        var block = new Option<string?>("--metadata") { Description = "Optional whole variant metadata block; schemas must be declared on the parent." };
+        var json = JsonOption();
         var cmd = new Command("variant", "Add one variant (id, weight, image) to an existing .igt.")
-            { igtPath, id, name, weight, image, keep };
-        cmd.SetAction(parse =>
+            { igtPath, id, name, weight, image, keep, block, json };
+        cmd.SetAction(parse => ItemCommand(parse.GetValue(json), () =>
         {
             string path = parse.GetValue(igtPath)!;
             string vid = parse.GetValue(id)!;
-            using var existing = IngredientArchive.Read(path);
+            using var existing = IngredientArchive.ReadForNativeItems(path);
             if (existing.Manifest.Variants.Any(v => string.Equals(v.Id, vid, StringComparison.Ordinal)))
                 throw new InvalidOperationException(
                     $"Ingredient '{existing.Manifest.Id}' already has a variant '{vid}'.");
 
-            var newImg = LoadPicture(parse.GetValue(image)!, !parse.GetValue(keep));
+            var newImg = LoadPicture(parse.GetValue(image)!, !parse.GetValue(keep), parse.GetValue(json));
             try
             {
                 var images = new Dictionary<string, Image<Rgba32>>(existing.VariantImages) { [vid] = newImg };
                 var variants = existing.Manifest.Variants
-                    .Append(new Variant(vid, parse.GetValue(name) ?? vid, parse.GetValue(weight)))
+                    .Append(new Variant(vid, parse.GetValue(name) ?? vid, parse.GetValue(weight))
+                    { ItemMetadata = parse.GetValue(block) is { } file ? Input<ItemMetadataBlock>(file) : null })
                     .ToList();
                 var manifest = existing.Manifest with { Variants = variants };
 
                 var merged = new LoadedIngredient { Manifest = manifest, VariantImages = images };
                 var problems = Validator.ValidateIngredient(merged);
-                if (problems.Count > 0) { Report(problems); return 1; }
+                if (problems.Count > 0) return ReportNewProblems(problems, parse.GetValue(json));
 
-                WriteReplacing(path, p => IngredientArchive.Write(p, manifest, images, existing.Depths));
+                IngredientArchive.WriteForNativeItems(path, new LoadedIngredient { Manifest = manifest, VariantImages = images, Depths = existing.Depths });
+                if (parse.GetValue(json)) return PrintJson(new { format = 1, written = true, destination = path });
                 Console.WriteLine($"Added variant '{vid}' to {path}");
                 return 0;
             }
             finally { newImg.Dispose(); }
-        });
+        }));
         return cmd;
     }
 
@@ -659,13 +690,23 @@ public static partial class CommandFactory
             if (!r.TryGetValue<int?>(out var v)) return;
             if (v is < 0) r.AddError("--index must be zero or greater.");
         });
-        var cmd = new Command("ingredient", "Add an .igt as a layer of an existing .rcp.")
-            { rcpPath, igt, index };
+        var recipeId = new Option<string?>("--recipe") { Description = "Import into this recipe ID in a .cbk instead of a loose .rcp." };
+        var portable = new PortableImportOptions();
+        var cmd = new Command("ingredient", "Add an .igt to a .rcp, or import a portable layer into a .cbk with --recipe.")
+            { rcpPath, igt, index, recipeId };
+        portable.AddTo(cmd);
         cmd.SetAction(parse =>
         {
             string path = parse.GetValue(rcpPath)!;
-            using var recipe = RecipeArchive.Read(path);
-            using var newIng = IngredientArchive.Read(parse.GetValue(igt)!);
+            if (parse.IsGiven(recipeId) || portable.Given(parse))
+                return ItemCommand(parse.GetValue(portable.Json), () =>
+                {
+                    if (parse.IsGiven(index)) throw new ArgumentException("Portable imports append a layer. Use move ingredient to change its position.");
+                    string target = parse.GetValue(recipeId) ?? throw new ArgumentException("Portable import requires a .cbk and --recipe.");
+                    return portable.Import(parse, path, parse.GetValue(igt)!, target, null);
+                });
+            using var recipe = RecipeArchive.ReadForNativeItems(path);
+            using var newIng = IngredientArchive.ReadForNativeItems(parse.GetValue(igt)!);
             string id = newIng.Manifest.Id;
 
             if (recipe.Manifest.LayerOrder.Contains(id, StringComparer.Ordinal)
@@ -680,13 +721,15 @@ public static partial class CommandFactory
                     $"--index {at} is past the end; layerOrder has {order.Count} layer(s).");
             order.Insert(at, id);
 
-            var ingredients = recipe.Ingredients.Append(newIng).ToList();
+            var embedded = new LoadedIngredient { Manifest = PortablePartEmbedding.ForParent(newIng.Manifest, recipe.Manifest.ItemMetadata),
+                VariantImages = newIng.VariantImages, Depths = newIng.Depths };
+            var ingredients = recipe.Ingredients.Append(embedded).ToList();
             var manifest = recipe.Manifest with { LayerOrder = order };
             var merged = new LoadedRecipe { Manifest = manifest, Ingredients = ingredients };
             var problems = Validator.ValidateRecipe(merged);
             if (problems.Count > 0) { Report(problems); return 1; }
 
-            WriteReplacing(path, p => RecipeArchive.Write(p, manifest, ingredients));
+            RecipeArchive.WriteForNativeItems(path, new LoadedRecipe { Manifest = manifest, Ingredients = ingredients });
             Console.WriteLine($"Added ingredient '{id}' to {path} at index {at}");
             return 0;
         });
@@ -705,13 +748,21 @@ public static partial class CommandFactory
         {
             Description = "Write even if validation reports problems (printed as warnings).",
         };
+        var portable = new PortableImportOptions();
         var cmd = new Command("recipe", "Add a .rcp to an existing .cbk with a roll weight.")
             { cbkPath, rcp, weight, force };
+        portable.AddTo(cmd);
         cmd.SetAction(parse =>
         {
             string path = parse.GetValue(cbkPath)!;
-            using var book = CookBookArchive.Read(path);
-            using var newRcp = RecipeArchive.Read(parse.GetValue(rcp)!);
+            if (portable.Given(parse))
+                return ItemCommand(parse.GetValue(portable.Json), () =>
+                {
+                    if (parse.IsGiven(force)) throw new ArgumentException("Cannot force a portable import.");
+                    return portable.Import(parse, path, parse.GetValue(rcp)!, null, parse.GetValue(weight));
+                });
+            using var book = CookBookArchive.ReadForNativeItems(path);
+            using var newRcp = RecipeArchive.ReadForNativeItems(parse.GetValue(rcp)!);
             string id = newRcp.Manifest.Id;
 
             if (book.Recipes.Any(r => string.Equals(r.Manifest.Id, id, StringComparison.Ordinal))
@@ -722,7 +773,9 @@ public static partial class CommandFactory
             // A loose part whose art is not the book's size joins at its own size: stamped, never
             // refused, never resampled. AdoptCanvas shares ingredients with newRcp, which `using`
             // above already owns, so only one of the two is ever disposed.
-            var (adoptedRcp, adopted) = CookBookEdits.AdoptCanvas(book, newRcp);
+            var embedded = new LoadedRecipe { Manifest = PortablePartEmbedding.ForParent(newRcp.Manifest, book.Manifest.ItemMetadata),
+                Ingredients = newRcp.Ingredients };
+            var (adoptedRcp, adopted) = CookBookEdits.AdoptCanvas(book, embedded);
             var weights = new Dictionary<string, double>(book.Manifest.RecipeWeights) { [id] = parse.GetValue(weight) };
             var recipes = book.Recipes.Append(adoptedRcp).ToList();
             var manifest = book.Manifest with { RecipeWeights = weights };
@@ -736,7 +789,7 @@ public static partial class CommandFactory
                 Console.Error.WriteLine("--force: writing despite the problems above.");
             }
 
-            WriteReplacing(path, p => CookBookArchive.Write(p, manifest, recipes));
+            CookBookArchive.WriteForNativeItems(path, new LoadedCookBook { Manifest = manifest, Recipes = recipes });
             Console.WriteLine($"Added recipe '{id}' (weight {parse.GetValue(weight).ToString(CultureInfo.InvariantCulture)}"
                 + (adopted is { } size ? $", adopted at {size.Width}x{size.Height}" : string.Empty) + $") to {path}");
             return 0;
@@ -825,7 +878,7 @@ public static partial class CommandFactory
         cmd.SetAction(parse =>
         {
             string path = parse.GetValue(rcpPath)!;
-            using var recipe = RecipeArchive.Read(path);
+            using var recipe = RecipeArchive.ReadForNativeItems(path);
             string ingredientId = parse.GetValue(id)!;
 
             // Throws a KeyNotFoundException naming both the id and the recipe, which ErrorReport
@@ -852,7 +905,7 @@ public static partial class CommandFactory
             var problems = Validator.ValidateRecipe(merged);
             if (problems.Count > 0) { Report(problems); return 1; }
 
-            WriteReplacing(path, p => RecipeArchive.Write(p, moved, recipe.Ingredients));
+            RecipeArchive.WriteForNativeItems(path, new LoadedRecipe { Manifest = moved, Ingredients = recipe.Ingredients });
 
             Console.WriteLine($"Moved '{ingredientId}' in '{recipe.Manifest.Id}' from depth "
                 + $"{Num(from)} to depth {Num(now)} of {Num(count)}.");
@@ -900,8 +953,9 @@ public static partial class CommandFactory
     /// <param name="m">The ingredient manifest naming the variants.</param>
     /// <param name="imagesDir">The directory containing variant pictures.</param>
     /// <param name="convertToSrgb">Whether to convert supported embedded color profiles.</param>
+    /// <param name="json">Whether stdout is reserved for a structured result.</param>
     /// <returns>Decoded pictures owned by the caller. A partial load disposes all pictures before throwing.</returns>
-    private static Dictionary<string, Image<Rgba32>> LoadVariantImages(IngredientManifest m, string imagesDir, bool convertToSrgb)
+    private static Dictionary<string, Image<Rgba32>> LoadVariantImages(IngredientManifest m, string imagesDir, bool convertToSrgb, bool json)
     {
         var loaded = new Dictionary<string, Image<Rgba32>>();
         try
@@ -912,7 +966,7 @@ public static partial class CommandFactory
                 if (!File.Exists(png))
                     throw new FileNotFoundException(
                         $"No image for variant '{v.Id}': expected {png}", png);
-                loaded[v.Id] = LoadPicture(png, convertToSrgb);
+                loaded[v.Id] = LoadPicture(png, convertToSrgb, json);
             }
         }
         catch
@@ -935,12 +989,13 @@ public static partial class CommandFactory
     /// saying in one line what happened to its color profile.</summary>
     /// <param name="path">The picture to import.</param>
     /// <param name="convertToSrgb">Whether to convert a supported embedded color profile.</param>
+    /// <param name="json">Reserve stdout for the machine-readable result.</param>
     /// <returns>The imported picture; the caller owns and must dispose it.</returns>
-    private static Image<Rgba32> LoadPicture(string path, bool convertToSrgb)
+    private static Image<Rgba32> LoadPicture(string path, bool convertToSrgb, bool json)
     {
         var img = ImageImport.Load(path, convertToSrgb, out var profile);
         string leaf = Path.GetFileName(path);
-        if (profile.CanConvert && convertToSrgb) Console.WriteLine($"{leaf}: {profile.ConvertedLine}");
+        if (profile.CanConvert && convertToSrgb) (json ? Console.Error : Console.Out).WriteLine($"{leaf}: {profile.ConvertedLine}");
         else if (profile.Kind == PictureProfileKind.Unsupported) Console.Error.WriteLine($"{leaf}: {profile.Note}");
         return img;
     }

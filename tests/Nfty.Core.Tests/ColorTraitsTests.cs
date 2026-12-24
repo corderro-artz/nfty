@@ -92,16 +92,16 @@ public class ColorTraitsTests
     private static string CookDemo(int count, out LoadedCookBook book)
     {
         string root = Directory.CreateTempSubdirectory("nfty-color-").FullName;
-        book = CookBookArchive.Read(DemoCookBook.WriteTo(root));
+        string source=DemoCookBook.WriteTo(root);
+        book = CookBookArchive.ReadForNativeItems(source);
         string dir = Path.Combine(root, "set");
-        using var set = Generator.Generate(book, new GenerateOptions(count, "color-traits"));
-        SetWriter.Write(set, dir, pack: false);
+        SetWriter.CookCurrent(source,new GenerateOptions(count, "color-traits"),dir);
         return dir;
     }
 
     private static List<(string Trait, string Value)> Attributes(string dir, int number)
     {
-        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "metadata", SetLayout.Stem(number) + ".json")));
+        using var doc = JsonDocument.Parse(CurrentSetFixture.PublicToken(dir,number));
         return doc.RootElement.GetProperty("attributes").EnumerateArray()
             .Select(a => (a.GetProperty("trait_type").GetString()!, a.GetProperty("value").GetString()!)).ToList();
     }
@@ -176,8 +176,7 @@ public class ColorTraitsTests
             },
         };
         string dir = Path.Combine(Directory.CreateTempSubdirectory().FullName, "set");
-        using (var set = Generator.Generate(book, new GenerateOptions(30, "hues", EnforceUniqueDna: false)))
-            SetWriter.Write(set, dir, pack: false);
+        CurrentSetFixture.Cook(book,new GenerateOptions(30, "hues", EnforceUniqueDna: false),dir);
 
         var colors = Enumerable.Range(1, 30)
             .Select(n => Attributes(dir, n).Single(t => t.Trait == "Body Color").Value).Distinct().ToList();
@@ -240,51 +239,32 @@ public class ColorTraitsTests
     // ------------------------------------------------------------------ stability
 
     [Fact]
-    public void Extending_a_legacy_set_keeps_the_legacy_shape_and_never_rewrites_published_attributes()
+    public void Extending_a_legacy_shape_refuses_without_rewriting_published_attributes()
     {
-        string root = Directory.CreateTempSubdirectory("nfty-legacy-").FullName;
-        using var book = CookBookArchive.Read(DemoCookBook.WriteTo(root));
-        string dir = Path.Combine(root, "set");
-        using (var first = Generator.Generate(book, new GenerateOptions(10, "first")))
-            SetWriter.Write(first, dir, pack: false);
-
-        // Make it a Set cooked before the shape existed: the field absent, and its files in the old
-        // shape (rewritten here by hand, which is what the older build wrote).
-        string setJson = Path.Combine(dir, "set.json");
-        File.WriteAllText(setJson, System.Text.RegularExpressions.Regex.Replace(
-            File.ReadAllText(setJson), @",\s*""metadataShape"": 2", ""));
-        Assert.DoesNotContain("metadataShape", File.ReadAllText(setJson));
-        string before = File.ReadAllText(Path.Combine(dir, "metadata", "0001.json"));
-
-        var e = SetWriter.ReadExisting(dir);
-        using (var more = Generator.Generate(book, new GenerateOptions(5, "second"), e.Dnas, e.NextNumber))
-            SetWriter.Write(more, dir, pack: false);
-
-        // The already-published file is byte-for-byte unchanged...
-        Assert.Equal(before, File.ReadAllText(Path.Combine(dir, "metadata", "0001.json")));
-        // ...the new ones are in the recorded (legacy) shape: no color traits, no None...
-        for (int n = 11; n <= 15; n++)
-        {
-            var attrs = Attributes(dir, n);
-            Assert.DoesNotContain(attrs, a => a.Trait.EndsWith(" Color", StringComparison.Ordinal));
-            Assert.DoesNotContain(attrs, a => a.Value == MetadataTraits.Absent);
-        }
-        // ...and the Set still records no shape.
-        Assert.DoesNotContain("metadataShape", File.ReadAllText(setJson));
+        using var fixture = new Wave3SliceHarness();
+        string book = DemoCookBook.WriteTo(fixture.Dir), source = fixture.PathTo("set");
+        SetWriter.CookCurrent(book,new GenerateOptions(10,"first"),source);
+        string header=SetLayout.ManifestPath(source);
+        var json=System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(header))!.AsObject();
+        json.Remove("metadataShape");
+        File.WriteAllText(header,json.ToJsonString(Json.Options));
+        // A historical public sibling is not a path to upgrading an old working record.
+        string publicDir=Directory.CreateDirectory(Path.Combine(source,"metadata")).FullName;
+        File.WriteAllBytes(Path.Combine(publicDir,"0001.json"),CurrentSetFixture.PublicToken(source,1));
+        var before=Wave3SliceHarness.Tree(source);
+        string dest=fixture.PathTo("grown");
+        Assert.ThrowsAny<Exception>(()=>SetWriter.ExtendCurrent(book,source,dest,new GenerateOptions(5,"second")));
+        Assert.False(Path.Exists(dest));
+        Assert.Equal(before,Wave3SliceHarness.Tree(source));
     }
 
     [Fact]
     public void Extending_a_current_set_stays_in_the_current_shape()
     {
         string root = Directory.CreateTempSubdirectory("nfty-current-").FullName;
-        using var book = CookBookArchive.Read(DemoCookBook.WriteTo(root));
-        string dir = Path.Combine(root, "set");
-        using (var first = Generator.Generate(book, new GenerateOptions(10, "first")))
-            SetWriter.Write(first, dir, pack: false);
-
-        var e = SetWriter.ReadExisting(dir);
-        using (var more = Generator.Generate(book, new GenerateOptions(5, "second"), e.Dnas, e.NextNumber))
-            SetWriter.Write(more, dir, pack: false);
+        string book=DemoCookBook.WriteTo(root), first=Path.Combine(root,"first"), dir=Path.Combine(root,"set");
+        SetWriter.CookCurrent(book,new GenerateOptions(10,"first"),first);
+        SetWriter.ExtendCurrent(book,first,dir,new GenerateOptions(5,"second"));
 
         Assert.Contains(Attributes(dir, 12), a => a.Trait.EndsWith(" Color", StringComparison.Ordinal));
         using var setDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "set.json")));

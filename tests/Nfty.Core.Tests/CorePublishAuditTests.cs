@@ -7,42 +7,46 @@ using Nfty.Core.Model;
 using Nfty.Core.Output;
 using Nfty.Core.Publish;
 using Nfty.Core.Publish.Ipfs;
+using Nfty.Core.Publish.Profiles;
+using Nfty.Model;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 
 namespace Nfty.Core.Tests;
 
-public class CorePublishAuditTests
+public class CorePublishAuditTests : IDisposable
 {
-    private static string Temp() => Directory.CreateTempSubdirectory("nfty-publish-audit-").FullName;
-    private static GeneratedSet Batch(string name = "Collection", int number = 1, bool absent = false) =>
-        new(name, "description", "SYM", "seed", [new GeneratedAsset
-        {
-            SetNumber = number, Dna = "dna" + number, RecipeId = "r", RecipeName = "Recipe",
-            Image = new Image<Rgba32>(2, 2), Traits = [], ColorRolls = [],
-            AbsentLayers = absent ? [new AbsentLayer("hat", "Hat")] : [],
-        }]);
-    private static string Source(string name = "Collection")
+    private readonly Wave3SliceHarness h=new();
+    public void Dispose()=>h.Dispose();
+    private string Temp()=>Directory.CreateDirectory(h.PathTo(Guid.NewGuid().ToString("N"))).FullName;
+    private string Source(string name="Collection",bool modeled=false)
     {
-        string dir = Path.Combine(Temp(), "source");
-        using var set = Batch(name);
-        SetWriter.Write(set, dir, false);
-        return dir;
+        var canvas=new Dimensions(16,16);
+        var body=Wave3SliceHarness.Layer("body","Body",canvas,null,("red","Red",null),("blue","Blue",null));
+        var hat=Wave3SliceHarness.Layer("hat","Hat",canvas,null,("cap","Cap",null));
+        using var book=new LoadedCookBook{Manifest=new("id","Book",canvas,new(name,"description","SYM"),
+                new Dictionary<string,double>{{"r",1}}),Recipes=[new(){Manifest=new("r","Recipe",["body","hat"],[],
+                    AbsentPercent:new Dictionary<string,double>{{"hat",100}}),Ingredients=[body,hat]}]};
+        string src=h.PathTo(Guid.NewGuid().ToString("N"));CurrentSetFixture.Save(book,src+".cbk");
+        SetWriter.CookCurrent(src+".cbk",new(1,"seed",EnforceUniqueDna:false),src,modelerFactory:modeled?Modeler:null);
+        return src;
     }
-    private static ExportOptions Folder => new() { Shape = ExportShape.Folder };
+    private static IAssetModeler Modeler(LoadedCookBook book,SetModels? _)=>new SetModeler(book,new RiseOptions{Format=ModelFormat.Glb});
+    private NativePublishRequest R(NativePackage package=NativePackage.AssetPack)=>new(package,new(PublicTarget.OpenSea){Files=new("token-id",1)},h.PathTo(Guid.NewGuid().ToString("N")));
+    private static string Write(string src,NativePublishRequest req)=>CurrentSetFixture.Commit(CurrentSetFixture.Review(src,req));
+    private async Task<UploadResult> Upload(IPinningService service,string? target=null,CancellationToken ct=default)
+    {
+        var req=R(NativePackage.Marketplace);if(target is not null)req=req with{Destination=target};
+        var plan=await MarketplaceUpload.PlanNativeAsync(Source(),req,service,ct);
+        return await MarketplaceUpload.UploadNativeAsync(plan,plan.Approve(plan.DisclosureDigest),service,ct);
+    }
 
     [Fact]
     public void Reexport_refuses_nonempty_destination_without_removing_private_or_user_files()
     {
-        string source = Source(), output = Temp();
-        var first = SetExporter.Export(source, output, Folder);
-        string userFile = Path.Combine(first.Path, "notes.txt");
-        File.WriteAllText(userFile, "mine");
-        var before = Directory.GetFiles(first.Path, "*", SearchOption.AllDirectories)
-            .ToDictionary(f => f, File.ReadAllBytes);
-        Assert.Throws<IOException>(() => SetExporter.Export(source, output,
-            ExportOptions.For(ExportPreset.Marketplace) with { Shape = ExportShape.Folder }));
-        foreach (var (file, bytes) in before) Assert.Equal(bytes, File.ReadAllBytes(file));
+        string source=Source();var req=R();var dest=Write(source,req);File.WriteAllText(Path.Combine(dest,"notes.txt"),"mine");
+        var before=Wave3SliceHarness.Tree(dest);Assert.Throws<InvalidDataException>(()=>Write(source,req with{Package=NativePackage.Marketplace}));
+        Assert.Equal(before,Wave3SliceHarness.Tree(dest));
     }
 
     [Theory]
@@ -50,101 +54,78 @@ public class CorePublishAuditTests
     [InlineData("..")]
     [InlineData("CON")]
     [InlineData("trailing. ")]
-    public void Export_name_stays_an_immediate_usable_child(string name)
+    public void A_collection_name_is_data_and_cannot_choose_the_output_path(string name)
     {
-        string output = Temp();
-        var result = SetExporter.Export(Source(name), output, Folder);
-        Assert.Equal(Path.GetFullPath(output), Path.GetDirectoryName(result.Path));
-        Assert.True(File.Exists(Path.Combine(result.Path, "set.json")));
-        Assert.NotEqual(".", Path.GetFileName(result.Path));
-        Assert.NotEqual("..", Path.GetFileName(result.Path));
-        Assert.False(Path.GetFileName(result.Path).EndsWith('.'));
+        string output=Temp();string dest=Path.Combine(output,"chosen");
+        var result=Write(Source(name),R() with{Destination=dest});
+        Assert.Equal(Path.GetFullPath(output),Path.GetDirectoryName(result));Assert.Equal("chosen",Path.GetFileName(result));
+        using var view=SetReader.ReadCurrent(result);Assert.Equal(name,view.Manifest.Name);Assert.True(File.Exists(Path.Combine(result,"set.json")));
     }
 
     [Theory]
-    [InlineData(ExportShape.Folder)]
-    [InlineData(ExportShape.Archive)]
-    public void Additional_numbered_files_retain_paths_and_bytes(ExportShape shape)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Unlisted_alternate_formats_stay_in_the_working_folder_but_never_become_approved_media(bool packed)
     {
-        string source = Source();
-        Directory.CreateDirectory(Path.Combine(source, "images", "hi-res"));
-        File.WriteAllText(Path.Combine(source, "images", "hi-res", "0001.webp"), "alternate");
-        File.WriteAllText(Path.Combine(source, "images", "0001.webp"), "same-directory-alternate");
-        var result = SetExporter.Export(source, Temp(), Folder with { Shape = shape, TokenNaming = TokenNaming.TokenId });
-        if (shape == ExportShape.Folder)
-        {
-            Assert.Equal("alternate", File.ReadAllText(Path.Combine(result.Path, "images", "hi-res", "0001.webp")));
-            Assert.Equal("same-directory-alternate", File.ReadAllText(Path.Combine(result.Path, "images", "0001.webp")));
-            Assert.Equal(File.ReadAllBytes(Path.Combine(source, "images", "0001.png")), File.ReadAllBytes(Path.Combine(result.Path, "images", "1.png")));
+        string src=Source();Directory.CreateDirectory(Path.Combine(src,"images","hi-res"));
+        File.WriteAllText(Path.Combine(src,"images","hi-res","0001.webp"),"alternate");
+        File.WriteAllText(Path.Combine(src,"images","0001.webp"),"same-directory-alternate");
+        var before=Wave3SliceHarness.Tree(src);var req=R(NativePackage.ImagesOnly) with{Packed=packed};
+        var p=CurrentSetFixture.Review(src,req);Assert.Equal(["images/1.png"],p.Entries.Select(e=>e.Name));
+        string path=CurrentSetFixture.Commit(p);byte[] image;
+        if(packed){using var zip=ZipFile.OpenRead(path);var member=Assert.Single(zip.Entries);Assert.Equal("images/1.png",member.FullName);
+            using var stream=member.Open();using var bytes=new MemoryStream();stream.CopyTo(bytes);image=bytes.ToArray();}
+        else {Assert.Single(Directory.GetFiles(path,"*",SearchOption.AllDirectories));image=File.ReadAllBytes(Path.Combine(path,"images","1.png"));}
+        using var a=Image.Load<Rgba32>(Path.Combine(src,"images","0001.png"));using var b=Image.Load<Rgba32>(image);
+        Assert.Equal(a.Size,b.Size);for(int y=0;y<a.Height;y++)for(int x=0;x<a.Width;x++)Assert.Equal(a[x,y],b[x,y]);
+        Assert.Equal(before,Wave3SliceHarness.Tree(src));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Failed_pack_preserves_the_actual_existing_manifest_and_verified_index(bool async)
+    {
+        string src=Source(),occupied=Temp();var before=Wave3SliceHarness.Tree(src);
+        if(async)await Assert.ThrowsAsync<IOException>(()=>SetWriter.PackCurrentAsync(src,occupied));else Assert.Throws<IOException>(()=>SetWriter.PackCurrent(src,occupied));
+        Assert.Empty(Directory.GetFileSystemEntries(occupied));Assert.Equal(before,Wave3SliceHarness.Tree(src));
+        Assert.Equal(2,SetReader.SummarizeCurrent(src).NextNumber);Assert.False(File.Exists(Path.Combine(src,"nfty","0002.json")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Wrong_identity_number_kind_is_corruption_with_canonical_filename_only(bool async)
+    {
+        string src=Source(),file=Path.Combine(src,"nfty","0001.json");
+        var row=JsonNode.Parse(File.ReadAllBytes(file))!;row["setNumber"]="not a number";File.WriteAllText(file,row.ToJsonString());
+        var ex=async?await Assert.ThrowsAsync<InvalidDataException>(()=>SetReader.SummarizeCurrentAsync(src)):
+            Assert.Throws<InvalidDataException>(()=>SetReader.SummarizeCurrent(src));
+        Assert.Contains("nfty/0001.json",ex.Message);Assert.Contains("setNumber",ex.Message);
+        Assert.DoesNotContain(src,ex.ToString(),StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Real_absence_survives_fresh_extension_and_unsupported_historical_metadata_is_never_backfilled(bool async)
+    {
+        string src=Source();var before=Wave3SliceHarness.Tree(src);var oldToken=CurrentSetFixture.PublicToken(src,1);
+        string dest=h.PathTo("combined");var options=new GenerateOptions(1,"more",EnforceUniqueDna:false);
+        if(async)await SetWriter.ExtendCurrentAsync(src+".cbk",src,dest,options);else SetWriter.ExtendCurrent(src+".cbk",src,dest,options);
+        using var view=SetReader.ReadCurrent(dest);Assert.Equal(2,view.Items.Count);
+        foreach(var item in view.Items){
+            Assert.Contains(item.Native!.Selection,r=>r.IngredientId=="hat"&&r.VariantId==null);
+            Assert.Contains(item.Rarity,r=>r.Trait_type=="Hat"&&r.Value=="None"&&r.RarityPct==100);
         }
-        else
-        {
-            using var zip = ZipFile.OpenRead(result.Path);
-            Assert.NotNull(zip.GetEntry("images/hi-res/0001.webp"));
-            Assert.NotNull(zip.GetEntry("images/0001.webp"));
-            using var stream = zip.GetEntry("images/1.png")!.Open();
-            using var bytes = new MemoryStream(); stream.CopyTo(bytes);
-            Assert.Equal(File.ReadAllBytes(Path.Combine(source, "images", "0001.png")), bytes.ToArray());
-        }
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Failed_pack_restores_manifest_and_invalidates_index(bool async)
-    {
-        string source = Source();
-        byte[] manifest = File.ReadAllBytes(Path.Combine(source, "set.json"));
-        Directory.CreateDirectory(Path.Combine(source, "source.set"));
-        using var next = Batch(number: 2);
-        var error = async ? await Record.ExceptionAsync(() => SetWriter.WriteAsync(next, source, true))
-            : Record.Exception(() => SetWriter.Write(next, source, true));
-        Assert.True(error is IOException or UnauthorizedAccessException);
-        Assert.Equal(manifest, File.ReadAllBytes(Path.Combine(source, "set.json")));
-        Assert.False(File.Exists(Path.Combine(source, "nfty", "0002.json")));
-        Assert.False(File.Exists(Path.Combine(source, "set-index.txt")));
-        Assert.Equal(2, SetWriter.ReadExisting(source).NextNumber);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Wrong_identity_number_kind_is_corruption_with_filename(bool async)
-    {
-        string source = Source();
-        string item = Path.Combine(source, "nfty", "0001.json");
-        File.WriteAllText(item, "{\"dna\":\"x\",\"setNumber\":\"oops\"}");
-        var error = async
-            ? await Assert.ThrowsAsync<CorruptSetException>(() => SetWriter.ReadExistingAsync(source))
-            : Assert.Throws<CorruptSetException>(() => SetWriter.ReadExisting(source));
-        Assert.Contains(item, error.Message);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task True_shape_one_absence_survives_extend_without_changing_published_metadata(bool async)
-    {
-        string source = Source();
-        string manifestPath = Path.Combine(source, "set.json");
-        var manifest = JsonNode.Parse(File.ReadAllText(manifestPath))!.AsObject();
-        manifest.Remove("metadataShape");
-        File.WriteAllText(manifestPath, manifest.ToJsonString(Json.Options));
-        string itemPath = Path.Combine(source, "nfty", "0001.json");
-        var item = JsonNode.Parse(File.ReadAllText(itemPath))!.AsObject();
-        item["absentLayers"] = new JsonArray("Hat");
-        item["rarity"]!.AsArray().Add(JsonSerializer.SerializeToNode(new RarityAttribute("Hat", "(none)", 100), Json.Options));
-        File.WriteAllText(itemPath, item.ToJsonString(Json.Options));
-        string publishedPath = Path.Combine(source, "metadata", "0001.json");
-        byte[] published = File.ReadAllBytes(publishedPath);
-        using var next = Batch(number: 2, absent: true);
-        if (async) await SetWriter.WriteAsync(next, source, false);
-        else SetWriter.Write(next, source, false);
-        Assert.Equal(published, File.ReadAllBytes(publishedPath));
-        var rich = JsonSerializer.Deserialize<NftyMetadata>(File.ReadAllText(itemPath), Json.Options)!;
-        Assert.Contains(rich.Rarity, r => r.Trait_type == "Hat" && r.Value == "(none)" && r.RarityPct == 100);
-        var combined = JsonSerializer.Deserialize<SetManifest>(File.ReadAllText(manifestPath), Json.Options)!;
-        Assert.Contains(combined.Rarity, r => r.Trait_type == "Hat" && r.Value == "(none)" && r.RarityPct == 100);
+        Assert.Contains(view.Manifest.Rarity,r=>r.Trait_type=="Hat"&&r.Value=="None"&&r.RarityPct==100);
+        Assert.Equal(oldToken,CurrentSetFixture.PublicToken(dest,1));Assert.Equal(before,Wave3SliceHarness.Tree(src));
+        string header=Path.Combine(src,"set.json");var node=JsonNode.Parse(File.ReadAllBytes(header))!.AsObject();
+        node["metadataShape"]=1;File.WriteAllText(header,node.ToJsonString());var refused=Wave3SliceHarness.Tree(src);string bad=h.PathTo("refused");
+        var ex=async?await Record.ExceptionAsync(()=>SetWriter.ExtendCurrentAsync(src+".cbk",src,bad,options)):
+            Record.Exception(()=>SetWriter.ExtendCurrent(src+".cbk",src,bad,options));
+        Assert.NotNull(ex);Assert.True(ex is InvalidDataException or CorruptSetException);
+        Assert.Equal(refused,Wave3SliceHarness.Tree(src));Assert.False(Path.Exists(bad));
     }
 
     [Fact]
@@ -201,7 +182,7 @@ public class CorePublishAuditTests
     public async Task Unknown_pin_ownership_is_never_assumed_new_during_rollback()
     {
         var pinning = new UnknownOwnershipPinning();
-        await Assert.ThrowsAsync<PinningException>(() => MarketplaceUpload.RunAsync(Source(), Temp(), Folder, pinning));
+        await Assert.ThrowsAsync<PinningException>(() => Upload(pinning));
         Assert.Empty(pinning.Removed);
     }
 
@@ -278,7 +259,7 @@ public class CorePublishAuditTests
     }
 
     private sealed class OwnedPinning(bool artNew, bool metadataNew, bool failMetadata = false,
-        CancellationTokenSource? cancelAfterMetadata = null) : IPinningService
+        CancellationTokenSource? cancelAfterMetadata = null,Action? afterMetadata=null) : IPinningService
     {
         public string Provider => "owned stub";
         public List<string> Removed { get; } = [];
@@ -293,7 +274,7 @@ public class CorePublishAuditTests
             if (++_calls == 2)
             {
                 if (failMetadata) throw new PinningException("metadata failed");
-                cancelAfterMetadata?.Cancel();
+                afterMetadata?.Invoke();cancelAfterMetadata?.Cancel();
             }
             return Task.FromResult(new PinAcquisition(Cid, _calls == 1 ? artNew : metadataNew));
         }
@@ -307,7 +288,7 @@ public class CorePublishAuditTests
     public async Task Metadata_failure_rolls_back_only_new_art_pin(bool artNew)
     {
         var pinning = new OwnedPinning(artNew, false, failMetadata: true);
-        await Assert.ThrowsAsync<PinningException>(() => MarketplaceUpload.RunAsync(Source(), Temp(), Folder, pinning));
+        await Assert.ThrowsAsync<PinningException>(() => Upload(pinning));
         Assert.Equal(artNew ? new[] { Cid } : [], pinning.Removed);
     }
 
@@ -315,10 +296,11 @@ public class CorePublishAuditTests
     public async Task Repeated_cid_acquired_in_one_run_is_removed_only_once()
     {
         string output = Temp();
-        Directory.CreateDirectory(Path.Combine(output, "Collection"));
-        File.WriteAllText(Path.Combine(output, "Collection", "user.txt"), "keep");
-        var pinning = new OwnedPinning(true, true);
-        await Assert.ThrowsAsync<IOException>(() => MarketplaceUpload.RunAsync(Source(), output, Folder, pinning));
+        string destination=Path.Combine(output,"Collection");
+        var pinning=new OwnedPinning(true,true,afterMetadata:()=>{
+            Directory.CreateDirectory(destination);File.WriteAllText(Path.Combine(destination,"user.txt"),"keep");
+        });
+        await Assert.ThrowsAsync<InvalidDataException>(()=>Upload(pinning,destination));
         Assert.Equal(new[] { Cid }, pinning.Removed);
         Assert.Equal("keep", File.ReadAllText(Path.Combine(output, "Collection", "user.txt")));
     }
@@ -328,8 +310,7 @@ public class CorePublishAuditTests
     {
         using var cancel = new CancellationTokenSource();
         var pinning = new OwnedPinning(false, true, cancelAfterMetadata: cancel);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => MarketplaceUpload.RunAsync(Source(), Temp(), Folder,
-            pinning, cancellationToken: cancel.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Upload(pinning,ct:cancel.Token));
         Assert.Equal(new[] { Cid }, pinning.Removed);
     }
 
@@ -337,99 +318,80 @@ public class CorePublishAuditTests
     { public void Report(ExportProgress progress) => report(progress); }
 
     [Fact]
-    public async Task Canceled_folder_export_leaves_preexisting_empty_destination_empty()
+    public async Task Cancellation_after_actual_staging_preserves_empty_parent_and_removes_its_stage()
     {
-        string source = Source(), output = Temp();
-        string destination = Path.Combine(output, "Collection"); Directory.CreateDirectory(destination);
-        using var cancel = new CancellationTokenSource();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SetExporter.ExportAsync(source, output, Folder,
-            progress: new ProgressSink(p => { if (p.Done > 0) cancel.Cancel(); }), cancellationToken: cancel.Token));
-        Assert.True(Directory.Exists(destination));
-        Assert.Empty(Directory.GetFileSystemEntries(destination));
-        Assert.Equal(new[] { destination }, Directory.GetFileSystemEntries(output));
+        string src=Source(),output=Temp(),dest=Path.Combine(output,"Collection");var before=Wave3SliceHarness.Tree(src);
+        var plan=CurrentSetFixture.Review(src,R() with{Destination=dest});using var cancel=new CancellationTokenSource();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>SetExporter.CommitCurrentAsync(plan,plan.Approve(plan.DisclosureDigest),ct:cancel.Token,
+            progress:new ProgressSink(p=>{if(p.Done>0)cancel.Cancel();})));
+        Assert.True(Directory.Exists(output));Assert.Empty(Directory.EnumerateFileSystemEntries(output));Assert.Equal(before,Wave3SliceHarness.Tree(src));
     }
 
     [Fact]
-    public void Renaming_collision_is_refused_before_destination_write()
+    public void An_unowned_file_named_like_a_target_token_cannot_supply_or_collide_with_approved_art()
     {
-        string source = Source(), output = Temp();
-        File.WriteAllText(Path.Combine(source, "images", "1.png"), "user alternate");
-        Assert.Throws<ArgumentException>(() => SetExporter.Export(source, output, Folder with { TokenNaming = TokenNaming.TokenId }));
-        Assert.Empty(Directory.GetFileSystemEntries(output));
+        string src=Source(),extra=Path.Combine(src,"images","1.png");File.WriteAllText(extra,"user alternate");
+        var before=Wave3SliceHarness.Tree(src);var req=R(NativePackage.ImagesOnly);string output=Write(src,req);
+        Assert.Single(Directory.GetFiles(output,"*",SearchOption.AllDirectories));
+        using var actual=Image.Load<Rgba32>(Path.Combine(output,"images","1.png"));using var original=Image.Load<Rgba32>(Path.Combine(src,"images","0001.png"));
+        Assert.Equal(original.Size,actual.Size);for(int y=0;y<original.Height;y++)for(int x=0;x<original.Width;x++)Assert.Equal(original[x,y],actual[x,y]);
+        Assert.Equal(before,Wave3SliceHarness.Tree(src));
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Failed_pack_preserves_existing_archive_bytes(bool async)
+    public async Task Repacking_never_replaces_an_existing_real_archive_and_leaves_no_stage(bool async)
     {
-        if (!OperatingSystem.IsWindows()) return; // Windows sharing denies replacement; Unix allows rename of an open file.
-        string source = Source();
-        using (var first = Batch()) SetWriter.Write(first, source, true);
-        string archive = Path.Combine(source, "source.set");
-        byte[] original = File.ReadAllBytes(archive);
-        using var held = new FileStream(archive, FileMode.Open, FileAccess.Read, FileShare.Read);
-        using var next = Batch(number: 2);
-        var error = async ? await Record.ExceptionAsync(() => SetWriter.WriteAsync(next, source, true))
-            : Record.Exception(() => SetWriter.Write(next, source, true));
-        Assert.True(error is IOException or UnauthorizedAccessException);
-        Assert.Equal(original, File.ReadAllBytes(archive));
-        Assert.DoesNotContain(Directory.GetFiles(source), f => Path.GetFileName(f).StartsWith(".nfty-pack-", StringComparison.Ordinal));
-        Assert.Equal(2, SetWriter.ReadExisting(source).NextNumber);
-    }
-
-    private sealed class AuditModeler : IAssetModeler
-    {
-        public SetModels Options => new("glb", "center", 0.5f);
-        public IReadOnlyList<string> FileNames(string baseName) => [baseName + ".glb"];
-        public IReadOnlyList<SetFile>? Model(GeneratedAsset asset, string baseName) =>
-            [new SetFile(baseName + ".glb", [1, 2, 3])];
+        string src=Source(),archive=h.PathTo("working.set");SetWriter.PackCurrent(src,archive);
+        byte[] bytes=File.ReadAllBytes(archive);var before=Wave3SliceHarness.Tree(src);
+        using var held=new FileStream(archive,FileMode.Open,FileAccess.Read,FileShare.Read);
+        if(async)await Assert.ThrowsAsync<IOException>(()=>SetWriter.PackCurrentAsync(src,archive));
+        else Assert.Throws<IOException>(()=>SetWriter.PackCurrent(src,archive));
+        Assert.Equal(bytes,File.ReadAllBytes(archive));Assert.Equal(before,Wave3SliceHarness.Tree(src));
+        Assert.Empty(Directory.GetFileSystemEntries(h.Dir,".nfty-pack-*"));Assert.Equal(2,SetReader.SummarizeCurrent(src).NextNumber);
     }
 
     [Fact]
     public void Model_inclusion_stays_limited_to_recorded_primary_files()
     {
-        string source = Path.Combine(Temp(), "source");
-        using (var set = Batch()) SetWriter.Write(set, source, false, new AuditModeler());
-        Directory.CreateDirectory(Path.Combine(source, "models", "sub"));
-        File.WriteAllText(Path.Combine(source, "models", "sub", "0001.glb"), "user source");
-        File.WriteAllText(Path.Combine(source, "models", "0001.blend"), "private source");
-        var result = SetExporter.Export(source, Temp(), Folder with { TokenNaming = TokenNaming.TokenId });
-        Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(Path.Combine(result.Path, "models", "1.glb")));
-        Assert.Single(Directory.GetFiles(Path.Combine(result.Path, "models"), "*", SearchOption.AllDirectories));
+        string src=Source(modeled:true);Directory.CreateDirectory(Path.Combine(src,"models","sub"));
+        File.WriteAllText(Path.Combine(src,"models","sub","0001.glb"),"user source");
+        File.WriteAllText(Path.Combine(src,"models","0001.blend"),"private source");
+        var before=Wave3SliceHarness.Tree(src);string output=Write(src,R(NativePackage.ModelsOnly));var file=Assert.Single(Directory.GetFiles(output,"*",SearchOption.AllDirectories));
+        Assert.Equal("1.glb",Path.GetFileName(file));
+        var expected=GltfReader.Read(Path.Combine(src,"models","0001.glb"));var actual=GltfReader.Read(file);
+        Assert.True(actual.Mesh.TriangleCount>0);Assert.Equal(expected.Mesh.Indices,actual.Mesh.Indices);
+        Assert.Equal(expected.Mesh.Positions,actual.Mesh.Positions);Assert.Equal(before,Wave3SliceHarness.Tree(src));
     }
 
     [Fact]
-    public void Debug_watermark_preserves_additional_numbered_files()
+    public void Debug_watermark_preserves_unowned_files_without_exporting_them_or_altering_original_pixels()
     {
-        string source = Source();
-        Directory.CreateDirectory(Path.Combine(source, "images", "sub"));
-        string alternate = Path.Combine(source, "images", "sub", "0001.png");
-        File.WriteAllText(alternate, "extra not a primary asset");
-        var result = SetExporter.Export(source, Temp(), Folder with { NumberWatermark = true });
-        Assert.Equal(File.ReadAllBytes(alternate), File.ReadAllBytes(Path.Combine(result.Path, "images", "sub", "0001.png")));
+        string src=Source();Directory.CreateDirectory(Path.Combine(src,"images","sub"));
+        string alternate=Path.Combine(src,"images","sub","0001.png");File.WriteAllText(alternate,"extra not a primary asset");
+        var before=Wave3SliceHarness.Tree(src);string output=Write(src,R(NativePackage.ImagesOnly) with{NumberWatermark=true});
+        Assert.False(File.Exists(Path.Combine(output,"images","sub","0001.png")));Assert.Equal(before,Wave3SliceHarness.Tree(src));
+        using var original=Image.Load<Rgba32>(Path.Combine(src,"images","0001.png"));using var image=Image.Load<Rgba32>(Path.Combine(output,"images","1.png"));
+        Assert.Equal(original.Size,image.Size);
+        Assert.Contains(Enumerable.Range(0,image.Height),y=>Enumerable.Range(0,image.Width).Any(x=>image[x,y]!=original[x,y]));
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task Model_preflight_refusal_preserves_index_bytes_and_file_timestamps(bool modeled, bool async)
+    [InlineData(false,false)]
+    [InlineData(false,true)]
+    [InlineData(true,false)]
+    [InlineData(true,true)]
+    public async Task Model_preflight_refusal_preserves_all_source_bytes_index_and_file_timestamps(bool modeled,bool async)
     {
-        string source = Path.Combine(Temp(), "source");
-        using (var set = Batch()) SetWriter.Write(set, source, false, modeled ? new AuditModeler() : null);
-        var before = Directory.GetFiles(source, "*", SearchOption.AllDirectories)
-            .ToDictionary(f => f, f => (Bytes: File.ReadAllBytes(f), Modified: File.GetLastWriteTimeUtc(f)));
-        using var next = Batch(number: 2);
-        IAssetModeler? incompatible = modeled ? null : new AuditModeler();
-        if (async) await Assert.ThrowsAsync<InvalidOperationException>(() => SetWriter.WriteAsync(next, source, false, models: incompatible));
-        else Assert.Throws<InvalidOperationException>(() => SetWriter.Write(next, source, false, incompatible));
-        Assert.Equal(before.Count, Directory.GetFiles(source, "*", SearchOption.AllDirectories).Length);
-        foreach (var (file, original) in before)
-        {
-            Assert.Equal(original.Bytes, File.ReadAllBytes(file));
-            Assert.Equal(original.Modified, File.GetLastWriteTimeUtc(file));
-        }
+        string src=Source(modeled:modeled),dest=h.PathTo("fresh");
+        var before=Directory.GetFiles(src,"*",SearchOption.AllDirectories).ToDictionary(f=>f,f=>(Bytes:File.ReadAllBytes(f),Modified:File.GetLastWriteTimeUtc(f)));
+        Assert.Contains(before.Keys,f=>Path.GetFileName(f)=="set-index.txt");
+        Func<LoadedCookBook,SetModels?,IAssetModeler?>? incompatible=modeled?null:Modeler;
+        var options=new GenerateOptions(1,"more",EnforceUniqueDna:false);
+        var ex=async?await Assert.ThrowsAsync<InvalidDataException>(()=>SetWriter.ExtendCurrentAsync(src+".cbk",src,dest,options,modelerFactory:incompatible)):
+            Assert.Throws<InvalidDataException>(()=>SetWriter.ExtendCurrent(src+".cbk",src,dest,options,modelerFactory:incompatible));
+        Assert.Contains("model settings",ex.Message);Assert.False(Path.Exists(dest));Assert.Equal(before.Count,Directory.GetFiles(src,"*",SearchOption.AllDirectories).Length);
+        foreach(var(f,original)in before){Assert.Equal(original.Bytes,File.ReadAllBytes(f));Assert.Equal(original.Modified,File.GetLastWriteTimeUtc(f));}
     }
 }

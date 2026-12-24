@@ -233,7 +233,7 @@ public sealed class VariantRiseSource : RiseSource
     {
         var path = _looseSavePath!;
         await AtomicFile.ReplaceAsync(path,
-            tmp => IngredientArchive.WriteAsync(tmp, next.Manifest, next.VariantImages, next.Depths));
+            tmp => IngredientArchive.WriteForNativeItemsAsync(tmp, next));
     }
 
     // ---------------------------------------------------------------- voxel-ready

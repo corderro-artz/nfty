@@ -51,11 +51,10 @@ public class SetBrowserHoverTests
 
     private static (Window Window, SetBrowserViewModel Vm, Views.SetBrowserView View, string Dir) Render()
     {
-        var dir = Directory.CreateTempSubdirectory().FullName;
-        using (var cooked = Generator.Generate(CoreTestBook.Tiny(), new GenerateOptions(6, "hover")))
-            SetWriter.Write(cooked, dir, pack: false);
+        var dir = CurrentSetFixtures.FreshDestination();
+        CurrentSetFixtures.Tiny(new GenerateOptions(6, "hover"), dir);
 
-        var vm = new SetBrowserViewModel(SetReader.Read(dir), new FilePickerService(), new NoDialogs(),
+        var vm = new SetBrowserViewModel(SetReader.ReadCurrent(dir), new FilePickerService(), new NoDialogs(),
             new StatusService(), new NoopFolderRevealer());
         var view = new Views.SetBrowserView { DataContext = vm };
         var window = new Window { Content = view, Width = 1180, Height = 720 };

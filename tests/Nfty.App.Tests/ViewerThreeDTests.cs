@@ -37,33 +37,13 @@ public class ViewerThreeDTests
     // A Chest book on disk with oak at depth 2, a Set of 12 cooked into a folder beside it (or elsewhere).
     private static string Cooked(bool withModels, bool beside = true)
     {
-        var (s, bookPath) = RiseFixtures.OnDisk(RiseFixtures.ChestBook(FlatDepth(2)));
+        var (s, bookPath) = RiseFixtures.OnDisk(RiseFixtures.ChestBook(FlatDepth(2), withGhost: !withModels));
         string parent = beside ? Path.GetDirectoryName(bookPath)! : Directory.CreateTempSubdirectory("nfty-3d-set-").FullName;
         string setDir = Path.Combine(parent, "Chest Set");
-        using (var cooked = Generator.Generate(s.Current!, new GenerateOptions(12, "launch", EnforceUniqueDna: false)))
-            SetWriter.Write(cooked, setDir, pack: false);
+        SetWriter.CookCurrent(s.SourcePath!, new GenerateOptions(12, "launch", EnforceUniqueDna: false), setDir,
+            modelerFactory: withModels ? (source, _) => new SetModeler(source, new RiseOptions()) : null);
         s.Dispose();
-        if (withModels) RecordModels(setDir, skipped: [2]);
         return setDir;
-    }
-
-    // The fixture book has partly transparent art, which SetModeler refuses, so the models a modeled
-    // cook would have written are written by hand: one real .glb per asset (but the skipped ones) and
-    // the models block in set.json that says so.
-    private static void RecordModels(string setDir, int[] skipped)
-    {
-        var manifestPath = SetLayout.ManifestPath(setDir);
-        var manifest = System.Text.Json.JsonSerializer.Deserialize<SetManifest>(
-            File.ReadAllText(manifestPath), Nfty.Core.Formats.Json.Options)!;
-        Directory.CreateDirectory(Path.Combine(setDir, SetLayout.ModelsDir));
-        using var art = Art();
-        var mesh = Riser.TryBuild(art, null, new RiseOptions(), "t")!;
-        var glb = ModelWriter.Write(mesh, art, new RiseOptions(), "x")[0].Bytes;
-        for (int n = 1; n <= manifest.Count; n++)
-            if (!skipped.Contains(n))
-                File.WriteAllBytes(Path.Combine(setDir, SetLayout.ModelsDir, SetLayout.Stem(n) + ".glb"), glb);
-        File.WriteAllText(manifestPath, System.Text.Json.JsonSerializer.Serialize(
-            manifest with { Models = new SetModels("glb", "bottom-center", 1f, skipped) }, Nfty.Core.Formats.Json.Options));
     }
 
     private static ViewerViewModel Vm(ViewerSubject s, IFilePickerService picker) =>
@@ -85,7 +65,7 @@ public class ViewerThreeDTests
     public async Task A_set_asset_with_a_recorded_model_opens_with_that_model()
     {
         var dir = Cooked(withModels: true);
-        using var set = SetReader.Read(dir);
+        using var set = SetReader.ReadCurrent(dir);
         var skipped = set.Manifest.Models!.Skipped ?? [];
         var item = set.Items.First(i => !skipped.Contains(i.Number));
 
@@ -101,7 +81,7 @@ public class ViewerThreeDTests
     public async Task A_set_asset_without_models_rises_from_the_book_found_by_hash()
     {
         var dir = Cooked(withModels: false);
-        using var set = SetReader.Read(dir);
+        using var set = SetReader.ReadCurrent(dir);
 
         using var subject = await ModelSubjects.ForSetAssetAsync(set, set.Items[0]);
 
@@ -114,7 +94,7 @@ public class ViewerThreeDTests
     public async Task A_set_asset_with_no_book_and_no_model_is_2d_only()
     {
         var dir = Cooked(withModels: false, beside: false);
-        using var set = SetReader.Read(dir);
+        using var set = SetReader.ReadCurrent(dir);
 
         using var subject = await ModelSubjects.ForSetAssetAsync(set, set.Items[0], () => Array.Empty<string>());
 
@@ -161,7 +141,7 @@ public class ViewerThreeDTests
     public async Task Exporting_a_recorded_model_copies_its_bytes_exactly()
     {
         var dir = Cooked(withModels: true);
-        using var set = SetReader.Read(dir);
+        using var set = SetReader.ReadCurrent(dir);
         var skipped = set.Manifest.Models!.Skipped ?? [];
         var item = set.Items.First(i => !skipped.Contains(i.Number));
         using var subject = await ModelSubjects.ForSetAssetAsync(set, item);

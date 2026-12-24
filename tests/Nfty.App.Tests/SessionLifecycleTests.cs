@@ -179,13 +179,11 @@ public class SessionLifecycleTests
 
         var book = Book();
         session.Open(book, "C:/vp.cbk");
-        var setDir = Directory.CreateTempSubdirectory().FullName;
-        using (var cooked = Nfty.Core.Generation.Generator.Generate(
-            CoreTestBook.Tiny(), new Nfty.Core.Generation.GenerateOptions(1, "seed1")))
-            Nfty.Core.Output.SetWriter.Write(cooked, setDir, pack: false);
+        var setDir = CurrentSetFixtures.FreshDestination();
+        CurrentSetFixtures.Tiny(new Nfty.Core.Generation.GenerateOptions(1, "seed1"), setDir);
 
         nav.To(new HelpViewModel(new FakeDialogs()));
-        nav.To(new SetBrowserViewModel(Nfty.Core.Output.SetReader.Read(setDir)));
+        nav.To(new SetBrowserViewModel(Nfty.Core.Output.SetReader.ReadCurrent(setDir)));
 
         Assert.True(shell.HasOpenDocument);
         shell.CloseDocumentCommand.Execute(null);

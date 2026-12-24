@@ -34,6 +34,9 @@ public static class MetadataTraits
     /// <summary>The shape new cooks write: color traits and explicit <see cref="Absent"/>.</summary>
     public const int CurrentShape = 2;
 
+    internal static IReadOnlyList<MetadataAttribute> WithType(GeneratedAsset asset,int shape) =>
+        [new(SetWriter.TypeTrait,asset.RecipeName), .. Attributes(asset,shape)];
+
     /// <summary>The attributes an asset publishes, in order, excluding the leading <c>Type</c>.</summary>
     /// <param name="asset">The asset.</param>
     /// <param name="shape">The Set's metadata shape.</param>

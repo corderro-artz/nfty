@@ -7,10 +7,12 @@ namespace Nfty.Core.Formats;
 // in Validator; malformed graphs return these problems before semantic checks dereference them.
 internal static class ManifestStructure
 {
-    internal static List<string> OfManifest(object? manifest)
+    internal static List<string> OfManifest(ISchemaVersioned manifest, ArchiveInputBudget scope, bool inspectRich)
     {
         var problems = new List<string>();
         CheckManifest(manifest, "manifest", problems);
+        AuthoringContract.CheckWireOwner(manifest, scope, problems);
+        if (!inspectRich && AuthoringContract.HasBlock(manifest)) problems.Add(AuthoringContract.Pending);
         return problems;
     }
 

@@ -1,0 +1,254 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Nfty.App.ViewModels"
+             x:Class="Nfty.App.Views.ItemMetadataDialogView"
+             x:DataType="vm:ItemMetadataDialogViewModel" Focusable="True" RenderOptions.BitmapInterpolationMode="None">
+  <UserControl.KeyBindings>
+    <KeyBinding Gesture="Escape" Command="{Binding CloseCommand}" />
+  </UserControl.KeyBindings>
+  <UserControl.Styles>
+    <Style Selector="ComboBox"><Setter Property="HorizontalAlignment" Value="Stretch" /></Style>
+    <Style Selector="TabItem"><Setter Property="FontSize" Value="14" /><Setter Property="Padding" Value="8,5" /></Style>
+    <Style Selector="Button"><Setter Property="FontSize" Value="12" /></Style>
+    <!-- Keep the shared disabled opacity over the normal themed surface. The Fluent
+         watermark is already muted, so double-fading it made those labels unreadable.
+         Use the normal foreground token inside this disabled template only. -->
+    <Style Selector="TextBox:disabled /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource LineStrongBrush}"/>
+    </Style>
+    <Style Selector="TextBox:disabled /template/ TextBlock#PART_Placeholder">
+      <Setter Property="Foreground" Value="{DynamicResource FgBrush}"/>
+      <Setter Property="Opacity" Value="1"/>
+    </Style>
+  </UserControl.Styles>
+  <Border Classes="modal monoform" Width="800" Height="508">
+    <Grid RowDefinitions="Auto,*,Auto">
+      <Grid Margin="22,15,22,6" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+        <TextBlock Classes="m-h" Text="Item metadata" Margin="0" VerticalAlignment="Bottom"/>
+        <TextBlock Grid.Column="1" VerticalAlignment="Bottom" Margin="0,0,0,1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+        <TextBlock Grid.Column="2" Classes="slbl" Text="PRIVATE WORKSPACE" VerticalAlignment="Bottom" Margin="0,0,0,2"/>
+      </Grid>
+      <TabControl Grid.Row="1" SelectedIndex="{Binding Page,Mode=TwoWay}" Margin="22,0,22,12" Padding="0,10,0,0">
+        <TabItem Header="Declarations" IsEnabled="{Binding IsArchive}">
+          <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="9">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+              <TextBlock VerticalAlignment="Center" Text="Owner" />
+              <ComboBox Grid.Column="1" ItemsSource="{Binding Owners}" SelectedItem="{Binding Owner}" />
+              <Button Grid.Column="2" Classes="tbtn" Command="{Binding BatchCommand}" Content="Apply edits…" />
+            </Grid>
+            <TextBlock Grid.Row="1" Classes="slbl" Text="{Binding OwnerSource}"/>
+            <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="18">
+              <ScrollViewer>
+                <StackPanel Spacing="9">
+                  <TextBlock Text="Local field"/>
+                  <ComboBox ItemsSource="{Binding Fields}" SelectedItem="{Binding Field}" PlaceholderText="No values at this owner"/>
+                  <TextBlock Text="{Binding InputLabel}" />
+                  <TextBox Text="{Binding Input}" IsEnabled="{Binding Field, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+                  <Button Classes="accent" Content="Save value" Command="{Binding SaveFieldCommand}" IsEnabled="{Binding Field, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+                  <TextBlock Classes="keyhint" TextWrapping="Wrap" Text="Choose a layer or variant to edit a local value. Reset removes the whole local block and restores inheritance."/>
+                </StackPanel>
+              </ScrollViewer>
+              <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="7">
+                <TextBlock Text="Advanced · whole block (JSON)" />
+                <TextBox Grid.Row="1" Text="{Binding Declaration}" AcceptsReturn="True" TextWrapping="Wrap"
+                         PlaceholderText="Paste a complete metadata block or apply a batch of related edits." />
+              </Grid>
+            </Grid>
+            <Grid Grid.Row="3" ColumnDefinitions="*,Auto">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Classes="tbtn" Command="{Binding ResetCommand}" Content="Reset to inherited…"/>
+                <Button Classes="tbtn" Command="{Binding UndoCommand}" IsEnabled="{Binding CanUndo}" Content="Undo save"/>
+              </StackPanel>
+              <Button Grid.Column="1" Classes="tbtn" Command="{Binding SaveBlockCommand}" Content="Save whole block"/>
+            </Grid>
+          </Grid>
+        </TabItem>
+        <TabItem Header="Selection" IsEnabled="{Binding IsBook}">
+          <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="8">
+              <TextBlock Text="Recipe" VerticalAlignment="Center" />
+              <ComboBox Grid.Column="1" ItemsSource="{Binding Recipes}" SelectedItem="{Binding Recipe}"/>
+              <Button Grid.Column="2" Classes="tbtn" Content="Extract Recipe" Command="{Binding ExtractCommand}" CommandParameter="recipe"/>
+              <Button Grid.Column="3" Classes="tbtn" Content="Import part…" Command="{Binding ImportCommand}"/>
+              <Button Grid.Column="4" Classes="tbtn" Content="Load ticket…" Command="{Binding LoadTicketCommand}"/>
+              <Button Grid.Column="5" Classes="accent" Content="Resolve" Command="{Binding ResolveCommand}"/>
+            </Grid>
+            <Grid Grid.Row="1" ColumnDefinitions="310,*" ColumnSpacing="16">
+              <Grid RowDefinitions="Auto,*,Auto" RowSpacing="6">
+                <TextBlock Classes="slbl" Text="LAYERS  /  VARIANT  /  H  /  S"/>
+                <ListBox Grid.Row="1" ItemsSource="{Binding Layers}" SelectedItem="{Binding Layer}">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:LayerChoice">
+                      <StackPanel Spacing="3">
+                        <TextBlock Text="{Binding Id}" TextTrimming="CharacterEllipsis"/>
+                        <Grid ColumnDefinitions="150,52,52" ColumnSpacing="4">
+                          <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding Selected}"/>
+                          <TextBox Grid.Column="1" MinWidth="0" Text="{Binding Hue}" PlaceholderText="H" IsEnabled="{Binding Color}"/>
+                          <TextBox Grid.Column="2" MinWidth="0" Text="{Binding Saturation}" PlaceholderText="S" IsEnabled="{Binding Color}"/>
+                        </Grid>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+                <Button Grid.Row="2" Classes="tbtn" Content="Extract selected Ingredient…" Command="{Binding ExtractCommand}" CommandParameter="ingredient"/>
+              </Grid>
+              <Grid Grid.Column="1" RowDefinitions="100,Auto,*,Auto" RowSpacing="6">
+                <Image Source="{Binding Art}" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="None"/>
+                <TextBlock Grid.Row="1" Classes="slbl" Text="RESOLUTION TRACE"/>
+                <ListBox Grid.Row="2" ItemsSource="{Binding Trace}" SelectedItem="{Binding Origin}">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ItemOrigin">
+                      <StackPanel>
+                        <TextBlock Text="{Binding Path}" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding Decision}" TextWrapping="Wrap"/>
+                        <TextBlock Classes="keyhint" Text="{Binding Owner}" TextWrapping="Wrap"/>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+                <Button Grid.Row="3" Classes="tbtn" Command="{Binding GoToOwnerCommand}" Content="Go to source"/>
+              </Grid>
+            </Grid>
+            <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <TextBlock VerticalAlignment="Center" Text="{Binding Odds}" ToolTip.Tip="{Binding Odds}" TextTrimming="CharacterEllipsis"/>
+              <CheckBox Grid.Column="1" Content="Force selected Recipe" IsChecked="{Binding ForceRecipe}"/>
+            </Grid>
+          </Grid>
+        </TabItem>
+        <TabItem Header="Cook" IsEnabled="{Binding IsBook}">
+          <ScrollViewer>
+            <StackPanel Spacing="7">
+              <TextBlock Classes="slbl" Text="NEW NATIVE SET  /  LOCAL AND PRIVATE"/>
+              <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="12" RowDefinitions="Auto,Auto" RowSpacing="6">
+                <TextBlock Text="Count"/><TextBlock Grid.Column="1" Text="Seed"/><TextBlock Grid.Column="2" Text="Set ID"/><TextBlock Grid.Column="3" Text="New folder"/>
+                <TextBox Grid.Row="1" Text="{Binding Count}"/><TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Seed}"/>
+                <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding SetId}"/><TextBox Grid.Row="1" Grid.Column="3" Text="{Binding Folder}"/>
+              </Grid>
+              <StackPanel Orientation="Horizontal" Spacing="18">
+                <CheckBox Content="Unique DNA" IsChecked="{Binding Unique}"/>
+                <CheckBox Content="Force selected Recipe" IsChecked="{Binding ForceRecipe}"/>
+                <TextBlock Text="{Binding Recipe}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="240"/>
+              </StackPanel>
+              <Grid ColumnDefinitions="Auto,*,*,Auto,90" ColumnSpacing="10">
+                <CheckBox Content="Build models" IsChecked="{Binding MakeModels}"/>
+                <ComboBox Grid.Column="1" ItemsSource="{Binding ModelFormats}" SelectedItem="{Binding ModelFormat}" IsEnabled="{Binding MakeModels}"/>
+                <ComboBox Grid.Column="2" ItemsSource="{Binding Pivots}" SelectedItem="{Binding Pivot}" IsEnabled="{Binding MakeModels}"/>
+                <TextBlock Grid.Column="3" Text="Voxel size" VerticalAlignment="Center"/>
+                <TextBox Grid.Column="4" Text="{Binding Scale}" IsEnabled="{Binding MakeModels}"/>
+              </Grid>
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+                <TextBlock Text="Private game rates" VerticalAlignment="Center"/>
+                <TextBox Grid.Column="1" Text="{Binding Rates}" PlaceholderText="Optional manifest"/>
+                <Button Grid.Column="2" Classes="tbtn" Content="Browse…" Command="{Binding BrowseRatesCommand}"/>
+                <Button Grid.Column="3" Classes="tbtn" Content="Clear" Command="{Binding ClearRatesCommand}"/>
+              </Grid>
+              <TextBlock Text="Extend adds items to the Set in Details, keeping its ID, recipe policy, uniqueness and models." TextWrapping="Wrap"/>
+              <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8">
+                <Button Classes="accent" Content="Cook…" Command="{Binding CookCommand}" CommandParameter="new"/>
+                <Button Grid.Column="1" Classes="tbtn" Content="Extend…" Command="{Binding CookCommand}" CommandParameter="extend" IsEnabled="{Binding HasSource}"/>
+                <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{Binding SourceLabel}" ToolTip.Tip="{Binding SourceLabel}" TextTrimming="CharacterEllipsis"/>
+              </Grid>
+            </StackPanel>
+          </ScrollViewer>
+        </TabItem>
+        <TabItem Header="Details">
+          <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
+            <Grid ColumnDefinitions="Auto,*,Auto,75,Auto" ColumnSpacing="8">
+              <Button Classes="tbtn" Content="Choose Set or item…" Command="{Binding ChooseSetCommand}"/>
+              <TextBlock Grid.Column="1" Text="{Binding SourceLabel}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding SourceLabel}"/>
+              <TextBlock Grid.Column="2" Text="Item" VerticalAlignment="Center"/>
+              <TextBox Grid.Column="3" Text="{Binding Number}"/>
+              <Button Grid.Column="4" Classes="accent" Content="Inspect" IsEnabled="{Binding HasSource}" Command="{Binding InspectCommand}"/>
+            </Grid>
+            <Border Grid.Row="1" Classes="reportbox">
+              <ScrollViewer HorizontalScrollBarVisibility="Auto"><SelectableTextBlock Classes="reporttext" Text="{Binding Report}"/></ScrollViewer>
+            </Border>
+            <Button Grid.Row="2" Classes="tbtn" Content="Pack Set folder…" IsEnabled="{Binding HasSource}" Command="{Binding PackCommand}"/>
+          </Grid>
+        </TabItem>
+        <TabItem Header="Export" IsEnabled="{Binding HasSource}">
+          <Grid ColumnDefinitions="270,*" ColumnSpacing="16">
+            <ScrollViewer>
+              <StackPanel Spacing="7">
+                <TextBlock Text="{Binding SourceLabel}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SourceLabel}"/>
+                <ComboBox ItemsSource="{Binding Packages}" SelectedItem="{Binding Package}"/>
+                <ComboBox ItemsSource="{Binding Targets}" SelectedItem="{Binding Target}"/>
+                <Grid ColumnDefinitions="*,65">
+                  <CheckBox Content="Only this item" IsChecked="{Binding Single}"/>
+                  <TextBox Grid.Column="1" Text="{Binding Number}"/>
+                </Grid>
+                <CheckBox IsChecked="{Binding Upload}" IsEnabled="{Binding CanUpload}" Content="Upload marketplace to IPFS"/>
+                <TextBox Text="{Binding Images}" IsEnabled="{Binding !Upload}" PlaceholderText="Image base URI"/>
+                <TextBox Text="{Binding Models}" IsEnabled="{Binding !Upload}" PlaceholderText="Model base URI"/>
+                <TextBox Text="{Binding Tokens}" IsEnabled="{Binding !Upload}" PlaceholderText="Token base URI"/>
+                <CheckBox IsChecked="{Binding IncludeModels}" Content="Include referenced models"/>
+                <CheckBox IsChecked="{Binding IncludeCollection}" Content="Include collection"/>
+                <CheckBox IsChecked="{Binding Packed}" IsEnabled="{Binding !IsSeal}" Content="Pack as ZIP"/>
+                <TextBox Text="{Binding Password}" PasswordChar="•" PlaceholderText="Sealed critique passphrase" IsEnabled="{Binding IsSeal}"/>
+                <TextBox Text="{Binding ConfirmPassword}" PasswordChar="●" PlaceholderText="Confirm sealed passphrase" IsEnabled="{Binding IsSeal}"
+                         AutomationProperties.Name="Confirm sealed passphrase"/>
+                <TextBlock Classes="slbl" Text="LOCAL VISUAL DERIVATIVES"/>
+                <CheckBox Content="Number watermark" IsChecked="{Binding NumberWatermark}" AutomationProperties.Name="Number watermark"/>
+                <ComboBox ItemsSource="{Binding WatermarkCorners}" SelectedItem="{Binding WatermarkCorner}"
+                          AutomationProperties.Name="Number watermark corner"/>
+                <CheckBox Content="Add sprite sheet" IsChecked="{Binding SpriteSheet}" AutomationProperties.Name="Add sprite sheet"/>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                  <TextBox Text="{Binding SpriteSheetColumns}" PlaceholderText="Columns (auto)" AutomationProperties.Name="Sprite sheet columns"/>
+                  <TextBox Grid.Column="1" Text="{Binding SpriteSheetRows}" PlaceholderText="Rows (auto)" AutomationProperties.Name="Sprite sheet rows"/>
+                </Grid>
+                <TextBlock Classes="keyhint" Text="Sheets and number stamps are local-only; originals are never modified." TextWrapping="Wrap"/>
+                <TextBlock Classes="slbl" Text="SEALED CRITIQUE"/>
+                <TextBox Text="{Binding SealNote}" PlaceholderText="Cleartext note (optional)" AcceptsReturn="True" Height="64" TextWrapping="Wrap"
+                         AutomationProperties.Name="Public cleartext seal note"/>
+                <TextBlock Classes="keyhint" Text="This note is readable without the passphrase, including by anyone holding the file. Only public display records go inside." TextWrapping="Wrap"/>
+                <TextBlock Text="Private game pack rate revision" TextWrapping="Wrap"/>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsEnabled="{Binding IsGame}">
+                  <TextBox Text="{Binding Rates}" PlaceholderText="Optional path"/>
+                  <Button Grid.Column="1" Classes="tbtn" Content="Browse…" Command="{Binding BrowseRatesCommand}"/>
+                </Grid>
+                <TextBlock Classes="slbl" Text="PUBLIC PROFILE"/>
+                <CheckBox Content="Require release URIs" IsChecked="{Binding Release}" IsEnabled="{Binding !Upload}"/>
+                <CheckBox Content="Bare token IDs" IsChecked="{Binding BareNames}"/>
+                <CheckBox Content="Start at token 0" IsChecked="{Binding ZeroBased}"/>
+                <CheckBox Content="Numbers as text with units" IsChecked="{Binding Units}"/>
+                <TextBox Text="{Binding TraitNames}" AcceptsReturn="True" Height="72" PlaceholderText="Trait filter, one per line"/>
+                <TextBox Text="{Binding ExternalUrl}" IsEnabled="{Binding IsOpenSea}" PlaceholderText="Token website prefix"/>
+                <TextBox Text="{Binding Template}" IsEnabled="{Binding Is1155}" PlaceholderText="ERC-1155 file template"/>
+                <TextBox Text="{Binding Decimals}" IsEnabled="{Binding Is1155}" PlaceholderText="ERC-1155 decimals"/>
+                <CheckBox Content="ERC-1155 properties" IsChecked="{Binding Properties}" IsEnabled="{Binding Is1155}"/>
+                <TextBlock Classes="slbl" Text="COLLECTION"/>
+                <TextBox Text="{Binding CollectionLink}" IsEnabled="{Binding IncludeCollection}" PlaceholderText="Collection website"/>
+                <TextBox Text="{Binding CollectionCover}" IsEnabled="{Binding IncludeCollection}" PlaceholderText="Cover item number"/>
+                <TextBox Text="{Binding Royalty}" IsEnabled="{Binding IncludeCollection}" PlaceholderText="Royalty percent"/>
+                <TextBox Text="{Binding Recipient}" IsEnabled="{Binding IncludeCollection}" PlaceholderText="Fee recipient"/>
+              </StackPanel>
+            </ScrollViewer>
+            <Grid Grid.Column="1" RowDefinitions="75,20,Auto,*,Auto" RowSpacing="7">
+              <ScrollViewer><SelectableTextBlock Text="{Binding Disclosure}" TextWrapping="Wrap"/></ScrollViewer>
+              <TextBlock Grid.Row="1" Classes="keyhint" Text="{Binding VisualSummary}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding VisualSummary}"/>
+              <ComboBox Grid.Row="2" ItemsSource="{Binding Entries}" SelectedItem="{Binding Entry}" PlaceholderText="Review the plan before writing"/>
+              <Border Grid.Row="3" Classes="reportbox" MinHeight="0">
+                <Grid RowDefinitions="Auto,*">
+                  <Image Height="96" Source="{Binding ReviewImage}" IsVisible="{Binding ReviewImage,Converter={x:Static ObjectConverters.IsNotNull}}"
+                         Stretch="Uniform" RenderOptions.BitmapInterpolationMode="None"/>
+                  <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto"><SelectableTextBlock Classes="reporttext" Text="{Binding Content}"/></ScrollViewer>
+                </Grid>
+              </Border>
+              <StackPanel Grid.Row="4" Orientation="Horizontal" Spacing="8">
+                <Button Classes="tbtn" Content="Review plan…" Command="{Binding ReviewCommand}"/>
+                <Button Classes="accent" Width="152" Content="{Binding WriteLabel}" IsEnabled="{Binding Reviewed}" Command="{Binding ExportCommand}"/>
+              </StackPanel>
+            </Grid>
+          </Grid>
+        </TabItem>
+      </TabControl>
+      <Border Grid.Row="2" Classes="modal-foot">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBlock Text="{Binding Status}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Status}" VerticalAlignment="Center"/>
+          <Button Grid.Column="1" Classes="tbtn" Content="Close" Command="{Binding CloseCommand}"/>
+        </Grid>
+      </Border>
+    </Grid>
+  </Border>
+</UserControl>

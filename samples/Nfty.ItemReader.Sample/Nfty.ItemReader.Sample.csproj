@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Nfty.Core/Nfty.Core.csproj" />
+    <None Update="data/gpu.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

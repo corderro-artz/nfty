@@ -53,7 +53,7 @@ public sealed class SetRiseSource : RiseSource
         IImageBridge bridge, Func<string, LoadedCookBook>? readBook = null)
     {
         ArgumentNullException.ThrowIfNull(set);
-        _readBook = readBook ?? (path => CookBookArchive.Read(path));
+        _readBook = readBook ?? (path => CookBookArchive.ReadForNativeItems(path));
         ArgumentNullException.ThrowIfNull(bridge);
         if (set.Items.Count == 0) throw new ArgumentException("The Set has no assets to rise.", nameof(set));
         _set = set;
@@ -286,7 +286,9 @@ public sealed class SetRiseSource : RiseSource
     {
         if (book is null) return (null, null, false, null);
         var recipe = book.Recipes.FirstOrDefault(r => r.Manifest.Id == item.Recipe);
-        var present = recipe is null ? null : SetItemSelection.Resolve(recipe, item);
+        IReadOnlyList<(string IngredientId,string VariantId)>? present = recipe is null ? null :
+            item.Native is not null ? SetItemSelection.Resolve(book,item)
+                : SetItemSelection.Resolve(recipe,item); // conventional sealed reviews have no private native record
         if (recipe is null || present is null)
             return (null, null, true, null);      // name ambiguity (or another book): paper, and said so
 
@@ -330,7 +332,9 @@ public sealed class SetRiseSource : RiseSource
 
         // Read on the calling (UI) thread: the callback reaches into app state.
         var named = (bookCandidates?.Invoke() ?? Array.Empty<string>()).ToList();
-        string directory = _set.SourceDirectory;
+        // The original directory is only an untrusted book-discovery hint; the
+        // currently held Set snapshot remains the sole source of images/models.
+        string directory = _set.CookbookSearchDirectory ?? _set.SourceDirectory;
         var dispatcher = Dispatcher.UIThread;
 
         return Task.Run(() =>
@@ -346,7 +350,14 @@ public sealed class SetRiseSource : RiseSource
                     try
                     {
                         found = _readBook(path);
-                        name = Path.GetFileName(path);
+                        // The candidate can change between discovery and decoding. Keep only
+                        // the fully loaded graph whose bytes were actually pinned by the item.
+                        if (!SetProvenance.IsSameBook(hash,found.SourceSha256))
+                        {
+                            found.Dispose();
+                            found=null;
+                        }
+                        else name = Path.GetFileName(path);
                     }
                     catch (JsonException) { }
                     catch (IOException) { }

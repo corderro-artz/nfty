@@ -34,9 +34,8 @@ public class LandingOpenSetTests
 
     private static string CookTinySet()
     {
-        var dir = Directory.CreateTempSubdirectory().FullName;
-        using var generated = Generator.Generate(CoreTestBook.Tiny(), new GenerateOptions(2, "seed1"));
-        SetWriter.Write(generated, dir, pack: false);
+        var dir = CurrentSetFixtures.FreshDestination();
+        CurrentSetFixtures.Tiny(new GenerateOptions(2, "seed1"), dir);
         return dir;
     }
 
@@ -44,10 +43,10 @@ public class LandingOpenSetTests
     /// packs and is named after it.</summary>
     private static string CookPackedSet()
     {
-        var dir = Directory.CreateTempSubdirectory().FullName;
-        using var generated = Generator.Generate(CoreTestBook.Tiny(), new GenerateOptions(2, "seed1"));
-        SetWriter.Write(generated, dir, pack: true);
-        return Path.Combine(dir, Path.GetFileName(dir) + ".set");
+        var dir = CurrentSetFixtures.FreshDestination();
+        CurrentSetFixtures.Tiny(new GenerateOptions(2, "seed1"), dir);
+        SetWriter.PackCurrent(dir, dir + ".set");
+        return dir + ".set";
     }
 
     [AvaloniaFact]

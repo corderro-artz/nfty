@@ -81,15 +81,11 @@ public class ServiceRegistrationTests
     public void The_composition_root_lets_a_finished_cook_open_the_Set_it_wrote()
     {
         string recentsDir = Directory.CreateTempSubdirectory().FullName;
-        string setDir = Directory.CreateTempSubdirectory().FullName;
+        string setDir = CurrentSetFixtures.FreshDestination();
         try
         {
             using (var source = ExplorerViewModelTests.TwoRecipeBook())
-            using (var cooked = Nfty.Core.Generation.Generator.Generate(
-                source, new Nfty.Core.Generation.GenerateOptions(2, "seed1")))
-            {
-                Nfty.Core.Output.SetWriter.Write(cooked, setDir, pack: false);
-            }
+                CurrentSetFixtures.Cook(source, new Nfty.Core.Generation.GenerateOptions(2, "seed1"), setDir);
 
             var services = new ServiceCollection().AddNftyApp();
             services.AddSingleton<IStateStore>(StateStore.At(recentsDir));

@@ -112,7 +112,7 @@ public class NumberStampTests
     }
 
     [Fact]
-    public void AN_EXPORT_STAMPS_ITS_COPY_AND_NEVER_THE_SOURCE()
+    public async Task AN_EXPORT_STAMPS_ITS_COPY_AND_NEVER_THE_SOURCE()
     {
         // The stamp is destructive and irreversible - the number is painted into the pixels - so the
         // author's Set has to come out of a stamped export byte for byte unchanged.
@@ -120,19 +120,18 @@ public class NumberStampTests
         string outDir = Directory.CreateTempSubdirectory().FullName;
         try
         {
-            using var before = SetReader.Read(dir);
+            using var before = SetReader.ReadCurrent(dir);
             byte[] original = File.ReadAllBytes(before.Items[0].ImagePath);
 
-            var result = SetExporter.Export(dir, outDir, new ExportOptions
-            {
-                NumberWatermark = true,
-                WatermarkCorner = StampCorner.TopLeft,
-                Shape = ExportShape.Folder,
-            });
+            var request=new NativePublishRequest(NativePackage.ImagesOnly,new(Nfty.Core.Publish.Profiles.PublicTarget.OpenSea),Path.Combine(outDir,"display"))
+                {NumberWatermark=true,WatermarkCorner=StampCorner.TopLeft};
+            var plan=await SetExporter.PlanCurrentAsync(dir,request);
+            string result=await SetExporter.CommitCurrentAsync(plan,plan.Approve(plan.DisclosureDigest));
 
             Assert.Equal(original, File.ReadAllBytes(before.Items[0].ImagePath));
+            Assert.Equal(original,File.ReadAllBytes(Path.Combine(dir,"images","0001.png")));
 
-            string exported = Path.Combine(result.Path, "images", "0001.png");
+            string exported = Path.Combine(result, "images", "0001.png");
             Assert.True(File.Exists(exported));
             Assert.NotEqual(original, File.ReadAllBytes(exported));
         }
@@ -144,7 +143,7 @@ public class NumberStampTests
     }
 
     [Fact]
-    public void A_stamped_export_stitches_its_sheet_from_the_stamped_art()
+    public async Task A_stamped_export_stitches_its_sheet_from_the_stamped_art()
     {
         // The one combination nobody wants is a clean sheet beside numbered sprites: the sheet is
         // where the numbering is easiest to read, which is most of why anyone asks for it.
@@ -153,17 +152,14 @@ public class NumberStampTests
         string stampedOut = Directory.CreateTempSubdirectory().FullName;
         try
         {
-            var plain = SetExporter.Export(dir, plainOut, new ExportOptions
-            {
-                SpriteSheet = true, Shape = ExportShape.Folder,
-            });
-            var stamped = SetExporter.Export(dir, stampedOut, new ExportOptions
-            {
-                SpriteSheet = true, NumberWatermark = true, Shape = ExportShape.Folder,
-            });
+            var req=new NativePublishRequest(NativePackage.ImagesOnly,new(Nfty.Core.Publish.Profiles.PublicTarget.OpenSea),Path.Combine(plainOut,"visuals")){SpriteSheet=true};
+            var clean=await SetExporter.PlanCurrentAsync(dir,req);
+            var marked=await SetExporter.PlanCurrentAsync(dir,req with{Destination=Path.Combine(stampedOut,"visuals"),NumberWatermark=true});
+            string plain=await SetExporter.CommitCurrentAsync(clean,clean.Approve(clean.DisclosureDigest));
+            string stamped=await SetExporter.CommitCurrentAsync(marked,marked.Approve(marked.DisclosureDigest));
 
-            byte[] a = File.ReadAllBytes(Path.Combine(plain.Path, "spritesheet.png"));
-            byte[] b = File.ReadAllBytes(Path.Combine(stamped.Path, "spritesheet.png"));
+            byte[] a = File.ReadAllBytes(Path.Combine(plain, "spritesheet.png"));
+            byte[] b = File.ReadAllBytes(Path.Combine(stamped, "spritesheet.png"));
 
             Assert.NotEqual(a, b);
         }

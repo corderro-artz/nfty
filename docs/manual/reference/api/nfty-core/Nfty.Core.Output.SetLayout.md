@@ -118,6 +118,20 @@ How many assets have a model in `setDir` - a `.gltf` with its `.bin` is one mode
 
 **Returns.** The count of distinct numbered assets among [`SetLayout.ModelFilesIn()`](Nfty.Core.Output.SetLayout.md#m-modelfilesin-system-string).
 
+### ModelFilesIn(LoadedSet) { #m-modelfilesin-nfty-core-output-loadedset }
+
+```csharp
+public static IReadOnlyList<string> ModelFilesIn(LoadedSet set);
+```
+
+Model members of a loaded Set. A current working view uses only the verified positive resource inventory and its owned snapshot, never nearby files or its original location.
+
+**Parameters**
+
+- `set` (`LoadedSet`) - The open Set; the returned paths belong to its lifetime.
+
+**Returns.** Verified native model member paths, or the established historical listing for a historical view.
+
 ### ModelFilesIn(string) { #m-modelfilesin-system-string }
 
 ```csharp

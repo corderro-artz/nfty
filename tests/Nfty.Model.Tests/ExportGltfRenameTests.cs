@@ -4,6 +4,7 @@ using Nfty.Core.Generation;
 using Nfty.Core.Model;
 using Nfty.Core.Output;
 using Nfty.Core.Publish;
+using Nfty.Core.Publish.Profiles;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 
@@ -13,40 +14,51 @@ namespace Nfty.Model.Tests;
 public class ExportGltfRenameTests
 {
     [Fact]
-    public void A_renamed_gltf_still_parses_and_its_buffer_resolves()
+    public async Task A_renamed_gltf_still_parses_and_its_buffer_resolves()
     {
-        string setDir = Path.Combine(Directory.CreateTempSubdirectory("nfty-gltf-").FullName, "Box");
-        string outDir = Directory.CreateTempSubdirectory("nfty-gltf-out-").FullName;
-        using (var book = ModelBook())
-        {
-            var modeler = new SetModeler(book, new RiseOptions { Format = ModelFormat.GltfWithBin });
-            using var set = Generator.Generate(book, new GenerateOptions(2, "g", EnforceUniqueDna: false));
-            SetWriter.Write(set, setDir, pack: false, modeler);
-        }
+        using var root=new TestDirectory();
+        string setDir=Path.Combine(root.Path,"Box");
+        string source=Path.Combine(root.Path,"box.cbk");
+        using(var book=ModelBook()) CookBookArchive.Write(source,book.Manifest,book.Recipes);
+        SetWriter.CookCurrent(source,new GenerateOptions(2,"g",EnforceUniqueDna:false),setDir,
+            modelerFactory:(book,_)=>new SetModeler(book,new RiseOptions { Format=ModelFormat.GltfWithBin }));
+        var profile=new PublicProfile(PublicTarget.OpenSea){Files=new("token-id",0)};
+        var plan=await SetExporter.PlanCurrentAsync(setDir,new NativePublishRequest(NativePackage.PublicAssetPack,profile,Path.Combine(root.Path,"public")));
+        Assert.Contains(plan.Entries,e=>e.Name=="models/1.gltf");
+        Assert.Contains(plan.Entries,e=>e.Name=="models/1.bin");
+        string result=await SetExporter.CommitCurrentAsync(plan,plan.Approve(plan.DisclosureDigest));
 
-        var result = SetExporter.Export(setDir, outDir, new ExportOptions
-        {
-            Shape = ExportShape.Folder, Models = true, TokenNaming = TokenNaming.TokenId, TokenStart = 0,
-        });
-
-        string gltf = Path.Combine(result.Path, "models", "1.gltf");
-        Assert.True(File.Exists(Path.Combine(result.Path, "models", "1.bin")));
-        Assert.False(File.Exists(Path.Combine(result.Path, "models", "0002.bin")));
+        string gltf = Path.Combine(result, "models", "1.gltf");
+        Assert.True(File.Exists(Path.Combine(result, "models", "1.bin")));
+        Assert.False(File.Exists(Path.Combine(result, "models", "0002.bin")));
         var read = GltfReader.Read(gltf);   // resolves buffers[0].uri beside the file
         Assert.True(read.Mesh.TriangleCount > 0);
 
-        // Only the buffer link moved: the original document differs from the renamed one in that field alone.
-        var original = JsonNode.Parse(File.ReadAllText(Path.Combine(setDir, "models", "0002.gltf")))!;
-        var renamed = JsonNode.Parse(File.ReadAllText(gltf))!;
-        Assert.Equal("0002.bin", original["buffers"]![0]!["uri"]!.GetValue<string>());
-        Assert.Equal("1.bin", renamed["buffers"]![0]!["uri"]!.GetValue<string>());
-        renamed["buffers"]![0]!["uri"] = "0002.bin";
-        Assert.Equal(original.ToJsonString(), renamed.ToJsonString());
+        // Renaming keeps the entire visual model, not arbitrary editor fields from the source document.
+        string originalPath=Path.Combine(setDir,"models","0002.gltf");
+        var original=JsonNode.Parse(File.ReadAllText(originalPath))!;
+        var renamed=JsonNode.Parse(File.ReadAllText(gltf))!;
+        Assert.Equal("0002.bin",original["buffers"]![0]!["uri"]!.GetValue<string>());
+        Assert.Equal("1.bin",renamed["buffers"]![0]!["uri"]!.GetValue<string>());
+        var model=GltfReader.Read(originalPath);
+        Assert.Equal(model.Mesh.Positions,read.Mesh.Positions);
+        Assert.Equal(model.Mesh.Normals,read.Mesh.Normals);
+        Assert.Equal(model.Mesh.TexCoords,read.Mesh.TexCoords);
+        Assert.Equal(model.Mesh.Indices,read.Mesh.Indices);
+        using var a=Image.Load<Rgba32>(model.TexturePng); using var b=Image.Load<Rgba32>(read.TexturePng);
+        Assert.Equal(a.Size,b.Size); for(int y=0;y<a.Height;y++) for(int x=0;x<a.Width;x++) Assert.Equal(a[x,y],b[x,y]);
+        Assert.False(Directory.Exists(Path.Combine(result,"nfty")));
+        Assert.Throws<InvalidDataException>(()=>SetReader.ReadCurrent(result));
+        using var reopened=SetReader.ReadCurrent(setDir);
+        Assert.Equal(2,reopened.Items.Count);
+        Assert.Equal(2,Directory.GetFiles(Path.Combine(result,"models"),"*.gltf").Length);
+    }
 
-        // The renamed export is still a Set, and its model is found by the Set's own naming.
-        using var reopened = SetReader.Read(result.Path);
-        Assert.Equal(2, reopened.Items.Count);
-        Assert.Equal(2, SetLayout.ModelCountIn(result.Path));
+    private sealed class TestDirectory:IDisposable
+    {
+        private readonly DirectoryInfo root=Directory.CreateTempSubdirectory("nfty-gltf-");
+        public string Path=>root.FullName;
+        public void Dispose()=>root.Delete(true);
     }
 
     private static LoadedCookBook ModelBook()

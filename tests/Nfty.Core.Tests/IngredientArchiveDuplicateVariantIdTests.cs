@@ -1,7 +1,5 @@
 using Nfty.Core.Formats;
 using Nfty.Core.Model;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
 
 namespace Nfty.Core.Tests;
 
@@ -25,14 +23,11 @@ public class IngredientArchiveDuplicateVariantIdTests
         "bg", "Background", LayerKind.Custom, null,
         new[] { new Variant("a", "A", 1), new Variant("a", "A again", 2) });
 
-    private static IReadOnlyDictionary<string, Image<Rgba32>> OneImage() =>
-        new Dictionary<string, Image<Rgba32>> { ["a"] = new Image<Rgba32>(2, 2, new Rgba32(1, 2, 3, 255)) };
-
     [Fact]
     public void Duplicate_variant_id_is_rejected_by_the_sync_reader_with_a_named_message()
     {
         var path = TempPath("dup.igt");
-        IngredientArchive.Write(path, DuplicateManifest(), OneImage(), DepthMaps.None);
+        RawArchiveFixture.Write(path, DuplicateManifest());
 
         var ex = Assert.Throws<InvalidDataException>(() => IngredientArchive.Read(path));
 
@@ -45,7 +40,7 @@ public class IngredientArchiveDuplicateVariantIdTests
     public async Task Duplicate_variant_id_is_rejected_by_the_async_reader_with_the_same_message()
     {
         var path = TempPath("dup.igt");
-        IngredientArchive.Write(path, DuplicateManifest(), OneImage(), DepthMaps.None);
+        RawArchiveFixture.Write(path, DuplicateManifest());
 
         var ex = await Assert.ThrowsAsync<InvalidDataException>(() => IngredientArchive.ReadAsync(path));
 

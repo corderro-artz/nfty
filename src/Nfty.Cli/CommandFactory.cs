@@ -181,6 +181,15 @@ public static partial class CommandFactory
                 + "costs a full scan of every variant image. Not available for a Kitchen or a "
                 + "cooked Set, both of which list paths without opening them.",
         };
+        var metadata = new Option<bool>("--metadata") { Description = "Print private owner blocks as a reusable edit batch." };
+        var explain = new Option<bool>("--explain") { Description = "Include local private values in the selection trace." };
+        var selection = SelectionOption();
+        var ticket = TicketOption();
+        var forced = ForcedOption();
+        var json = JsonOption();
+        var native = NativeOption();
+        var item = ItemOption();
+        var profile = ProfileOption();
         var cmd = new Command("inspect",
             "Print the tree of a CookBook, Recipe or Ingredient, showing each Recipe's, "
                 + "Ingredient's and Variant's [id] alongside its name, and each Recipe's rules "
@@ -189,10 +198,37 @@ public static partial class CommandFactory
                 + "is how you find them. Given a Kitchen, lists what that workspace holds; given a "
                 + "cooked Set, reports what that run actually produced; given a sealed export, says "
                 + "what it holds, and — with the passphrase — what is inside it.")
-        { path, voxel, key };
+        { path, voxel, key, metadata, explain, selection, ticket, forced, json, native, item, profile };
         cmd.SetAction(parse =>
         {
             string file = parse.GetValue(path)!;
+            if (parse.IsGiven(forced) || parse.IsGiven(metadata) || parse.IsGiven(selection) || parse.IsGiven(ticket) || parse.IsGiven(explain) ||
+                parse.IsGiven(json) || parse.IsGiven(native) || parse.IsGiven(item) || parse.IsGiven(profile))
+                return ItemCommand(parse.GetValue(json), () =>
+                {
+                    if (parse.IsGiven(forced) && !parse.IsGiven(selection) && !parse.IsGiven(ticket)) throw new ArgumentException("--forced-recipe requires a selection or pinned ticket.");
+                    if (Archives.TryKindOf(file, out var kind) && kind == ArchiveKind.Sealed)
+                    {
+                        if (parse.IsGiven(voxel) || parse.IsGiven(metadata) || parse.IsGiven(selection) ||
+                            parse.IsGiven(ticket) || parse.IsGiven(explain) || parse.IsGiven(item))
+                            throw new ArgumentException("Inspect a view-only sealed package separately.");
+                        return InspectPublicSeal(file, parse.GetValue(profile), parse.GetValue(key));
+                    }
+                    if (parse.IsGiven(profile)) throw new ArgumentException("Use validate --profile for a public token.");
+                    if (parse.IsGiven(voxel) || parse.IsGiven(key)) throw new ArgumentException("Use --voxel or --key separately.");
+                    if (parse.IsGiven(selection) || parse.IsGiven(ticket))
+                    {
+                        if (parse.IsGiven(metadata) || parse.IsGiven(item)) throw new ArgumentException("Inspect a selection separately.");
+                        return ExactPreview(file, parse.GetValue(selection), parse.GetValue(ticket), parse.GetValue(explain), forced: parse.GetValue(forced));
+                    }
+                    if (parse.IsGiven(explain)) throw new ArgumentException("--explain requires --selection or --ticket.");
+                    if (parse.GetValue(metadata))
+                    {
+                        if (parse.IsGiven(item)) throw new ArgumentException("Choose an archive or a Set item.");
+                        return OwnerBlocks(file);
+                    }
+                    return NativeDetails(file, parse.GetValue(item), false, parse.GetValue(json));
+                });
             bool wantVoxel = parse.GetValue(voxel);
             var threads = ResolveThreads(parse);
             string? keySpec = parse.GetValue(key);
@@ -201,7 +237,12 @@ public static partial class CommandFactory
             // an extension. `generate --out ./collection` writes a folder and `--pack` is optional,
             // so `inspect ./collection` is the very next thing a person types — and it used to fail
             // with "has no extension", which describes the mechanism rather than the situation.
-            if (SetReader.IsSetFolder(file)) { PrintSet(file, wantVoxel, threads); return 0; }
+            if (SetReader.IsCurrentFolder(file) ||
+                (File.Exists(file) && Path.GetFileName(file).Equals(SetLayout.ManifestFile, StringComparison.OrdinalIgnoreCase)))
+            {
+                PrintSet(file, wantVoxel, threads);
+                return 0;
+            }
 
             // A marketplace export left without set.json is not a Set, so it is summarized as what it
             // is - an upload bundle - to check it before uploading. Also a packed .set without one.
@@ -212,14 +253,14 @@ public static partial class CommandFactory
             {
                 case ArchiveKind.CookBook:
                 {
-                    using var cb = CookBookArchive.Read(file, threads);
+                    using var cb = CookBookArchive.ReadForNativeItems(file, threads);
                     PrintCookBook(cb);
                     if (wantVoxel) PrintVoxel(cb.Manifest.Name, VoxelReport.Scan(cb, threads));
                     break;
                 }
                 case ArchiveKind.Recipe:
                 {
-                    using var recipe = RecipeArchive.Read(file, threads);
+                    using var recipe = RecipeArchive.ReadForNativeItems(file, threads);
                     PrintRecipe(recipe, weight: null, indent: "", canvas: recipe.Manifest.Canvas is { } own
                         ? $"{own.Width}x{own.Height}" : "from book");
                     if (wantVoxel) PrintVoxel(recipe.Manifest.Name, VoxelReport.Scan(recipe, threads));
@@ -227,7 +268,7 @@ public static partial class CommandFactory
                 }
                 case ArchiveKind.Ingredient:
                 {
-                    using var ing = IngredientArchive.Read(file, threads);
+                    using var ing = IngredientArchive.ReadForNativeItems(file, threads);
                     PrintIngredient(ing, indent: "");
                     if (wantVoxel) PrintVoxel(ing.Manifest.Name, VoxelReport.Scan(ing, threads));
                     break;
@@ -331,7 +372,7 @@ public static partial class CommandFactory
                 + "rather than the source. Run it on the CookBook that produced this Set, where a "
                 + "partial-alpha variant is something you can still change.");
 
-        using var set = SetReader.Read(path, threads);
+        using var set = SetReader.ReadCurrent(path);
         Console.Write(SetReport.Render(set));
     }
 
@@ -465,7 +506,12 @@ public static partial class CommandFactory
     /// <summary>Creates validation for a complete book or a standalone recipe or ingredient.</summary>
     private static Command Validate()
     {
-        var path = new Argument<string>("file") { Description = "Path to a .cbk, .rcp or .igt file." };
+        var path = new Argument<string>("file") { Description = "A .cbk, .rcp, .igt, native Set, native item, or public token with --profile." };
+        var native = NativeOption();
+        var json = JsonOption();
+        var profile = ProfileOption();
+        var lint = new Option<bool>("--open-rarity") { Description = "Report token-local ranking warnings with --profile." };
+        var erc721 = new Option<bool>("--erc721-collection") { Description = "Confirm ERC-721 status for --open-rarity." };
         var cmd = new Command("validate",
             "Check a CookBook, Recipe or Ingredient for problems and report every one found (id "
                 + "collisions, rule conflicts, canvas mismatches, etc.) instead of stopping at the "
@@ -473,21 +519,28 @@ public static partial class CommandFactory
                 + "generate runs the CookBook check itself and refuses to run over a broken "
                 + "CookBook, so this command exists for humans who want to see what's wrong "
                 + "before generating.")
-        { path };
+        { path, native, json, profile, lint, erc721 };
         cmd.SetAction(parse =>
         {
             string file = parse.GetValue(path)!;
+            if (parse.IsGiven(profile) || parse.IsGiven(lint) || parse.IsGiven(erc721))
+                return ItemCommand(parse.GetValue(json), () => parse.GetValue(native)
+                    ? throw new ArgumentException("Public profiles do not apply to native records.")
+                    : ValidatePublic(file, parse.GetValue(profile) ?? throw new ArgumentException("--profile required."),
+                        parse.GetValue(lint), parse.GetValue(erc721)));
+            if (parse.GetValue(native) || parse.GetValue(json) || IsNativeInput(file))
+                return ItemCommand(parse.GetValue(json), () => ValidateNative(file));
             IReadOnlyList<string> problems;
             switch (Archives.KindOf(file))
             {
                 case ArchiveKind.CookBook:
-                    using (var cb = CookBookArchive.Read(file)) problems = Validator.Validate(cb);
+                    using (var cb = CookBookArchive.ReadForNativeItems(file)) problems = Validator.Validate(cb);
                     break;
                 case ArchiveKind.Recipe:
-                    using (var rcp = RecipeArchive.Read(file)) problems = Validator.ValidateRecipe(rcp);
+                    using (var rcp = RecipeArchive.ReadForNativeItems(file)) problems = Validator.ValidateRecipe(rcp);
                     break;
                 case ArchiveKind.Ingredient:
-                    using (var igt = IngredientArchive.Read(file)) problems = Validator.ValidateIngredient(igt);
+                    using (var igt = IngredientArchive.ReadForNativeItems(file)) problems = Validator.ValidateIngredient(igt);
                     break;
                 default:
                     throw new InvalidOperationException(
@@ -504,14 +557,30 @@ public static partial class CommandFactory
     private static Command Stats()
     {
         var path = new Argument<string>("cookbook") { Description = "Path to a .cbk file." };
+        var selection = SelectionOption();
+        var ticket = TicketOption();
+        var forced = ForcedOption();
+        var unlimited = new Option<bool>("--unlimited") { Description = "Price an exact selection under a duplicate-allowed cook policy." };
+        var json = JsonOption();
+        var item = ItemOption();
+        var native = NativeOption();
         var cmd = new Command("stats",
             "Show the odds this CookBook's weights imply: percent share per Recipe, and percent "
                 + "share per Variant across the whole collection — computed from the CookBook's "
                 + "configured weights, not from an actual generated Set.")
-        { path };
+        { path, selection, ticket, forced, unlimited, json, native, item };
+        cmd.Validators.Add(result => result.RejectUnless(result.IsGiven(selection) || result.IsGiven(ticket),
+            "applies only to exact selection or ticket odds; existing items already record their roll policy.", forced, unlimited));
         cmd.SetAction(parse =>
         {
-            using var cb = CookBookArchive.Read(parse.GetValue(path)!);
+            var file = parse.GetValue(path)!;
+            if (parse.IsGiven(selection) || parse.IsGiven(ticket) || parse.IsGiven(item) ||
+                parse.GetValue(json) || parse.GetValue(native) || IsNativeInput(file))
+                return ItemCommand(parse.GetValue(json), () => parse.IsGiven(selection) || parse.IsGiven(ticket)
+                    ? parse.IsGiven(item) ? throw new ArgumentException("Choose a selection or a Set item.")
+                        : ExactPreview(file, parse.GetValue(selection), parse.GetValue(ticket), false, odds: true, forced: parse.GetValue(forced), unique: !parse.GetValue(unlimited))
+                    : NativeDetails(file, parse.GetValue(item), true, parse.GetValue(json)));
+            using var cb = CookBookArchive.ReadForNativeItems(parse.GetValue(path)!);
             // Rendered in Core so the GUI's copyable report is byte-identical to this - the same
             // report, not a similar one. Includes the unique-DNA space, the figure generate reports
             // only on failure, surfaced so a run can be sized before it starts.
@@ -594,13 +663,18 @@ public static partial class CommandFactory
                 + "(highest weight, ties broken by ordinal-first id) so a reference layer never "
                 + "changes appearance between runs.",
         };
+        var selection = SelectionOption();
+        var ticket = TicketOption();
+        var forced = ForcedOption();
+        var json = JsonOption();
+        var resolved = new Option<string?>("--resolved") { Description = "New file for the resolved private record." };
         var cmd = new Command("preview",
             "Render a PNG exactly as generation would. Given an .igt, renders one named Variant: "
                 + "colorized from its value-map for Dynamic/Static ingredients, or passed through "
                 + "untouched for Custom ones. Given a .rcp, rolls that Recipe's whole layer stack "
                 + "from --seed and composites it in depth order — depth 1 paints first and sits "
                 + "furthest back.")
-        { path, variant, color, model, outp, seed, only, with, withVariant };
+        { path, variant, color, model, outp, seed, only, with, withVariant, selection, ticket, forced, resolved, json };
 
         // Which options are legal depends on which FORM the file argument selects, and silently
         // ignoring a flag that does not apply is how a user comes to believe --color did something.
@@ -610,6 +684,12 @@ public static partial class CommandFactory
         {
             string? file = result.GetValue(path);
             if (string.IsNullOrEmpty(file)) return;   // the missing-argument error already speaks
+            if (result.IsGiven(selection) || result.IsGiven(ticket))
+            {
+                result.RejectUnless(false, "cannot modify an exact selection.", variant, color, model, seed, only, with, withVariant);
+                return;
+            }
+            result.RejectUnless(false, "requires --selection or --ticket.", resolved, json, forced);
 
             // Neither form, checked first. Without this the else-branch below treats "not a .rcp" as
             // "an .igt", so `preview book.cbk` was told --variant is required — advice that, followed,
@@ -654,6 +734,9 @@ public static partial class CommandFactory
         {
             string file = parse.GetValue(path)!;
             string outPath = parse.GetValue(outp)!;
+            if (parse.IsGiven(selection) || parse.IsGiven(ticket))
+                return ItemCommand(parse.GetValue(json), () => ExactPreview(file, parse.GetValue(selection), parse.GetValue(ticket),
+                    true, parse.IsGiven(outp) || (!parse.IsGiven(resolved) && !parse.GetValue(json)) ? outPath : null, parse.GetValue(resolved), forced: parse.GetValue(forced)));
 
             // Archives.KindOf owns the extension→kind decision, and rejects an unknown extension
             // rather than guessing, so preview never has to.
@@ -698,7 +781,7 @@ public static partial class CommandFactory
     private static int PreviewIngredient(
         string file, string outPath, string variantId, string? colorSpec, string? modelName)
     {
-        using var ing = IngredientArchive.Read(file);
+        using var ing = IngredientArchive.ReadForNativeItems(file);
 
         ColorModel? modelOverride = modelName is null
             ? null
@@ -723,7 +806,7 @@ public static partial class CommandFactory
     private static int PreviewRecipe(
         string file, string outPath, string seed, string? only, string? with, string? withVariant)
     {
-        using var recipe = RecipeArchive.Read(file);
+        using var recipe = RecipeArchive.ReadForNativeItems(file);
 
         // Gated on the same check `new recipe` and `add ingredient` use, and for a reason beyond
         // tidiness: it is what makes the canvas below well-defined. Rendering a recipe whose images
@@ -776,7 +859,7 @@ public static partial class CommandFactory
                         $"--with adds one loose Ingredient ({Archives.IngredientExtension}) on top of "
                         + $"the stack; '{with}' is a {withKind}.");
 
-                loose = IngredientArchive.Read(with);
+                loose = IngredientArchive.ReadForNativeItems(with);
 
                 // Picked, not rolled. A --with layer is a REFERENCE — "how does this sit against
                 // that stack?" — so it must hold still while the author varies --seed to look at
@@ -897,10 +980,10 @@ public static partial class CommandFactory
         };
         var outDir = new Option<string>("--out")
         {
-            Description = "Directory to write the generated Set (images + metadata) into.",
+            Description = "New folder for images and private native records. Existing folders are never overwritten.",
             Required = true,
         };
-        var pack = new Option<bool>("--pack") { Description = "Also package the output directory into a single .set archive." };
+        var pack = new Option<bool>("--pack") { Description = "Also create a sibling .set archive named after the output folder." };
         var recipe = new Option<string?>("--recipe")
         {
             Description = "Restrict generation to one Recipe id (an id, not its display name — "
@@ -926,8 +1009,12 @@ public static partial class CommandFactory
         var modelFormat = ModelFormatOption("--model-format");
         var pivot = ModelPivotOption();
         var voxelSize = ModelVoxelSizeOption();
+        var native = NativeOption();
+        var rates = RatesOption();
+        var id = new Option<string?>("--set-id") { Description = "Stable native Set ID, otherwise derived from this book and run." };
+        var json = JsonOption();
         var cmd = new Command("generate", "Generate a new Set of assets from a CookBook.")
-            { path, count, seed, outDir, pack, recipe, unlimited, maxRerolls, models, modelFormat, pivot, voxelSize };
+            { path, count, seed, outDir, pack, recipe, unlimited, maxRerolls, models, modelFormat, pivot, voxelSize, native, rates, id, json };
 
         // Options of the other mode are REJECTED, never ignored: without --models nothing is modeled,
         // so a --pivot typed anyway would silently do nothing.
@@ -942,81 +1029,17 @@ public static partial class CommandFactory
         {
             var threads = ResolveThreads(parse);
             string dir = parse.GetValue(outDir)!;
-            RequireNewSetDirectory(dir, parse.GetValue(pack));
-            using var book = CookBookArchive.Read(parse.GetValue(path)!, threads);
-            var opts = new GenerateOptions(
-                Count: parse.GetValue(count),
-                Seed: parse.GetValue(seed)!,
-                RecipeId: parse.GetValue(recipe),
-                MaxRerollsPerAsset: parse.GetValue(maxRerolls),
-                EnforceUniqueDna: !parse.GetValue(unlimited),
-                Parallelism: threads);
-
-            // Built BEFORE generating: a book with partial alpha is refused here, with nothing
-            // rolled and nothing written.
-            SetModeler? modeler = parse.GetValue(models)
-                ? new SetModeler(book, new RiseOptions
+            return ItemCommand(parse.GetValue(json), () => CookItems(parse.GetValue(path)!, dir, parse.GetValue(pack),
+                new GenerateOptions(parse.GetValue(count), parse.GetValue(seed)!, RecipeId: parse.GetValue(recipe),
+                    MaxRerollsPerAsset: parse.GetValue(maxRerolls), EnforceUniqueDna: !parse.GetValue(unlimited), Parallelism: threads),
+                parse.GetValue(id), parse.GetValue(rates), parse.GetValue(models) ? new RiseOptions
                 {
-                    VoxelSize = (float)parse.GetValue(voxelSize),
-                    Pivot = ModelTokens.PivotOf(parse.GetValue(pivot)!),
-                    Format = ModelTokens.FormatOf(parse.GetValue(modelFormat)!),
-                })
-                : null;
-
-            if (modeler is not null) RequireNewModelFiles(dir, modeler, opts.Count);
-
-            using var set = Generator.Generate(book, opts);
-            SetWriter.Write(set, dir, parse.GetValue(pack), modeler, parallelism: threads);
-            Console.WriteLine($"Generated {set.Assets.Count} → {dir}");
-            if (modeler is not null && SetWriter.ReadExisting(dir, threads, needDnas: false).Models is { } made) PrintModelsMade(made, 1);
-            return 0;
+                    VoxelSize = (float)parse.GetValue(voxelSize), Pivot = ModelTokens.PivotOf(parse.GetValue(pivot)!),
+                    Format = ModelTokens.FormatOf(parse.GetValue(modelFormat)!)
+                } : null, parse.GetValue(json)));
         });
         return cmd;
     }
-
-    /// <summary>Refuses existing Set-owned paths while allowing unrelated Kitchen files.</summary>
-    private static void RequireNewSetDirectory(string directory, bool pack)
-    {
-        foreach (string name in new[] { SetLayout.ManifestFile, SetIndex.FileName })
-        {
-            string path = Path.Combine(directory, name);
-            if (File.Exists(path) || Directory.Exists(path)) throw SetCollision(directory, path);
-        }
-        foreach (string name in SetLayout.Directories)
-        {
-            string path = Path.Combine(directory, name);
-            if (File.Exists(path) || (Directory.Exists(path) && Directory.EnumerateFileSystemEntries(path).Any()))
-                throw SetCollision(directory, path);
-        }
-        if (pack)
-        {
-            string path = SetLayout.PackedPath(directory);
-            if (File.Exists(path) || Directory.Exists(path)) throw SetCollision(directory, path);
-        }
-    }
-
-    /// <summary>Protects only numbered model targets this run can write; other models are borrowed workspace data.</summary>
-    private static void RequireNewModelFiles(string directory, IAssetModeler modeler, int count)
-    {
-        string models = Path.Combine(directory, SetLayout.ModelsDir);
-        if (File.Exists(models)) throw SetCollision(directory, models);
-        if (!Directory.Exists(models)) return;
-        foreach (string path in Directory.EnumerateFileSystemEntries(models).Order(StringComparer.Ordinal))
-        {
-            string stem = Path.GetFileNameWithoutExtension(path);
-            if (!int.TryParse(stem, NumberStyles.None, CultureInfo.InvariantCulture, out int number)
-                || number < 1 || number > count || stem != SetLayout.Stem(number)) continue;
-            foreach (string name in modeler.FileNames(stem))
-            {
-                string target = Path.Combine(models, name);
-                if (File.Exists(target) || Directory.Exists(target)) throw SetCollision(directory, target);
-            }
-        }
-    }
-
-    /// <summary>Names the occupied path and the deliberate alternatives to replacing an existing Set.</summary>
-    private static InvalidOperationException SetCollision(string directory, string path) => new(
-        $"'{directory}' already contains Set output at '{path}'. Use extend to grow that Set, or choose a fresh output folder.");
 
     /// <summary>Creates extension with the recorded model settings and already-met-target no-op policy.</summary>
     private static Command Extend()
@@ -1050,45 +1073,18 @@ public static partial class CommandFactory
                 + "as generate --pack does.",
         };
         var maxRerolls = MaxRerollsOption();
-        var cmd = new Command("extend", "Grow an existing Set to a new total asset count, using the same CookBook.") { path, dir, to, seed, unlimited, pack, maxRerolls };
+        var native = NativeOption();
+        var rates = RatesOption();
+        var json = JsonOption();
+        var destination = new Option<string?>("--out") { Description = "New Set directory, required when adding items. The original stays unchanged." };
+        var cmd = new Command("extend", "Grow an existing Set to a new total asset count, using the same CookBook.")
+            { path, dir, to, seed, unlimited, pack, maxRerolls, native, destination, rates, json };
         cmd.SetAction(parse =>
         {
             var threads = ResolveThreads(parse);
-            using var book = CookBookArchive.Read(parse.GetValue(path)!, threads);
-            string setDir = parse.GetValue(dir)!;
-            int target = parse.GetValue(to);
-
-            var existing = SetWriter.ReadExisting(setDir, threads, needDnas: !parse.GetValue(unlimited));
-
-            int have = existing.NextNumber - 1;
-            // Check before subtracting: an already-met extreme negative target must not wrap into
-            // positive work. A run that adds nothing mixes nothing, so no provenance warning is needed.
-            if (target <= have) { Console.WriteLine($"Already at {Num(have)}."); return 0; }
-            int need = target - have;
-
-            // A warning, to stderr, and never a refusal: re-cooking a deliberately edited book is a
-            // legitimate thing to want, and the author is the one who knows. Core owns the wording so
-            // a GUI says the identical thing, and owns the "a null on either side means cannot tell"
-            // rule so neither front-end has to get it right twice.
-            if (SetProvenance.Warning(existing.CookbookSha256, book.SourceSha256) is { } warning)
-                Console.Error.WriteLine(warning);
-
-            // The Set's models are decided once, at its first cook: extend reuses the recorded
-            // options and has no model flags. A 2D-only book over a modeled Set is refused here.
-            SetModeler? modeler = existing.Models is { } recorded
-                ? new SetModeler(book, ModelTokens.OptionsOf(recorded))
-                : null;
-
-            using var more = Generator.Generate(book,
-                new GenerateOptions(need, parse.GetValue(seed)!,
-                    MaxRerollsPerAsset: parse.GetValue(maxRerolls),
-                    EnforceUniqueDna: !parse.GetValue(unlimited),
-                    Parallelism: threads),
-                existing.Dnas, existing.NextNumber);
-            SetWriter.Write(more, setDir, parse.GetValue(pack), modeler, parallelism: threads);
-            Console.WriteLine($"Extended by {need} → {target} total.");
-            if (modeler is not null && SetWriter.ReadExisting(setDir, threads, needDnas: false).Models is { } made) PrintModelsMade(made, existing.NextNumber);
-            return 0;
+            return ItemCommand(parse.GetValue(json), () => GrowItems(parse.GetValue(path)!, parse.GetValue(dir)!,
+                parse.GetValue(destination), parse.GetValue(to), parse.GetValue(seed)!, parse.GetValue(pack), parse.GetValue(rates),
+                parse.IsGiven(maxRerolls) ? parse.GetValue(maxRerolls) : null, parse.GetValue(unlimited), threads, parse.GetValue(json)));
         });
         return cmd;
     }
@@ -1119,7 +1115,7 @@ public static partial class CommandFactory
         cmd.SetAction(parse =>
         {
             var threads = ResolveThreads(parse);
-            using var book = CookBookArchive.Read(parse.GetValue(path)!, threads);
+            using var book = CookBookArchive.ReadForNativeItems(parse.GetValue(path)!, threads);
             string outPath = parse.GetValue(outp)!;
             var mode = parse.GetValue(art) == "loose" ? MenuArtMode.Loose : MenuArtMode.Atlas;
 

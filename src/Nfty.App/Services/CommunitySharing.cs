@@ -72,6 +72,8 @@ public sealed class GitHubShareBackend : IShareBackend
         _tempRoot = tempRoot ?? Path.GetTempPath();
     }
 
+    internal void RequireSubmissions() => _endpoints.RequireSubmissions();
+
     private GitHubShareClient Client() => _account.Client() ?? throw new CommunityException(ShareRules.NotConnected);
 
     /// <summary>The account as the calls that do not read its age need it: id and login.</summary>
@@ -85,6 +87,8 @@ public sealed class GitHubShareBackend : IShareBackend
     public async Task<ShareResult> ShareAsync(ShareRequest request, IReadOnlyCollection<string> protectedTags, IProgress<ShareProgress>? progress,
         CancellationToken ct)
     {
+        await ShareRules.RequireRequestAsync(request, ct).ConfigureAwait(false);
+        RequireSubmissions();
         var client = Client();
         // The share run checks the account's age, so it reads the whole account rather than the cached id.
         var user = await client.GetViewerAsync(ct).ConfigureAwait(false);
@@ -196,6 +200,8 @@ public sealed class CommunitySharing : ICommunitySharing
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            await ShareRules.RequireRequestAsync(request, ct).ConfigureAwait(false);
+            if (_backend is GitHubShareBackend github) github.RequireSubmissions();
             long owner = await _account.EnsureUserIdAsync(ct).ConfigureAwait(false) ?? throw new CommunityException(ShareRules.NotConnected);
             string login = _account.Login ?? throw new CommunityException(ShareRules.NotConnected);
             // What the gallery lists for this account and what an open pull request names must survive the scan: while an update

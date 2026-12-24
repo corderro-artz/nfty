@@ -67,6 +67,8 @@ public record CookBookManifest(
     IReadOnlyList<string>? RecipeOrder = null,
     bool PartialAlpha = false) : ISchemaVersioned
 {
+    /// <summary>Optional item component authoring declarations. Never part of rolling, DNA or pixels.</summary>
+    public ItemMetadataBlock? ItemMetadata { get; init; }
     /// <summary>The largest intended supply: nine decimal digits.</summary>
     public const int MaxTargetSupply = 999_999_999;
 }

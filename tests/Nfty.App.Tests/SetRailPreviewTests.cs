@@ -37,10 +37,9 @@ public class SetRailPreviewTests
     /// <summary>A tiny cooked Set on disk, the way every other Set-browser test builds one.</summary>
     private static LoadedSet CookedSet(out string dir)
     {
-        dir = Directory.CreateTempSubdirectory().FullName;
-        using var set = Generator.Generate(CoreTestBook.Tiny(), new GenerateOptions(2, "seed1"));
-        SetWriter.Write(set, dir, pack: false);
-        return SetReader.Read(dir);
+        dir = CurrentSetFixtures.FreshDestination();
+        CurrentSetFixtures.Tiny(new GenerateOptions(2, "seed1"), dir);
+        return SetReader.ReadCurrent(dir);
     }
 
     private static void PumpUntil(Func<bool> done, int timeoutMs = 5000)
@@ -162,59 +161,35 @@ public class SetRailPreviewTests
         finally { vm.Dispose(); Directory.Delete(dir, recursive: true); }
     }
 
-    /// <summary>
-    /// WITH NO SOURCE BOOK, THE COMBINED CHANCE IS THE PRODUCT OF EVERY ROW IN THE TABLE, recipe
-    /// share included — and it says so with a <c>~</c>.
-    /// </summary>
-    /// <remarks>
-    /// This is the question a rarity table cannot answer by being read: the lock is 1 in 4 and the
-    /// bands are 1 in 3 and nothing there says what the whole asset is worth. Without the book it is
-    /// built from exactly the numbers shown above it, so a reader can check it by hand — and it
-    /// assumes the layers roll independently, which is what the tilde and the tooltip are for.
-    /// </remarks>
+    /// <summary>The saved generator event is one of eight equally likely variants, not one of the two observed items.</summary>
     [AvaloniaFact]
-    public void The_combined_chance_is_the_product_of_the_assets_traits()
+    public void The_combined_chance_uses_the_verified_generator_event_and_units()
     {
         var loaded = CookedSet(out var dir);
-        var vm = new SetBrowserViewModel(loaded);
+        using var vm = new SetBrowserViewModel(loaded);
         try
         {
-            double p = 1.0;
-            foreach (var r in vm.Shown!.Item.Rarity) p *= r.RarityPct / 100.0;
-            long expected = (long)Math.Round(1.0 / p, MidpointRounding.AwayFromZero);
-
             vm.ShowRarityOddsCommand.Execute(null);
-            Assert.Equal($"this combo ~1 in {expected:N0}", vm.CombinedText);
-            Assert.StartsWith("Estimated:", vm.CombinedTip, StringComparison.Ordinal);
-
-            // And the same number the other way up, under the same toggle as everything else.
+            Assert.Equal("this combo 1 in 8", vm.CombinedText);
+            Assert.Contains("Verified generation rate before uniqueness", vm.CombinedTip);
             vm.ShowRarityPercentCommand.Execute(null);
-            Assert.StartsWith("this combo ~", vm.CombinedText, StringComparison.Ordinal);
-            Assert.EndsWith("%", vm.CombinedText, StringComparison.Ordinal);
+            Assert.Equal("this combo 12.5%", vm.CombinedText);
         }
         finally { vm.Dispose(); Directory.Delete(dir, recursive: true); }
     }
 
-    /// <summary>It is rarer than any single trait it is built from — the assertion that catches a
-    /// product computed the wrong way up, which would otherwise look plausible.</summary>
+    /// <summary>Observed trait frequencies are Set-specific and must not be substituted for the generator event.</summary>
     [AvaloniaFact]
-    public void The_whole_asset_is_rarer_than_its_rarest_trait()
+    public void A_two_item_observation_cannot_change_the_one_in_eight_generation_rate()
     {
         var loaded = CookedSet(out var dir);
-        var vm = new SetBrowserViewModel(loaded);
+        using var vm = new SetBrowserViewModel(loaded);
         try
         {
             vm.ShowRarityOddsCommand.Execute(null);
-            var rarest = vm.Shown!.Item.Rarity.Where(r => r.RarityPct > 0)
-                .OrderBy(r => r.RarityPct).First();
-
-            long combined = long.Parse(
-                vm.CombinedText.Replace("this combo ~1 in ", "", StringComparison.Ordinal)
-                  .Replace(",", "", StringComparison.Ordinal),
-                System.Globalization.CultureInfo.InvariantCulture);
-
-            Assert.True(combined >= Math.Round(100.0 / rarest.RarityPct),
-                $"the whole asset ({combined}) came out commoner than its rarest trait");
+            Assert.Contains(vm.Shown!.Item.Rarity, r => r.RarityPct == 50);
+            Assert.Equal("this combo 1 in 8", vm.CombinedText);
+            Assert.Contains("observed frequencies and game rates are separate", vm.CombinedTip);
         }
         finally { vm.Dispose(); Directory.Delete(dir, recursive: true); }
     }

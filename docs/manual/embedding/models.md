@@ -17,7 +17,10 @@ references `Nfty.Core`; nothing references it back. The code below comes from
   right layer's color. For one flat picture, leave both `null`.
 - `ModelWriter.Write` returns `ModelFile`s (name and bytes) and writes nothing; you choose where they
   go. glTF with a `.bin` returns two files. `RiseOptions` sets format, pivot and voxel size.
-- To model a whole Set as it is written, give `SetWriter.Write` a `Nfty.Model.SetModeler`.
+- To model a whole current Set, pass a factory to `SetWriter.CookCurrent`:
+  `modelerFactory: (book, _) => new SetModeler(book, options)`. The factory receives
+  a verified held saved-source graph. Extension uses the original model configuration
+  through `ModelTokens.OptionsOf(recorded)` and the held matching book.
 - `GltfReader` reads back nfty's own glTF subset only and reports anything else as
   `UnsupportedModelException`.
 

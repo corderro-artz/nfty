@@ -95,7 +95,7 @@ public static class ViewerOpener
     {
         if (Directory.Exists(path))
         {
-            if (SetReader.IsSetFolder(path)) return await OpenSetAsync(path, dialogs, ct, bookCandidates);
+            if (File.Exists(Path.Combine(path, SetLayout.ManifestFile))) return await OpenSetAsync(path, dialogs, ct, bookCandidates);
             if (MarketplaceBundle.IsBundle(path)) return await OpenBundleAsync(path, dialogs, ct);
             await dialogs.ShowErrorAsync("Could not open", $"“{path}” is a folder, but not a cooked Set.");
             return null;
@@ -199,13 +199,21 @@ public static class ViewerOpener
         CancellationToken ct, Func<IEnumerable<string>>? bookCandidates)
     {
         var set = await BusyViewModel.RunAsync(dialogs, "Opening Set", "Reading the Set…",
-            (busy, token) => SetReader.ReadAsync(path, token, progress: busy.Counting("assets")), cancellable: true);
+            (busy, token) => SetReader.ReadCurrentAsync(path, token), cancellable: true);
         ct.ThrowIfCancellationRequested();
         return Gallery(GalleryBuilder.ForSet(set, null, bookCandidates));
     }
 
     /// <summary>Shows what the sealed file is, asks for its passphrase, and asks again while it is
     /// wrong. Canceling the card opens nothing.</summary>
+    internal static async Task<GallerySubject> OpenNativeCritiqueAsync(string path, string passphrase,
+        Nfty.Core.Publish.Profiles.PublicTarget target, IDialogService dialogs)
+    {
+        var view = await BusyViewModel.RunAsync(dialogs, "Opening public critique", "Verifying display files.",
+            (_, _) => Task.Run(() => SealedSetReader.OpenNativePublic(path, passphrase, target)));
+        return new GallerySubject(GalleryBuilder.ForCritique(view));
+    }
+
     private static async Task<ViewerSubject?> OpenSealedAsync(string path, IDialogService dialogs,
         Func<IEnumerable<string>>? bookCandidates)
     {
@@ -217,6 +225,8 @@ public static class ViewerOpener
             if (string.IsNullOrEmpty(passphrase)) return null;
             try
             {
+                if (prompt.Payload?.Target is {} target)
+                    return await OpenNativeCritiqueAsync(path, passphrase, target, dialogs);
                 var set = await BusyViewModel.RunAsync(dialogs, "Opening sealed export", "Decrypting…",
                     (_, _) => Task.Run(() => SealedSetReader.Open(path, passphrase)));
                 return Gallery(GalleryBuilder.ForSet(set, null, bookCandidates));

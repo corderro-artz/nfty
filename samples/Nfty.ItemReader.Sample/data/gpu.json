@@ -1,0 +1,209 @@
+{
+  "setNumber": 2,
+  "recipe": "gpu",
+  "dna": "e4e66d75df713af329bd6f7ca93e4cbc99e8ef94f41d84f2dc1356185383392f",
+  "seed": "native-event-v1",
+  "rarity": [
+    {
+      "trait_type": "Type",
+      "value": "GPU",
+      "rarityPct": 25
+    },
+    {
+      "trait_type": "Cooler",
+      "value": "Long",
+      "rarityPct": 20
+    },
+    {
+      "trait_type": "Badge",
+      "value": "None",
+      "rarityPct": 5
+    }
+  ],
+  "layers": [
+    {
+      "layer": "cooler",
+      "kind": "custom",
+      "model": null,
+      "h": null,
+      "s": null,
+      "hueQuantize": 0,
+      "satQuantize": 0
+    }
+  ],
+  "absentLayers": [
+    "Badge"
+  ],
+  "format": 1,
+  "setId": "test:clockout",
+  "name": "Clockout #2",
+  "displayPrefix": "Clockout",
+  "description": "Modular PC parts",
+  "bookDigest": "b4ef761b2c568926f3fc494b36650faf8e65ee94cbed7481fc8a033dcbef34ce",
+  "generatorVersion": "nfty/1.0",
+  "selection": [
+    {
+      "ingredientId": "cooler",
+      "variantId": "long",
+      "exactH": null,
+      "exactS": null
+    },
+    {
+      "ingredientId": "badge",
+      "variantId": null,
+      "exactH": null,
+      "exactS": null
+    }
+  ],
+  "canvas": {
+    "width": 64,
+    "height": 32
+  },
+  "visualTraits": [
+    {
+      "trait_type": "Type",
+      "value": "GPU"
+    },
+    {
+      "trait_type": "Cooler",
+      "value": "Long"
+    },
+    {
+      "trait_type": "Badge",
+      "value": "None"
+    }
+  ],
+  "item": {
+    "key": {
+      "family": "clockout:gpu",
+      "revision": 1,
+      "componentDigest": "e56b6225f6a5e71b9863bdaafe718481d8066798c9108eeaaa661525b8866342"
+    },
+    "components": {
+      "game:item": {
+        "version": 1,
+        "value": {
+          "tier": "Common"
+        }
+      },
+      "pc:gpu": {
+        "version": 1,
+        "value": {
+          "boardW": 115,
+          "fans": 3,
+          "lengthMm": 285,
+          "memoryGB": 8
+        }
+      }
+    },
+    "schemas": {
+      "game:item": {
+        "version": 1,
+        "fields": {
+          "tier": {
+            "type": "string",
+            "required": true,
+            "public": true
+          },
+          "badge": {
+            "type": "string",
+            "required": false,
+            "public": false
+          }
+        }
+      },
+      "pc:gpu": {
+        "version": 1,
+        "fields": {
+          "fans": {
+            "type": "int",
+            "min": 1,
+            "max": 8,
+            "required": true,
+            "public": false
+          },
+          "lengthMm": {
+            "type": "int",
+            "min": 1,
+            "unit": "mm",
+            "required": true,
+            "public": false
+          },
+          "boardW": {
+            "type": "int",
+            "min": 1,
+            "unit": "W",
+            "required": true,
+            "public": false
+          },
+          "memoryGB": {
+            "type": "int",
+            "min": 1,
+            "unit": "GB",
+            "required": true,
+            "public": true
+          }
+        }
+      }
+    },
+    "traits": [
+      {
+        "name": "Tier",
+        "path": "/game:item/tier",
+        "required": true
+      },
+      {
+        "name": "VRAM (GB)",
+        "path": "/pc:gpu/memoryGB",
+        "required": true
+      }
+    ]
+  },
+  "resources": [
+    {
+      "path": "images/0002.png",
+      "sha256": "1acad8691c3441c16c0389ac4bd980d9a7556ff872f12c6326883cea6273664a"
+    },
+    {
+      "path": "models/0002.glb",
+      "sha256": "2d99d076e803906723d91e75dd13360610af0c411d66ca012cc5a30c5e9d4b33"
+    }
+  ],
+  "policy": {
+    "algorithmVersion": 1,
+    "enumerationBudget": 1000000,
+    "uniqueDna": false,
+    "recipeMode": "weightedBook"
+  },
+  "dropRates": {
+    "format": 1,
+    "generation": {
+      "recipeMode": "weightedBook",
+      "uniqueDna": false,
+      "certainty": "exact",
+      "probability": 0.0625,
+      "event": "recipeVariantsAndOmissions",
+      "scope": "legalDrawBeforeUniqueness"
+    },
+    "observed": {
+      "setId": "test:clockout",
+      "count": 1,
+      "setSize": 20,
+      "event": "recipeVariantsAndOmissions",
+      "frequency": 0.05
+    },
+    "game": [
+      {
+        "event": "pinnedDefinition",
+        "certainty": "exact",
+        "probability": 0.05,
+        "poolId": "fixture:parts",
+        "poolRevision": 1,
+        "eligibility": "standard",
+        "draws": 1,
+        "replacement": true,
+        "pity": "none"
+      }
+    ]
+  }
+}

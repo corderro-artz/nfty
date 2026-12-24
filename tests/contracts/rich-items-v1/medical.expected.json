@@ -1,0 +1,38 @@
+{
+  "family": "loot:trauma-kit",
+  "revision": 1,
+  "recipe": "afak",
+  "catalogId": "nfty:afak:trauma-kit-111:000055",
+  "components": {
+    "loot:medical": {
+      "version": 1,
+      "value": {
+        "healHP": 80,
+        "useTimeSeconds": 4.5
+      }
+    },
+    "loot:inventory": {
+      "version": 1,
+      "value": {
+        "width": 2,
+        "height": 1,
+        "baseSellCoins": 120,
+        "lootOnly": true
+      }
+    },
+    "loot:pouch": {
+      "version": 1,
+      "value": {
+        "closure": "Zip pulls"
+      }
+    }
+  },
+  "visualClosureRows": 1,
+  "publicForbidden": [
+    "healHP",
+    "useTimeSeconds",
+    "baseSellCoins",
+    "lootOnly",
+    "catalogId"
+  ]
+}

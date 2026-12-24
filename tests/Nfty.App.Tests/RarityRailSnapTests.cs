@@ -72,10 +72,9 @@ public class RarityRailSnapTests
             Recipes = [recipe],
         };
 
-        dir = Directory.CreateTempSubdirectory().FullName;
-        using var set = Generator.Generate(book, new GenerateOptions(2, "seed1"));
-        SetWriter.Write(set, dir, pack: false);
-        return SetReader.Read(dir);
+        dir = CurrentSetFixtures.FreshDestination();
+        CurrentSetFixtures.Cook(book, new GenerateOptions(2, "seed1"), dir);
+        return SetReader.ReadCurrent(dir);
     }
 
     /// <summary>Renders the browser with an asset selected, at a stated page size.</summary>

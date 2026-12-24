@@ -66,72 +66,77 @@ public class SetOutputRobustnessTests
         Assert.Empty(Validator.Validate(book));
     }
 
-    private static string WriteSetWithItem(string itemJson)
+    private static string RealSet(Wave3SliceHarness h)
     {
-        var dir = Directory.CreateTempSubdirectory().FullName;
-        Directory.CreateDirectory(Path.Combine(dir, "nfty"));
-        File.WriteAllText(Path.Combine(dir, "nfty", "0001.json"), itemJson);
+        string dir=h.PathTo("working");
+        using var book=Book(Ing("l","Background","Day","Night"));
+        CurrentSetFixture.Cook(book,new GenerateOptions(2,"source",EnforceUniqueDna:false),dir);
         return dir;
     }
 
-    /// <summary>
-    /// extend re-reads every nfty/NNNN.json to learn which DNA already exist. A missing field used
-    /// to surface as KeyNotFoundException — "The given key was not present in the dictionary" — and
-    /// ErrorReport prints exactly that, so the user extending their collection learned nothing about
-    /// which file was bad or why. SiblingOf, forty lines away in the same file, already did this
-    /// properly with CorruptSetException.
-    /// </summary>
-    [Fact]
-    public void Extend_names_the_file_when_an_item_has_no_dna()
+    [Theory]
+    [InlineData("dna",false)]
+    [InlineData("setNumber",false)]
+    [InlineData("not-json",false)]
+    [InlineData("dna",true)]
+    [InlineData("setNumber",true)]
+    public async Task The_reader_names_the_member_and_known_missing_field_without_logging_private_content(string defect,bool useAsync)
     {
-        var dir = WriteSetWithItem("""{"setNumber":1}""");
+        using var h=new Wave3SliceHarness(); string dir=RealSet(h);
+        string path=Path.Combine(dir,"nfty","0001.json"); const string canary="PRIVATE-CANARY";
+        if(defect=="not-json") File.WriteAllText(path,"{"+canary);
+        else {
+            var row=System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+            Assert.True(row.Remove(defect)); row["description"]=canary;
+            File.WriteAllText(path,row.ToJsonString());
+        }
+        var ex=useAsync ? await Assert.ThrowsAsync<InvalidDataException>(()=>SetReader.SummarizeCurrentAsync(dir)) :
+            Assert.Throws<InvalidDataException>(()=>SetReader.SummarizeCurrent(dir));
+        Assert.Contains("nfty/0001.json",ex.Message);
+        if(defect!="not-json") Assert.Contains(defect,ex.Message,StringComparison.Ordinal);
+        Assert.DoesNotContain(canary,ex.ToString(),StringComparison.Ordinal);
+    }
 
-        var ex = Assert.Throws<CorruptSetException>(() => SetWriter.ReadExisting(dir));
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Renumbering_a_single_input_cannot_expose_a_private_directory_or_be_accepted_as_the_missing_row(bool gallery)
+    {
+        using var h=new Wave3SliceHarness(); string dir=RealSet(h);
+        string local=Path.Combine(dir,"nfty");
+        File.Move(Path.Combine(local,"0001.json"),Path.Combine(local,"0007.json"));
+        var ex=gallery ? await Assert.ThrowsAsync<InvalidDataException>(()=>SetReader.ReadCurrentAsync(dir)) :
+            await Assert.ThrowsAsync<InvalidDataException>(()=>SetReader.SummarizeCurrentAsync(dir));
+        Assert.Contains("nfty/0001.json",ex.Message,StringComparison.Ordinal);
+        Assert.DoesNotContain(h.Dir,ex.ToString(),StringComparison.OrdinalIgnoreCase);
+    }
 
-        Assert.Contains("0001.json", ex.Message);
-        Assert.Contains("dna", ex.Message);
+    [Theory]
+    [InlineData("nfty", false)]
+    [InlineData("nfty", true)]
+    [InlineData("images", false)]
+    [InlineData("images", true)]
+    [InlineData("images/0001.png", false)]
+    [InlineData("images/0001.png", true)]
+    public async Task Missing_required_members_expose_only_the_canonical_logical_path(string member,bool gallery)
+    {
+        using var h=new Wave3SliceHarness();string dir=RealSet(h),original=Path.Combine(dir,member);
+        string moved=h.PathTo("private-previous-location");
+        if(Directory.Exists(original)) Directory.Move(original,moved); else File.Move(original,moved);
+        var error=gallery ? await Assert.ThrowsAsync<InvalidDataException>(()=>SetReader.ReadCurrentAsync(dir)) :
+            await Assert.ThrowsAsync<InvalidDataException>(()=>SetReader.SummarizeCurrentAsync(dir));
+        Assert.Contains(member,error.Message,StringComparison.Ordinal);
+        Assert.DoesNotContain(h.Dir,error.ToString(),StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public void Extend_names_the_file_when_an_item_has_no_set_number()
+    public void A_well_formed_set_recovers_its_real_ordered_DNAs_and_next_issued_number()
     {
-        var dir = WriteSetWithItem("""{"dna":"abc"}""");
-
-        var ex = Assert.Throws<CorruptSetException>(() => SetWriter.ReadExisting(dir));
-
-        Assert.Contains("0001.json", ex.Message);
-        Assert.Contains("setNumber", ex.Message);
-    }
-
-    [Fact]
-    public void Extend_names_the_file_when_an_item_is_not_json()
-    {
-        var dir = WriteSetWithItem("{ truncated");
-
-        var ex = Assert.Throws<CorruptSetException>(() => SetWriter.ReadExisting(dir));
-
-        Assert.Contains("0001.json", ex.Message);
-    }
-
-    [Fact]
-    public async Task The_async_reader_reports_a_corrupt_item_identically()
-    {
-        var dir = WriteSetWithItem("""{"setNumber":1}""");
-
-        var ex = await Assert.ThrowsAsync<CorruptSetException>(() => SetWriter.ReadExistingAsync(dir));
-
-        Assert.Contains("dna", ex.Message);
-    }
-
-    /// <summary>A well-formed item still reads, so the guards above did not simply reject everything.</summary>
-    [Fact]
-    public void A_well_formed_item_still_reads()
-    {
-        var dir = WriteSetWithItem(JsonSerializer.Serialize(new { dna = "abc", setNumber = 7 }, Json.Options));
-
-        var existing = SetWriter.ReadExisting(dir);
-
-        Assert.Equal("abc", Assert.Single(existing.Dnas));
-        Assert.Equal(8, existing.NextNumber);
+        using var h=new Wave3SliceHarness(); string dir=RealSet(h);
+        using var set=SetReader.ReadCurrent(dir);
+        var existing=SetReader.SummarizeCurrent(dir);
+        Assert.Equal(2,existing.Dnas.Count);
+        Assert.Equal(set.Items.Select(i=>i.Dna),existing.Dnas);
+        Assert.Equal(3,existing.NextNumber);
     }
 }

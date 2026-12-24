@@ -46,7 +46,11 @@ public class CookOutputTests
         public ViewModelBase? Active { get; private set; }
         public object? Result { get; private set; }
         public event Action? Changed { add { } remove { } }
-        public Task<TResult?> ShowAsync<TResult>(ViewModelBase dialog) { Active = dialog; return Task.FromResult<TResult?>(default); }
+        public Task<TResult?> ShowAsync<TResult>(ViewModelBase dialog)
+        {
+            Active=dialog;
+            return Task.FromResult(dialog is ConfirmDialogViewModel && typeof(TResult)==typeof(bool)?(TResult?)(object)true:default);
+        }
         public void Close(object? result) { Result = result; Active = null; }
     }
 
@@ -70,12 +74,13 @@ public class CookOutputTests
         Assert.Equal(expected, CookOutputDirectory.Slug(name));
     }
 
-    private sealed class Picker(string? folder) : IFilePickerService
+    private sealed class Picker(params string[] folders) : IFilePickerService
     {
+        private readonly Queue<string> _folders=new(folders);
         public string? LastTitle { get; private set; }
         public Task<string?> OpenFileAsync(string title, params string[] extensions) => Task.FromResult<string?>(null);
         public Task<string?> SaveFileAsync(string title, string defaultExtension) => Task.FromResult<string?>(null);
-        public Task<string?> PickFolderAsync(string title) { LastTitle = title; return Task.FromResult(folder); }
+        public Task<string?> PickFolderAsync(string title) { LastTitle = title; return Task.FromResult<string?>(_folders.Dequeue()); }
     }
 
     [AvaloniaFact]
@@ -85,12 +90,14 @@ public class CookOutputTests
         try
         {
             var desktop = Directory.CreateDirectory(Path.Combine(temporary.FullName, "Desktop"));
-            var note = Path.Combine(desktop.FullName, "personal-note.txt");
+            var occupied=Directory.CreateDirectory(Path.Combine(desktop.FullName,"items"));
+            var note = Path.Combine(occupied.FullName,"personal-note.txt");
             await File.WriteAllTextAsync(note, "Keep this unrelated file exactly as it is.");
             var original = await File.ReadAllBytesAsync(note);
             using var book = CoreTestBook.Tiny();
+            using var saved=new CurrentSetFixtures.SavedSource(book);
             var dialogs = new FakeDialogs();
-            var vm = new CookDialogViewModel(book, new Picker(desktop.FullName), new NoopFolderRevealer(), dialogs)
+            var vm = new CookDialogViewModel(book, new Picker(desktop.FullName), new NoopFolderRevealer(), dialogs,sourcePath:saved.FileName)
                 { Count = 1, Seed = "output-refusal" };
             Assert.False(vm.NameFolderAfterCookBook);
 
@@ -98,13 +105,13 @@ public class CookOutputTests
 
             Assert.False(vm.IsDone);
             var error = Assert.IsType<ErrorDialogViewModel>(dialogs.Active);
-            Assert.Contains("not empty", error.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("folder", error.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("already exists",error.Message,StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("did not expect", error.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("Name after CookBook", error.Message, StringComparison.Ordinal);
+            Assert.Contains("parent",error.Message,StringComparison.OrdinalIgnoreCase);
             CaptureRefusal(error);
             Assert.Equal(original, await File.ReadAllBytesAsync(note));
-            Assert.Equal(["personal-note.txt"], Directory.EnumerateFileSystemEntries(desktop.FullName).Select(Path.GetFileName));
+            Assert.Equal(["items"],Directory.EnumerateFileSystemEntries(desktop.FullName).Select(Path.GetFileName));
+            Assert.Equal(["personal-note.txt"],Directory.EnumerateFileSystemEntries(occupied.FullName).Select(Path.GetFileName));
         }
         finally { temporary.Delete(true); }
     }
@@ -118,9 +125,10 @@ public class CookOutputTests
             var note = Path.Combine(temporary.FullName, "personal-note.txt");
             File.WriteAllText(note, "untouched");
             using var book = NamedBook("Chests Demo");
-            var picker = new Picker(temporary.FullName);
+            using var saved=new CurrentSetFixtures.SavedSource(book);
+            var picker = new Picker(temporary.FullName,Path.Combine(temporary.FullName,"chests-demo"),temporary.FullName);
             var dialogs = new RecordingDialogs();
-            CookDialogViewModel Vm(string seed) => new(book, picker, new NoopFolderRevealer(), dialogs)
+            CookDialogViewModel Vm(string seed) => new(book, picker, new NoopFolderRevealer(), dialogs,sourcePath:saved.FileName)
                 { Count = 1, Seed = seed, NameFolderAfterCookBook = true, Pack = true };
             var first = Vm("first");
             await first.CookCommand.ExecuteAsync(null);
@@ -129,7 +137,7 @@ public class CookOutputTests
             var child = Path.Combine(temporary.FullName, "chests-demo");
             Assert.Equal(child, first.OutputPath);
             Assert.Contains("parent", picker.LastTitle!, StringComparison.OrdinalIgnoreCase);
-            Assert.True(File.Exists(Path.Combine(child, "chests-demo.set")));
+            Assert.True(File.Exists(child+".set"));using(var packed=SetReader.ReadCurrent(child+".set"))Assert.Single(packed.Items);
             Assert.False(File.Exists(Path.Combine(temporary.FullName, SetLayout.ManifestFile)));
             var originalImage = File.ReadAllBytes(Path.Combine(child, "images", "0001.png"));
             first.OpenSetCommand.Execute(null);
@@ -139,12 +147,15 @@ public class CookOutputTests
             await second.CookCommand.ExecuteAsync(null);
             Assert.True(second.IsDone);
             Assert.True(second.IsExtending);
-            using var written = SetReader.Read(child);
+            Assert.Equal(child+"-extended",second.OutputPath);
+            using var original=SetReader.ReadCurrent(child);Assert.Single(original.Items);
+            using var written = SetReader.ReadCurrent(second.OutputPath!);
+            using var packedCopy=SetReader.ReadCurrent(second.OutputPath!+".set");Assert.Equal(2,packedCopy.Items.Count);
             Assert.Equal(2, written.Items.Count);
             Assert.Equal(2, written.Items.Select(i => i.Dna).Distinct(StringComparer.Ordinal).Count());
             Assert.Equal(originalImage, File.ReadAllBytes(Path.Combine(child, "images", "0001.png")));
             Assert.Equal("untouched", File.ReadAllText(note));
-            Assert.Equal(["chests-demo", "personal-note.txt"], Directory.EnumerateFileSystemEntries(temporary.FullName)
+            Assert.Equal(["chests-demo","chests-demo-extended","chests-demo-extended.set","chests-demo.set","personal-note.txt"],Directory.EnumerateFileSystemEntries(temporary.FullName)
                 .Select(Path.GetFileName).Order(StringComparer.Ordinal));
         }
         finally { temporary.Delete(true); }
@@ -160,6 +171,7 @@ public class CookOutputTests
         try
         {
             using var book = NamedBook("Chests Demo");
+            using var saved=new CurrentSetFixtures.SavedSource(book);
             var child = Path.Combine(temporary.FullName, "chests-demo");
             if (collision == "file") File.WriteAllText(child, "untouched");
             else
@@ -170,12 +182,13 @@ public class CookOutputTests
             var before = Directory.GetFiles(temporary.FullName, "*", SearchOption.AllDirectories)
                 .ToDictionary(p => p, File.ReadAllText, StringComparer.Ordinal);
             var dialogs = new FakeDialogs();
-            var vm = new CookDialogViewModel(book, new Picker(temporary.FullName), new NoopFolderRevealer(), dialogs)
+            var vm = new CookDialogViewModel(book, new Picker(temporary.FullName), new NoopFolderRevealer(), dialogs,sourcePath:saved.FileName)
                 { Count = 1, NameFolderAfterCookBook = true };
             await vm.CookCommand.ExecuteAsync(null);
             Assert.False(vm.IsDone);
             var error = Assert.IsType<ErrorDialogViewModel>(dialogs.Active);
             Assert.Contains("chests-demo", error.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain(temporary.FullName,error.Message,StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("did not expect", error.Message, StringComparison.OrdinalIgnoreCase);
             var after = Directory.GetFiles(temporary.FullName, "*", SearchOption.AllDirectories);
             Assert.Equal(before.Keys.Order(StringComparer.Ordinal), after.Order(StringComparer.Ordinal));
@@ -196,8 +209,9 @@ public class CookOutputTests
             try { Directory.CreateSymbolicLink(child, outside.FullName); }
             catch (Exception ex) when (CannotCreateLink(ex)) { Assert.Skip("This host does not permit creating a test directory symbolic link."); }
             using var book = CoreTestBook.Tiny();
+            using var saved=new CurrentSetFixtures.SavedSource(book);
             var dialogs = new FakeDialogs();
-            var vm = new CookDialogViewModel(book, new Picker(parent.FullName), new NoopFolderRevealer(), dialogs)
+            var vm = new CookDialogViewModel(book, new Picker(parent.FullName), new NoopFolderRevealer(), dialogs,sourcePath:saved.FileName)
                 { Count = 1, NameFolderAfterCookBook = true };
             await vm.CookCommand.ExecuteAsync(null);
             Assert.False(vm.IsDone);
@@ -214,9 +228,11 @@ public class CookOutputTests
         try
         {
             using var book = CoreTestBook.Tiny();
-            var output = Path.Combine(temporary.FullName, "set");
-            var dialogs = new FakeDialogs();
-            CookDialogViewModel Vm() => new(book, new Picker(output), new NoopFolderRevealer(), dialogs) { Count = 1 };
+            using var saved=new CurrentSetFixtures.SavedSource(book);
+            var output=Path.Combine(temporary.FullName,"items");
+            var dialogs=new RecordingDialogs();
+            var picks=new Picker(temporary.FullName,output,temporary.FullName);
+            CookDialogViewModel Vm()=>new(book,picks,new NoopFolderRevealer(),dialogs,sourcePath:saved.FileName){Count=1};
             var first = Vm();
             await first.CookCommand.ExecuteAsync(null);
             Assert.True(first.IsDone);
@@ -255,8 +271,9 @@ public class CookOutputTests
         try
         {
             using var book = CoreTestBook.Tiny();
+            using var saved=new CurrentSetFixtures.SavedSource(book);
             var picker = new DelayedPicker();
-            var vm = new CookDialogViewModel(book, picker, new NoopFolderRevealer(), new FakeDialogs())
+            var vm = new CookDialogViewModel(book, picker, new NoopFolderRevealer(), new FakeDialogs(),sourcePath:saved.FileName)
                 { Count = 1, NameFolderAfterCookBook = true };
             var run = vm.CookCommand.ExecuteAsync(null);
             await picker.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -279,8 +296,9 @@ public class CookOutputTests
         try
         {
             using var book = CoreTestBook.Tiny();
+            using var saved=new CurrentSetFixtures.SavedSource(book);
             var picker = new DelayedPicker();
-            var vm = new CookDialogViewModel(book, picker, new NoopFolderRevealer(), new FakeDialogs())
+            var vm = new CookDialogViewModel(book, picker, new NoopFolderRevealer(), new FakeDialogs(),sourcePath:saved.FileName)
                 { Count = 1, NameFolderAfterCookBook = true };
             var run = vm.CookCommand.ExecuteAsync(null);
             await picker.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -301,8 +319,9 @@ public class CookOutputTests
         try
         {
             using var book = CoreTestBook.Tiny();
+            using var saved=new CurrentSetFixtures.SavedSource(book);
             var dialogs = new FakeDialogs();
-            var vm = new CookDialogViewModel(book, new Picker(temporary.FullName), new NoopFolderRevealer(), dialogs)
+            var vm = new CookDialogViewModel(book, new Picker(temporary.FullName), new NoopFolderRevealer(), dialogs,sourcePath:saved.FileName)
                 { Count = 9, NameFolderAfterCookBook = true };
             await vm.CookCommand.ExecuteAsync(null);
             Assert.False(vm.IsDone);

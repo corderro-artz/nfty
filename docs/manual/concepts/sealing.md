@@ -32,8 +32,7 @@ is a lock on a door, not a wall**, and the person with the key is already standi
 **It does not stop a screenshot.** Nothing does.
 
 **It does not hide that the collection exists.** The name, the asset count and the note sit outside
-the encryption on purpose -- see above. The art, the traits, the rarity and the DNA are all inside
-it.
+the encryption on purpose -- see above. The current critique payload contains only approved public display media and traits. Private rarity snapshots, DNA, seed and game data are not included. Historical seals used a different encrypted Set payload.
 
 ## So what is it for
 

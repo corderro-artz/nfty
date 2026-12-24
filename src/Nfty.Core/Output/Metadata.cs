@@ -1,4 +1,18 @@
+using Nfty.Core.Items;
+using Nfty.Core.Model;
+using Nfty.Core.Stats;
+using System.Text.Json.Serialization;
+
 namespace Nfty.Core.Output;
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record NativeRun(int Start, int Count, string Seed, int MaxRerollsPerAsset, GenerationRatePolicy Policy,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? GameRatesDigest = null);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record NativeLineage(int Format, int SelectionVersion, IReadOnlyList<NativeRun> Runs);
+
+internal sealed record NativeResource(string Path, string Sha256);
 
 /// <summary>One OpenSea trait. The property name is <c>Trait_type</c> because the published JSON
 /// key is <c>trait_type</c>, which the shared serializer options map to.</summary>
@@ -37,7 +51,13 @@ public record OpenSeaMetadata(
 /// <param name="ExactS">The unrounded rolled saturation; see <paramref name="ExactH"/>.</param>
 public record LayerColor(string Layer, string Kind, string? Model, double? H, double? S,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] double? ExactH = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] double? ExactS = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] double? ExactS = null)
+{
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal int? HueQuantize { get; init; }
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal int? SatQuantize { get; init; }
+}
 
 /// <summary>
 /// Rich nfty-specific per-item metadata. Written to <c>nfty/NNNN.json</c> alongside the
@@ -57,7 +77,40 @@ public record NftyMetadata(
     string Seed,
     IReadOnlyList<RarityAttribute> Rarity,
     IReadOnlyList<LayerColor> Layers,
-    IReadOnlyList<string>? AbsentLayers = null);
+    IReadOnlyList<string>? AbsentLayers = null)
+{
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal int? Format { get; init; }
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? SetId { get; init; }
+    /// <summary>Immutable address issued on the first current cook; extensions keep it. Not an additional wire property.</summary>
+    [JsonIgnore]
+    public string? SourceSetId => SetId;
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? Name { get; init; }
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? DisplayPrefix { get; init; }
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? Description { get; init; }
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? BookDigest { get; init; }
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? GeneratorVersion { get; init; }
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal IReadOnlyList<ExactLayerSelection>? Selection { get; init; }
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal Dimensions? Canvas { get; init; }
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal IReadOnlyList<MetadataAttribute>? VisualTraits { get; init; }
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal ResolvedItemComponents? Item { get; init; }
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal IReadOnlyList<NativeResource>? Resources { get; init; }
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal GenerationRatePolicy? Policy { get; init; }
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal NativeDropRates? DropRates { get; init; }
+}
 
 /// <summary>How many assets one recipe produced.</summary>
 /// <param name="Recipe">The recipe's <b>id</b> — what <c>--recipe</c> takes, and what the
@@ -146,6 +199,23 @@ public record SetManifest(
         Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyDictionary<string, string>? Canvases = null)
 {
+    /// <summary>Required working Set contract version. Never infer a version for an older file.</summary>
+    [System.Text.Json.Serialization.JsonRequired]
+    public int Format { get; init; } = NativeSetContract.Format;
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal int? ItemFormat { get; init; }
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? SetId { get; init; }
+    /// <summary>Immutable address issued on the first current cook; extensions keep it. Not an additional wire property.</summary>
+    [JsonIgnore]
+    public string? SourceSetId => SetId;
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal NativeLineage? Lineage { get; init; }
+
+    /// <summary>Required payload discriminator. Public packages are not native working Sets.</summary>
+    [System.Text.Json.Serialization.JsonRequired]
+    public string Kind { get; init; } = NativeSetContract.Kind;
+
     /// <summary>The naming this Set's per-asset files follow: <see cref="Files"/>, or the writer's own.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public SetFiles FileNaming => Files ?? SetFiles.Default;

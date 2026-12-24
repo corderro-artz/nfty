@@ -24,6 +24,18 @@ public LoadedSet();
 
 ## Properties
 
+### CookbookSearchDirectory { #p-cookbooksearchdirectory }
+
+```csharp
+public string? CookbookSearchDirectory { get; }
+```
+
+Original local directory to search for a matching saved CookBook, or null for views without a verified working source.
+
+**Remarks**
+
+Only a discovery hint. Authenticate any candidate against [`SetManifest.CookbookSha256`](Nfty.Core.Output.SetManifest.md#p-cookbooksha256); read item metadata and media only from the verified snapshot.
+
 ### Items { #p-items }
 
 ```csharp

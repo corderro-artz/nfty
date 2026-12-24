@@ -55,6 +55,14 @@ public string Id { get; set; }
 
 Stable identifier for the ingredient being built.
 
+### ItemMetadata { #p-itemmetadata }
+
+```csharp
+public ItemMetadataBlock? ItemMetadata { get; set; }
+```
+
+Authored layer block, including portable declarations for a standalone asset.
+
 ### Kind { #p-kind }
 
 ```csharp
@@ -116,6 +124,21 @@ Appends a copy of an existing variant (same weight, cloned pixels) under a new i
 **Exceptions**
 
 - `InvalidOperationException` - The source is absent, or the new id is taken.
+
+### FromLoaded(LoadedIngredient, Dimensions) { #m-fromloaded-nfty-core-formats-loadedingredient-nfty-cor-537bc1 }
+
+```csharp
+public static IngredientDraft FromLoaded(LoadedIngredient layer, Dimensions canvas);
+```
+
+Build an editable layer without rebuilding its metadata from display values. Pixel buffers are independent copies; depth and component records are immutable.
+
+**Parameters**
+
+- `layer` (`LoadedIngredient`) - Source ingredient; remains caller-owned.
+- `canvas` (`Dimensions`) - Effective recipe canvas.
+
+**Returns.** Lossless draft for a supported source.
 
 ### RemoveVariant(string) { #m-removevariant-system-string }
 

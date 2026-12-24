@@ -204,11 +204,9 @@ public class TableSortTests
     [AvaloniaFact]
     public void The_rarity_tables_headers_line_up_with_its_values()
     {
-        string dir = Directory.CreateTempSubdirectory().FullName;
-        using var set = Nfty.Core.Generation.Generator.Generate(
-            CoreTestBook.Tiny(), new Nfty.Core.Generation.GenerateOptions(2, "seed1"));
-        Nfty.Core.Output.SetWriter.Write(set, dir, pack: false);
-        var loaded = Nfty.Core.Output.SetReader.Read(dir);
+        string dir = CurrentSetFixtures.FreshDestination();
+        CurrentSetFixtures.Tiny(new Nfty.Core.Generation.GenerateOptions(2, "seed1"), dir);
+        var loaded = Nfty.Core.Output.SetReader.ReadCurrent(dir);
         var vm = new SetBrowserViewModel(loaded);
         var view = new Views.SetBrowserView { DataContext = vm };
         var window = new Window { Content = view, Width = 1180, Height = 720 };

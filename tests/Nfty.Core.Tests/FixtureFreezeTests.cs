@@ -57,6 +57,11 @@ public class FixtureFreezeTests
             ["cat.rcp"] = "a5f6fc479c45d144e58fd7b8f4a46b65ae943508ee1c9c601d8ebf0ea7a84cad",
             ["aura.igt"] = "3e4561142f7250e0206303d9b470b9d9d2ebe049bee9c85abe7664b9c76f870e",
             ["README.md"] = "1113fc148b7d50c2fe682ca70ccc19da1576e66fee848f8d7c9a92889b3fec42",
+            // Newly authored schema 4 fixtures, written once by the candidate writers.
+            ["v4/aura.igt"] = "a54e3b686cd9b2fe697711bbabc9b437368ec20440f3a34015fd5776540634e1",
+            ["v4/cat.rcp"] = "0970a2a8e591cfd3a24f335d848c0d4e653c7194da55f2851533ff986f15b981",
+            ["v4/Mixed.cbk"] = "15d6b631ac513eacb5ee6ce4aa824c6d6a29750529e1d23abb9a13946048cc19",
+            ["v4/VaporPets.cbk"] = "148930d1754d405f90a55dd5a5f68a83751e8cc3ed5e2896f63f4f986a8aee36",
             ["v3/Mixed.cbk"] = "ae5376bb502f497cd6b4191150aa5863186cf6df908a42bc8991d0e01a0e7b72",
             ["roll-baseline-chest-demo.txt"] =
                 "1041e63fdfad4e2379ca927f2b2198b84a7a47acfa264a20411564aa8619e334",

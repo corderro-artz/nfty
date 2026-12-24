@@ -1,310 +1,167 @@
-using Nfty.Core.Diagnostics;
+using System.Diagnostics;
+using System.IO.Compression;
 using Nfty.Core.Generation;
-using Nfty.Core.Model;
 using Nfty.Core.Output;
 using Nfty.Core.Publish;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
-using Xunit;
 
 namespace Nfty.Core.Tests;
 
-/// <summary>
-/// <c>set-index.txt</c> is a cache of <c>nfty/*.json</c>: preferred by <c>ReadExisting</c> only when it
-/// matches the directory exactly, ignored (never trusted) otherwise. Whatever the index does, the
-/// answer must equal the per-file walk's.
-/// </summary>
+// Cache bytes are disposable: a missing, stale or forged cache can neither suppress an
+// actual item nor admit an unverified one. The inventory is derived from the native walk.
 public class SetIndexTests
 {
-    private const string IndexName = "set-index.txt";
-
-    private static GeneratedSet MakeSet(int count, int first = 1)
+    private sealed class Rig:IDisposable
     {
-        var assets = new List<GeneratedAsset>();
-        for (var n = first; n < first + count; n++)
-        {
-            var img = new Image<Rgba32>(1, 1);
-            img[0, 0] = new Rgba32((byte)(n % 250), 10, 20, 255);
-            assets.Add(new GeneratedAsset
-            {
-                SetNumber = n, Dna = $"dna-{n:D6}", RecipeId = n % 2 == 0 ? "cat" : "dog",
-                RecipeName = n % 2 == 0 ? "Cat" : "Dog", Image = img,
-                Traits = new[] { new TraitSelection("bg", "Background", $"v{n % 3}", $"V{n % 3}") },
-                ColorRolls = new[] { new ColorRoll("bg", LayerKind.Dynamic, ColorModel.Hsv, n % 360, 0.5) },
-            });
-        }
-        return new GeneratedSet("Pets", "desc", "PT", "seed", assets);
+        internal readonly Wave3SliceHarness H=new();
+        internal string Source=>Wave3SliceHarness.RepoFile("tests","fixtures","v4","VaporPets.cbk");
+        internal string Folder=>H.PathTo("working");
+        internal string Cache=>Path.Combine(Folder,"set-index.txt");
+        internal Rig(int count)=>SetWriter.CookCurrent(Source,Wave3SliceHarness.Options(count),Folder);
+        internal Task<SetManifest> Extend(int extra,string path)=>SetWriter.ExtendCurrentAsync(Source,Folder,path,Wave3SliceHarness.Options(extra));
+        public void Dispose()=>H.Dispose();
     }
 
-    private static string Cook(DirectoryInfo root, string name, int count)
+    private static void EqualInventory(CurrentSetSummary expected,CurrentSetSummary actual)
     {
-        string dir = Path.Combine(root.FullName, name);
-        using var set = MakeSet(count);
-        SetWriter.Write(set, dir, false);
-        return dir;
+        Assert.Equal(expected.Dnas,actual.Dnas);
+        Assert.Equal(expected.NextNumber,actual.NextNumber);
+        Assert.Equal(expected.Manifest.CookbookSha256,actual.Manifest.CookbookSha256);
+        Assert.Equal(expected.Manifest.SourceSetId,actual.Manifest.SourceSetId);
     }
-
-    /// <summary>What the per-file walk says: the same Set with its index taken away.</summary>
-    private static SetWriter.ExistingSet Walked(string dir)
-    {
-        string copy = dir + "-walk";
-        if (Directory.Exists(copy)) Directory.Delete(copy, true);
-        foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
-        {
-            string to = Path.Combine(copy, Path.GetRelativePath(dir, f));
-            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-            File.Copy(f, to);
-        }
-        File.Delete(Path.Combine(copy, IndexName));
-        return SetWriter.ReadExisting(copy);
-    }
-
-    private static void AssertSame(SetWriter.ExistingSet a, SetWriter.ExistingSet b)
-    {
-        Assert.Equal(a.Dnas, b.Dnas);
-        Assert.Equal(a.NextNumber, b.NextNumber);
-        Assert.Equal(a.CookbookSha256, b.CookbookSha256);
-    }
-
     [Fact]
-    public void A_written_set_carries_an_index_and_it_answers_exactly_as_the_walk_does()
+    public async Task A_current_cache_matches_the_walk_exactly_and_is_not_needed_for_it()
     {
-        var root = Directory.CreateTempSubdirectory();
-        try
-        {
-            string dir = Cook(root, "s", 25);
-            Assert.True(File.Exists(Path.Combine(dir, IndexName)));
-            var viaIndex = SetWriter.ReadExisting(dir);
-            Assert.Equal(25, viaIndex.Dnas.Count);
-            Assert.Equal(26, viaIndex.NextNumber);
-            AssertSame(Walked(dir), viaIndex);
-        }
-        finally { root.Delete(true); }
+        using var r=new Rig(25);
+        Assert.True(await SetIndex.IsCurrentNativeAsync(r.Folder));
+        var summary=SetReader.SummarizeCurrent(r.Folder);
+        using(var actual=SetReader.ReadCurrent(r.Folder))
+            Assert.Equal(actual.Items.Select(i=>i.Dna),summary.Dnas);
+        Assert.Equal(26,summary.NextNumber);
+        Assert.Equal(Wave3SliceHarness.Digest(r.Source),summary.Manifest.CookbookSha256);
+        File.Delete(r.Cache);
+        Assert.False(await SetIndex.IsCurrentNativeAsync(r.Folder));
+        EqualInventory(summary,await SetReader.SummarizeCurrentAsync(Path.Combine(r.Folder,"set.json")));
+        Assert.Throws<NotSupportedException>(()=>((IList<string>)summary.Dnas)[0]="not-authoritative");
+        Assert.Throws<NotSupportedException>(()=>((IList<RecipeCount>)summary.Manifest.Distribution).Clear());
     }
 
-    [Fact]
-    public async Task The_async_read_agrees_with_the_sync_one()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Extension_creates_its_own_current_index_even_if_the_parent_cache_is_missing(bool remove)
     {
-        var root = Directory.CreateTempSubdirectory();
-        try
-        {
-            string dir = Cook(root, "s", 12);
-            AssertSame(SetWriter.ReadExisting(dir), await SetWriter.ReadExistingAsync(dir));
-            using var more = MakeSet(3, first: 13);
-            await SetWriter.WriteAsync(more, dir, false);
-            AssertSame(Walked(dir), await SetWriter.ReadExistingAsync(dir));
-            Assert.Equal(15, (await SetWriter.ReadExistingAsync(dir)).Dnas.Count);
-        }
-        finally { root.Delete(true); }
+        using var r=new Rig(10);
+        var before=await SetReader.SummarizeCurrentAsync(r.Folder);
+        if(remove) File.Delete(r.Cache);
+        string grown=r.H.PathTo("grown");
+        await r.Extend(5,grown);
+        var actual=await SetReader.SummarizeCurrentAsync(grown);
+        Assert.Equal(16,actual.NextNumber);
+        Assert.Equal(before.Dnas,actual.Dnas.Take(10));
+        Assert.Equal(15,actual.Dnas.Count);
+        Assert.True(await SetIndex.IsCurrentNativeAsync(grown));
+        var lines=File.ReadAllLines(Path.Combine(grown,"set-index.txt"));
+        Assert.Equal("nfty-set-index 2 "+Wave3SliceHarness.Digest(Path.Combine(grown,"set.json")),lines[0]);
+        Assert.Equal(16,lines.Length);
+        EqualInventory(before,SetReader.SummarizeCurrent(r.Folder));
     }
 
-    [Fact]
-    public void Extending_rewrites_the_index_so_it_still_matches()
+    [Theory]
+    [InlineData("add-record")]
+    [InlineData("delete-record")]
+    [InlineData("edit-record")]
+    [InlineData("corrupt-media")]
+    public async Task A_current_index_cannot_cover_up_a_damaged_inventory_even_for_count_only(string defect)
     {
-        var root = Directory.CreateTempSubdirectory();
-        try
+        using var r=new Rig(10); Assert.True(await SetIndex.IsCurrentNativeAsync(r.Folder));
+        string item=Path.Combine(r.Folder,"nfty","0004.json");
+        switch(defect)
         {
-            string dir = Cook(root, "s", 10);
-            // The regrade rewrites every existing nfty file (sizes can change), so a stale index would be refused.
-            using (var more = MakeSet(5, first: 11)) SetWriter.Write(more, dir, false);
-            var viaIndex = SetWriter.ReadExisting(dir);
-            Assert.Equal(15, viaIndex.Dnas.Count);
-            Assert.Equal(16, viaIndex.NextNumber);
-            AssertSame(Walked(dir), viaIndex);
-
-            // Prove the index is actually the path taken: it is the only way a lone DNA edit stays invisible.
-            // (Same size edit; documented limit.) Here we only assert the index file is current.
-            var lines = File.ReadAllLines(Path.Combine(dir, IndexName));
-            Assert.Equal(1 + 15, lines.Length);
-            Assert.Equal("nfty-set-index 1 15", lines[0]);
+            case "add-record": File.Copy(item,Path.Combine(r.Folder,"nfty","0099.json")); break;
+            case "delete-record": File.Delete(item); break;
+            case "edit-record": File.WriteAllText(item,"null"); break;
+            case "corrupt-media": File.AppendAllText(Path.Combine(r.Folder,"images","0004.png"),"trailing"); break;
         }
-        finally { root.Delete(true); }
-    }
-
-    [Fact]
-    public void A_hand_deleted_asset_file_falls_back_to_the_walk()
-    {
-        var root = Directory.CreateTempSubdirectory();
-        try
-        {
-            string dir = Cook(root, "s", 10);
-            File.Delete(Path.Combine(dir, "nfty", "0004.json"));
-            var got = SetWriter.ReadExisting(dir);
-            Assert.Equal(9, got.Dnas.Count);
-            Assert.DoesNotContain("dna-000004", got.Dnas);
-            AssertSame(Walked(dir), got);
-        }
-        finally { root.Delete(true); }
-    }
-
-    [Fact]
-    public void A_hand_added_asset_file_falls_back_to_the_walk()
-    {
-        var root = Directory.CreateTempSubdirectory();
-        try
-        {
-            string dir = Cook(root, "s", 10);
-            string json = File.ReadAllText(Path.Combine(dir, "nfty", "0001.json"))
-                .Replace("dna-000001", "dna-hand").Replace("\"setNumber\": 1", "\"setNumber\": 99")
-                .Replace("\"setNumber\":1", "\"setNumber\":99");
-            File.WriteAllText(Path.Combine(dir, "nfty", "0099.json"), json);
-            var got = SetWriter.ReadExisting(dir);
-            Assert.Equal(11, got.Dnas.Count);
-            Assert.Contains("dna-hand", got.Dnas);
-            Assert.Equal(100, got.NextNumber);
-            AssertSame(Walked(dir), got);
-        }
-        finally { root.Delete(true); }
-    }
-
-    [Fact]
-    public void A_hand_edited_asset_file_whose_size_changed_falls_back_to_the_walk()
-    {
-        var root = Directory.CreateTempSubdirectory();
-        try
-        {
-            string dir = Cook(root, "s", 10);
-            string path = Path.Combine(dir, "nfty", "0003.json");
-            File.WriteAllText(path, File.ReadAllText(path).Replace("dna-000003", "dna-edited-longer"));
-            var got = SetWriter.ReadExisting(dir);
-            Assert.Contains("dna-edited-longer", got.Dnas);
-            Assert.DoesNotContain("dna-000003", got.Dnas);
-            AssertSame(Walked(dir), got);
-        }
-        finally { root.Delete(true); }
+        foreach(bool include in new[]{true,false})
+            await Assert.ThrowsAsync<InvalidDataException>(()=>SetReader.SummarizeCurrentAsync(r.Folder,include));
     }
 
     [Theory]
     [InlineData("truncated")]
     [InlineData("partial-last-line")]
     [InlineData("garbage")]
-    [InlineData("wrong-count")]
+    [InlineData("wrong-header")]
+    [InlineData("forged-dna")]
+    [InlineData("stale-receipt")]
     [InlineData("empty")]
     [InlineData("missing")]
-    public void A_damaged_or_missing_index_falls_back_to_the_walk(string damage)
+    public async Task Tampered_or_missing_index_never_controls_the_inventory(string damage)
     {
-        var root = Directory.CreateTempSubdirectory();
-        try
+        using var r=new Rig(10);
+        var real=SetReader.SummarizeCurrent(r.Folder);
+        var saved=File.ReadAllText(r.Cache);
+        var lines=File.ReadAllLines(r.Cache);
+        switch(damage)
         {
-            string dir = Cook(root, "s", 10);
-            string index = Path.Combine(dir, IndexName);
-            string text = File.ReadAllText(index);
-            switch (damage)
-            {
-                case "truncated": File.WriteAllText(index, text[..(text.Length / 2)]); break;
-                case "partial-last-line": File.WriteAllText(index, text.TrimEnd('\n')); break;
-                case "garbage": File.WriteAllText(index, "not an index\n\u0000\u0001\n"); break;
-                case "wrong-count": File.WriteAllText(index, text.Replace("index 1 10", "index 1 9")); break;
-                case "empty": File.WriteAllText(index, ""); break;
-                case "missing": File.Delete(index); break;
-            }
-            var got = SetWriter.ReadExisting(dir);
-            Assert.Equal(10, got.Dnas.Count);
-            AssertSame(Walked(dir), got);
+            case "truncated": File.WriteAllText(r.Cache,saved[..(saved.Length/2)]); break;
+            case "partial-last-line": File.WriteAllText(r.Cache,saved.TrimEnd('\n')); break;
+            case "garbage": File.WriteAllText(r.Cache,"not an index\n\0\u0001\n"); break;
+            case "wrong-header": File.WriteAllText(r.Cache,saved.Replace("index 2 ","index 9 ")); break;
+            case "forged-dna":
+            case "stale-receipt":
+                var cols=lines[2].Split('\t');
+                int col=damage=="forged-dna"?1:2;
+                cols[col]=(cols[col][0]=='a'?"b":"a")+cols[col][1..];
+                lines[2]=string.Join('\t',cols);
+                File.WriteAllText(r.Cache,string.Join('\n',lines)+"\n"); break;
+            case "empty": File.WriteAllText(r.Cache,""); break;
+            case "missing": File.Delete(r.Cache); break;
         }
-        finally { root.Delete(true); }
+        Assert.False(await SetIndex.IsCurrentNativeAsync(r.Folder));
+        EqualInventory(real,await SetReader.SummarizeCurrentAsync(r.Folder));
     }
 
     [Fact]
-    public void An_index_that_lies_about_a_size_is_refused()
+    public async Task Count_only_skips_DNA_storage_not_verification_and_honors_cancellation()
     {
-        var root = Directory.CreateTempSubdirectory();
-        try
-        {
-            string dir = Cook(root, "s", 5);
-            string index = Path.Combine(dir, IndexName);
-            var lines = File.ReadAllLines(index);
-            var cols = lines[2].Split('\t');
-            cols[3] = "dna-forged"; // a forged DNA is only believable if the size still matched; make it not
-            cols[1] = "1";
-            lines[2] = string.Join('\t', cols);
-            File.WriteAllText(index, string.Join('\n', lines) + "\n");
-            Assert.DoesNotContain("dna-forged", SetWriter.ReadExisting(dir).Dnas);
-        }
-        finally { root.Delete(true); }
+        using var r=new Rig(9);
+        var lean=SetReader.SummarizeCurrent(r.Folder,includeDnas:false);
+        Assert.Empty(lean.Dnas); Assert.Equal(9,lean.Manifest.Count); Assert.Equal(10,lean.NextNumber);
+        using var cancel=new CancellationTokenSource(); cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>SetReader.SummarizeCurrentAsync(r.Folder,false,cancel.Token));
     }
 
     [Fact]
-    public void A_set_cooked_before_the_index_existed_still_extends()
+    public async Task Readers_packs_and_reviewed_exports_never_include_the_cache()
     {
-        var root = Directory.CreateTempSubdirectory();
-        try
-        {
-            string dir = Cook(root, "s", 6);
-            File.Delete(Path.Combine(dir, IndexName)); // what an older build left
-            using (var more = MakeSet(2, first: 7)) SetWriter.Write(more, dir, false);
-            Assert.True(File.Exists(Path.Combine(dir, IndexName)));
-            Assert.Equal(8, SetWriter.ReadExisting(dir).Dnas.Count);
-        }
-        finally { root.Delete(true); }
+        using var r=new Rig(6);
+        string packed=r.H.PathTo("working.set");
+        await SetWriter.PackCurrentAsync(r.Folder,packed);
+        using(var archive=ZipFile.OpenRead(packed)) Assert.DoesNotContain(archive.Entries,e=>e.FullName.Contains("index",StringComparison.Ordinal));
+        EqualInventory(SetReader.SummarizeCurrent(r.Folder),await SetReader.SummarizeCurrentAsync(packed));
+        using(var loaded=SetReader.ReadCurrent(packed)) Assert.Equal(6,loaded.Items.Count);
+        var request=new NativePublishRequest(NativePackage.AssetPack,Wave3SliceHarness.Public,r.H.PathTo("export"));
+        var plan=await SetExporter.PlanNativeAsync(r.Folder,request);
+        Assert.DoesNotContain(plan.Entries,e=>e.Name.Contains("index",StringComparison.Ordinal));
+        var output=await SetExporter.WriteNativeAsync(plan,plan.Approve(plan.DisclosureDigest));
+        Assert.Empty(Directory.EnumerateFiles(output,"*index*",SearchOption.AllDirectories));
     }
 
     [Fact]
-    public void Without_needing_dnas_the_next_number_is_still_right()
+    public void Five_thousand_real_assets_measure_verified_walk_with_and_without_cache()
     {
-        var root = Directory.CreateTempSubdirectory();
-        try
-        {
-            string dir = Cook(root, "s", 9);
-            var lean = SetWriter.ReadExisting(dir, needDnas: false);
-            Assert.Empty(lean.Dnas);
-            Assert.Equal(10, lean.NextNumber);
-            Assert.Equal(10, SetWriter.ReadExisting(dir, Parallelism.Sequential, false).NextNumber);
+        using var r=new Rig(5000);
+        (CurrentSetSummary Result,long Ms) Measure() {
+            var watch=Stopwatch.StartNew();
+            var last=SetReader.SummarizeCurrent(r.Folder);
+            for(int i=1;i<5;i++) last=SetReader.SummarizeCurrent(r.Folder);
+            return (last,watch.ElapsedMilliseconds);
         }
-        finally { root.Delete(true); }
-    }
-
-    [Fact]
-    public void The_index_is_never_part_of_the_set_a_reader_a_packer_or_an_exporter_sees()
-    {
-        var root = Directory.CreateTempSubdirectory();
-        try
-        {
-            string dir = Path.Combine(root.FullName, "s");
-            using (var set = MakeSet(6)) SetWriter.Write(set, dir, pack: true);
-            Assert.True(File.Exists(Path.Combine(dir, IndexName)));
-
-            Assert.DoesNotContain(SetLayout.FilesIn(dir), f => Path.GetFileName(f) == IndexName);
-
-            using (var loaded = SetReader.Read(dir)) Assert.Equal(6, loaded.Items.Count);
-
-            // The packed archive carries no index; reading it and extending it still works.
-            using (var zip = System.IO.Compression.ZipFile.OpenRead(Path.Combine(dir, "s.set")))
-                Assert.DoesNotContain(zip.Entries, e => e.FullName.Contains("index", StringComparison.Ordinal));
-            using (var loaded = SetReader.Read(Path.Combine(dir, "s.set"))) Assert.Equal(6, loaded.Items.Count);
-
-            string outDir = Path.Combine(root.FullName, "out");
-            SetExporter.Export(dir, outDir, new ExportOptions());
-            Assert.Empty(Directory.EnumerateFiles(outDir, "*index*", SearchOption.AllDirectories));
-        }
-        finally { root.Delete(true); }
-    }
-
-    /// <summary>Not a gate on timing (machines differ): prints the measurement the BACKLOG asked for.</summary>
-    [Fact]
-    public void Index_versus_walk_at_five_thousand_assets_prints_timings()
-    {
-        var root = Directory.CreateTempSubdirectory();
-        try
-        {
-            const int n = 5000;
-            string dir = Path.Combine(root.FullName, "big");
-            using (var set = MakeSet(n)) SetWriter.Write(set, dir, false);
-
-            Perf.Enable();
-            Perf.Reset();
-            try
-            {
-                SetWriter.ExistingSet viaIndex = default!, viaWalk = default!;
-                for (int i = 0; i < 5; i++) viaIndex = SetWriter.ReadExisting(dir);
-                File.Delete(Path.Combine(dir, IndexName));
-                for (int i = 0; i < 5; i++) viaWalk = SetWriter.ReadExisting(dir);
-                AssertSame(viaWalk, viaIndex);
-                Assert.Equal(n, viaIndex.Dnas.Count);
-                TestContext.Current.TestOutputHelper?.WriteLine(Perf.Report());
-            }
-            finally { Perf.Disable(); }
-        }
-        finally { root.Delete(true); }
+        var cached=Measure();
+        File.Delete(r.Cache);
+        var uncached=Measure();
+        EqualInventory(cached.Result,uncached.Result);
+        Assert.Equal(5000,cached.Result.Dnas.Count);
+        TestContext.Current.TestOutputHelper?.WriteLine($"5 authoritative walks × 5,000 assets: index present {cached.Ms} ms; absent {uncached.Ms} ms. Neither is a cache shortcut.");
     }
 }

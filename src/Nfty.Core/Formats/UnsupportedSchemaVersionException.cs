@@ -51,16 +51,22 @@ public class UnsupportedSchemaVersionException : NotSupportedException
     /// <exception cref="UnsupportedSchemaVersionException">The version is newer than <see cref="Schema.Current"/>, older than <see cref="Schema.Oldest"/>, or not a schema at all.</exception>
     public static void Require<T>(T manifest) where T : ISchemaVersioned
     {
-        if (Schema.IsSupported(manifest.SchemaVersion, Schema.Current)) return;
+        var (oldest, current) = manifest switch
+        {
+            KitchenManifest => (KitchenManifest.OldestVersion, KitchenManifest.CurrentVersion),
+            Publish.SealManifest => (Publish.SealManifest.OldestVersion, Publish.SealManifest.CurrentVersion),
+            _ => (Schema.Oldest, Schema.Current)
+        };
+        if (manifest.SchemaVersion >= oldest && manifest.SchemaVersion <= current) return;
 
         string kind = typeof(T).Name.Replace("Manifest", string.Empty);
-        string why = manifest.SchemaVersion > Schema.Current
-            ? $"this build of nfty supports up to schemaVersion {Schema.Current}."
+        string why = manifest.SchemaVersion > current
+            ? $"this build of nfty supports up to schemaVersion {current}."
             : manifest.SchemaVersion < 1
                 ? $"schemaVersion must be at least 1; {manifest.SchemaVersion} is not a valid schema."
                 : $"this build of nfty no longer reads schemaVersion {manifest.SchemaVersion}; "
-                  + $"the oldest supported is {Schema.Oldest}.";
-        throw new UnsupportedSchemaVersionException(manifest.SchemaVersion, Schema.Current,
+                  + $"the oldest supported is {oldest}.";
+        throw new UnsupportedSchemaVersionException(manifest.SchemaVersion, current,
             $"{kind} manifest declares schemaVersion {manifest.SchemaVersion}; {why}");
     }
 }

@@ -48,14 +48,25 @@ public class BundleGalleryTests
                 },
             },
         };
-        using var set = Generator.Generate(book, new GenerateOptions(count, "launch"));
-        SetWriter.Write(set, dir, pack: false, models ? new SetModeler(book, new RiseOptions()) : null);
+        CurrentSetFixtures.Cook(book, new GenerateOptions(count, "launch"), dir, models);
         return dir;
     }
 
-    internal static string Export(string set, ExportOptions options) =>
-        SetExporter.Export(set, Directory.CreateTempSubdirectory("nfty-bun-out-").FullName,
-            options with { Shape = ExportShape.Folder }).Path;
+    internal static async Task<string> Export(string set, ExportOptions options, bool packed = false)
+    {
+        string output = Path.Combine(Directory.CreateTempSubdirectory("nfty-bun-out-").FullName, packed ? "bundle.set" : "bundle");
+        var profile = new Nfty.Core.Publish.Profiles.PublicProfile(Nfty.Core.Publish.Profiles.PublicTarget.OpenSea)
+        {
+            Files = new(options.TokenNaming == TokenNaming.TokenId ? Nfty.Core.Output.SetFiles.TokenIdWord : Nfty.Core.Output.SetFiles.PaddedWord, options.TokenStart),
+            ImageBaseUri = options.ImageBaseUri, ModelBaseUri = options.ModelBaseUri,
+        };
+        var plan = await SetExporter.PlanCurrentAsync(set, new(NativePackage.Marketplace, profile, output)
+        {
+            Packed = packed, RoyaltyPercent = options.RoyaltyPercent, FeeRecipient = options.FeeRecipient,
+            CollectionExternalLink = options.ExternalLink
+        });
+        return await SetExporter.CommitCurrentAsync(plan, plan.Approve(plan.DisclosureDigest));
+    }
 
     internal static ExportOptions MarketplaceOptions() => ExportOptions.For(ExportPreset.Marketplace) with
     {
@@ -66,7 +77,7 @@ public class BundleGalleryTests
     [AvaloniaFact]
     public async Task A_bundle_folder_opens_in_the_gallery_with_traits_and_collection_facts()
     {
-        string bundle = Export(CookedSet(), MarketplaceOptions());
+        string bundle = await Export(CookedSet(), MarketplaceOptions());
         var dialogs = new ArchiveGalleryTests.Scripted();
 
         using var subject = await ViewerOpener.OpenAsync(bundle, dialogs);
@@ -99,7 +110,7 @@ public class BundleGalleryTests
     [AvaloniaFact]
     public async Task A_bundle_picture_that_is_not_in_the_bundle_shows_the_missing_mark()
     {
-        string bundle = Export(CookedSet(), MarketplaceOptions());
+        string bundle = await Export(CookedSet(), MarketplaceOptions());
         File.Delete(Path.Combine(bundle, "images", "3.png"));
 
         using var subject = await ViewerOpener.OpenAsync(bundle, new ArchiveGalleryTests.Scripted());
@@ -117,9 +128,9 @@ public class BundleGalleryTests
     public async Task A_packed_bundle_opens_the_same_way_and_a_plain_folder_still_does_not()
     {
         var options = MarketplaceOptions() with { Shape = ExportShape.Archive };
-        var packed = SetExporter.Export(CookedSet(), Directory.CreateTempSubdirectory("nfty-bun-out-").FullName, options);
+        var packed = await Export(CookedSet(), options, packed: true);
 
-        using var subject = await ViewerOpener.OpenAsync(packed.Path, new ArchiveGalleryTests.Scripted());
+        using var subject = await ViewerOpener.OpenAsync(packed, new ArchiveGalleryTests.Scripted());
         Assert.Equal(4, ((GallerySubject)subject!).Gallery.Items.Count);
 
         var dialogs = new ArchiveGalleryTests.Scripted();
@@ -129,9 +140,10 @@ public class BundleGalleryTests
     }
 
     [AvaloniaFact]
-    public async Task A_token_id_export_with_set_json_opens_as_a_full_set_with_its_pictures()
+    public async Task A_verified_working_set_opens_with_private_seed_and_all_pictures_but_no_public_siblings()
     {
-        string export = Export(CookedSet(), new ExportOptions { TokenNaming = TokenNaming.TokenId, TokenStart = 0 });
+        string export = CookedSet();
+        Assert.False(Directory.Exists(Path.Combine(export, "metadata")));
 
         using var subject = await ViewerOpener.OpenAsync(export, new ArchiveGalleryTests.Scripted());
 
@@ -146,7 +158,7 @@ public class BundleGalleryTests
     public async Task A_metadata_file_of_an_export_finds_its_renamed_picture()
     {
         // Token-id naming: metadata/0 has NO extension, set number 1.
-        string export = Export(CookedSet(), new ExportOptions { TokenNaming = TokenNaming.TokenId, TokenStart = 0 });
+        string export = await Export(CookedSet(), new ExportOptions { TokenNaming = TokenNaming.TokenId, TokenStart = 0 });
         string bare = Path.Combine(export, "metadata", "0");
         Assert.True(File.Exists(bare));
         Assert.Equal(string.Empty, Path.GetExtension(bare));
@@ -157,7 +169,7 @@ public class BundleGalleryTests
         Assert.NotNull(subject.Art);
 
         // And a bundle (no set.json): the image field decides.
-        string bundle = Export(CookedSet(), ExportOptions.For(ExportPreset.Marketplace) with { ImageBaseUri = "ipfs://CID/", TokenNaming = TokenNaming.TokenId });
+        string bundle = await Export(CookedSet(), ExportOptions.For(ExportPreset.Marketplace) with { ImageBaseUri = "ipfs://CID/", TokenNaming = TokenNaming.TokenId });
         using var viaField = await ViewerOpener.OpenAsync(Path.Combine(bundle, "metadata", "2"),
             new ArchiveGalleryTests.Scripted());
         Assert.NotNull(viaField);
@@ -188,7 +200,7 @@ public class BundleGalleryTests
     [AvaloniaFact]
     public async Task Landing_opens_a_bundle_in_the_viewer_not_the_set_browser_and_remembers_it()
     {
-        string bundle = Export(CookedSet(), MarketplaceOptions());
+        string bundle = await Export(CookedSet(), MarketplaceOptions());
         var nav = new FakeNav();
         var dialogs = new FakeDialogs();
         var host = new ArchiveGalleryTests.Host();
@@ -210,7 +222,7 @@ public class BundleGalleryTests
     {
         // The marketplace preset links each item's glb through animation_url; the file sits in the
         // export's own models/ folder, so the viewer shows it in 3D without fetching anything.
-        string export = Export(CookedSet(models: true), ExportOptions.For(ExportPreset.Marketplace) with
+        string export = await Export(CookedSet(models: true), ExportOptions.For(ExportPreset.Marketplace) with
         {
             ImageBaseUri = "ipfs://bafyimages/", ModelBaseUri = "ipfs://bafymodels/", TokenNaming = TokenNaming.TokenId,
         });

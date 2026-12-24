@@ -176,14 +176,14 @@ public class RiseWriteThroughJourneyTests
                 Assert.Equal(0, gold.Front(4, 4));                           // the stroke touched one pixel
 
                 // Cook the book that was saved, with models: the strap stands two proud of the body.
-                var cook = new CookDialogViewModel(reread, new FixedFolder(outDir), new NoReveal(), new FakeDialogs())
+                var cook = new CookDialogViewModel(reread, new FixedFolder(outDir), new NoReveal(), new FakeDialogs(), sourcePath:rig.Path)
                 { Count = 2, Seed = "journey", Unlimited = true };
                 cook.IncludeModels = true;
                 cook.ModelPivot = Pivot.MinCorner;
                 await cook.CookCommand.ExecuteAsync(null);
                 Assert.True(cook.IsDone);
             }
-            var extents = Directory.GetFiles(Path.Combine(outDir, "models"), "*.glb").Select(ZExtent).ToArray();
+            var extents = Directory.GetFiles(Path.Combine(outDir, "items", "models"), "*.glb").Select(ZExtent).ToArray();
             Assert.Equal(2, extents.Length);
             Assert.All(extents, e => Assert.Equal(3.0, e));                  // 1 voxel of body + 2 of strap
         }

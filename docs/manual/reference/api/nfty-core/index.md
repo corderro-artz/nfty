@@ -4,7 +4,7 @@
 
 The whole engine: archives, validation, generation, rendering, Sets, export, sealing, statistics. Depends on Nfty.Ticket and ImageSharp.
 
-229 public types. Each page lists the public and protected members with their signatures and the documentation written beside the code.
+279 public types. Each page lists the public and protected members with their signatures and the documentation written beside the code.
 
 ## Nfty.Core
 
@@ -57,10 +57,13 @@ The whole engine: archives, validation, generation, rendering, Sets, export, sea
 | [`IngredientDraft`](Nfty.Core.Editing.IngredientDraft.md) | class | The whole ingredient being edited: identity, layer kind, colorization, the fixed canvas size, and its variants. |
 | [`IngredientDraftExporter`](Nfty.Core.Editing.IngredientDraftExporter.md) | class | Turns an [`IngredientDraft`](Nfty.Core.Editing.IngredientDraft.md) into the pair the existing [`IngredientArchive`](Nfty.Core.Formats.IngredientArchive.md) writes: a manifest plus one live image per variant id. |
 | [`LayerDepth`](Nfty.Core.Editing.LayerDepth.md) | class | Depth, as a projection of [`RecipeManifest.LayerOrder`](../nfty-ticket/Nfty.Core.Model.RecipeManifest.md#p-layerorder): 1-based, dense, and bottom-first — **depth 1 is the layer that paints first**, and everything above paints over it. |
+| [`MetadataEditHistory`](Nfty.Core.Editing.MetadataEditHistory.md) | class | Local metadata-only undo/redo. |
+| [`MetadataEdits`](Nfty.Core.Editing.MetadataEdits.md) | class | Atomic whole-block replacement by stable owner path. |
 | [`MoveSelection<TPixel>`](Nfty.Core.Editing.MoveSelection-1.md) | class | Moves a rectangular selection by (dx, dy) on a single flat raster: the source area is cleared to transparent and its pixels are re-stamped at the shifted position. |
 | [`OpacityLock`](Nfty.Core.Editing.OpacityLock.md) | enum | Whether a paint command may write partial alpha. |
 | [`PictureUnreadableException`](Nfty.Core.Editing.PictureUnreadableException.md) | class | A picture could not be read for import. |
 | [`PixelRect`](Nfty.Core.Editing.PixelRect.md) | record struct | An integer pixel rectangle (top-left origin). |
+| [`PortableAssetEdits`](Nfty.Core.Editing.PortableAssetEdits.md) | class | Standalone recipe and ingredient reuse. |
 | [`RegionEditCommand<TPixel>`](Nfty.Core.Editing.RegionEditCommand-1.md) | class | Base for edits expressed as "these pixels get these new values". |
 | [`RuleEdits`](Nfty.Core.Editing.RuleEdits.md) | class | Authoring for a recipe's incompatibility rules: add, replace, remove. |
 | [`ShapeKind`](Nfty.Core.Editing.ShapeKind.md) | enum | The shapes the editor can draw. |
@@ -143,16 +146,42 @@ The whole engine: archives, validation, generation, rendering, Sets, export, sea
 | [`Upscale`](Nfty.Core.Imaging.Upscale.md) | class | Whole-pixel enlargement for export: every source pixel becomes an exact factor-by-factor block, so pixel art stays pixel art. |
 | [`VariantPreview`](Nfty.Core.Imaging.VariantPreview.md) | class | Renders one Variant exactly as generation would: colorized from its value-map for Dynamic and Static layers, passed through untouched for Custom. |
 
+## Nfty.Core.Items
+
+| Type | Kind | Summary |
+|---|---|---|
+| [`ComponentCanonicalizer`](Nfty.Core.Items.ComponentCanonicalizer.md) | class | Version 1 canonical bytes for a resolved component definition, independent of display, art, and game instance state. |
+| [`DefinitionKey`](Nfty.Core.Items.DefinitionKey.md) | record | A stable game definition identity. |
+| [`ExactLayerSelection`](Nfty.Core.Items.ExactLayerSelection.md) | record | A present or omitted ingredient in paint order; null VariantId is an explicit omission. |
+| [`ItemBlockEdit`](Nfty.Core.Items.ItemBlockEdit.md) | record | A complete owner block replacement; null removes the override block. |
+| [`ItemDiagnostic`](Nfty.Core.Items.ItemDiagnostic.md) | record | Stable machine diagnostics, with no raw private field values. |
+| [`ItemEditRequest`](Nfty.Core.Items.ItemEditRequest.md) | record | One atomic batch on one supplied archive. |
+| [`ItemOperationResponse<T>`](Nfty.Core.Items.ItemOperationResponse-1.md) | record | One versioned response. |
+| [`ItemOperations`](Nfty.Core.Items.ItemOperations.md) | class | Stable wire version for structured item editing, selection preview and diagnostics. |
+| [`ItemOwnerKind`](Nfty.Core.Items.ItemOwnerKind.md) | enum | Owner of a typed authoring block. |
+| [`ItemResolution`](Nfty.Core.Items.ItemResolution.md) | record | Resolved immutable data accompanied by its ordered diagnostic trace. |
+| [`ItemResolver`](Nfty.Core.Items.ItemResolver.md) | class | Resolves accepted selections without using RNG, decoding media, consulting public JSON, or changing the book. |
+| [`ItemSchemaValidator`](Nfty.Core.Items.ItemSchemaValidator.md) | class | Validates typed declarations and their semantics independently of art, rolling, or transport. |
+| [`ItemSelectionRequest`](Nfty.Core.Items.ItemSelectionRequest.md) | record | One explicit, nonrandom preview of a pinned recipe; not a generated drop. |
+| [`ItemValueTrace`](Nfty.Core.Items.ItemValueTrace.md) | record | One resolution decision. |
+| [`PreparedItemResolver`](Nfty.Core.Items.PreparedItemResolver.md) | class | A detached, fully schema-validated book plan. |
+| [`ResolvedComponent`](Nfty.Core.Items.ResolvedComponent.md) | record | One resolved component, detached from mutable authoring manifests. |
+| [`ResolvedItemComponents`](Nfty.Core.Items.ResolvedItemComponents.md) | record | A native, self-describing snapshot of an accepted selection's typed facts. |
+| [`SelectionValidator`](Nfty.Core.Items.SelectionValidator.md) | class | Validates an explicit or ticket selection by stable IDs against an independently pinned source. |
+
 ## Nfty.Core.Output
 
 | Type | Kind | Summary |
 |---|---|---|
 | [`CorruptSetException`](Nfty.Core.Output.CorruptSetException.md) | class | An existing Set on disk is not in a shape `extend` can read — for example a rich `nfty/NNNN.json` whose standards-pure `metadata/NNNN.json` sibling is missing. |
+| [`CurrentSetSummary`](Nfty.Core.Output.CurrentSetSummary.md) | class | Verified extension inventory from current native records. |
 | [`IAssetModeler`](Nfty.Core.Output.IAssetModeler.md) | interface | Turns one finished asset into 3D model files. |
 | [`LayerColor`](Nfty.Core.Output.LayerColor.md) | record | One layer's resolved color for the rich nfty metadata (all kinds represented). |
 | [`LoadedSet`](Nfty.Core.Output.LoadedSet.md) | class | A cooked Set read from disk for browsing: the manifest + per-item metadata and image paths (images are NOT decoded here). |
 | [`MetadataAttribute`](Nfty.Core.Output.MetadataAttribute.md) | record | One OpenSea trait. |
 | [`MetadataTraits`](Nfty.Core.Output.MetadataTraits.md) | class | Which traits an asset publishes, and in which SHAPE of metadata. |
+| [`NativeItem`](Nfty.Core.Output.NativeItem.md) | class | Read-only access to a validated private item. |
+| [`NativeSetContract`](Nfty.Core.Output.NativeSetContract.md) | class | Validates the working Set envelope before inspecting item records or cached indexes. |
 | [`NftyMetadata`](Nfty.Core.Output.NftyMetadata.md) | record | Rich nfty-specific per-item metadata. |
 | [`OpenSeaMetadata`](Nfty.Core.Output.OpenSeaMetadata.md) | record | Standard ERC-721 / OpenSea per-item metadata. |
 | [`RarityAttribute`](Nfty.Core.Output.RarityAttribute.md) | record | One trait with how common it is across the whole collection. |
@@ -168,8 +197,7 @@ The whole engine: archives, validation, generation, rendering, Sets, export, sea
 | [`SetProvenance`](Nfty.Core.Output.SetProvenance.md) | class | Whether the CookBook in front of you is the one a Set on disk was cooked from, and what to say when it is not. |
 | [`SetReadProgress`](Nfty.Core.Output.SetReadProgress.md) | record struct | How far a Set read has got: assets parsed so far, of how many. |
 | [`SetReader`](Nfty.Core.Output.SetReader.md) | class | Opens a cooked Set — a folder, or a packed `.set` archive. |
-| [`SetWriter`](Nfty.Core.Output.SetWriter.md) | class | Writes a generated collection to disk: the images, both metadata files per asset, and the Set manifest — and reads an existing Set back so `extend` can add to it. |
-| [`SetWriter.ExistingSet`](Nfty.Core.Output.SetWriter.ExistingSet.md) | record | What a Set already on disk contributes to an extend run. |
+| [`SetWriter`](Nfty.Core.Output.SetWriter.md) | class | Creates and extends current native working Sets from saved authoring archives. |
 | [`WriteProgress`](Nfty.Core.Output.WriteProgress.md) | record struct | How far a set write has got. |
 
 ## Nfty.Core.Publish
@@ -195,6 +223,11 @@ The whole engine: archives, validation, generation, rendering, Sets, export, sea
 | [`MenuWriteProgress`](Nfty.Core.Publish.MenuWriteProgress.md) | record | How far a Menu write has got. |
 | [`MenuWriter`](Nfty.Core.Publish.MenuWriter.md) | class | Writes a CookBook's every weight, rule, colorization and art into a `.mnu` Menu — the file a runtime host reads to roll and render an asset with no `.cbk` present. |
 | [`ModelVoxelSize`](Nfty.Core.Publish.ModelVoxelSize.md) | class | The one range a model's voxel size may take, so the CLI, the Rise page and the cook dialog cannot disagree about it. |
+| [`NativeDisclosureApproval`](Nfty.Core.Publish.NativeDisclosureApproval.md) | class | Opaque approval tied to exactly one held plan and its reviewed digest. |
+| [`NativeDisclosureEntry`](Nfty.Core.Publish.NativeDisclosureEntry.md) | record | One reviewed payload member, after all requested transformations. |
+| [`NativePackage`](Nfty.Core.Publish.NativePackage.md) | enum | Explicit scope of a local export from a verified working item or Set. |
+| [`NativePublishPlan`](Nfty.Core.Publish.NativePublishPlan.md) | class | An immutable receipt for the actual held bytes, options and selected destination. |
+| [`NativePublishRequest`](Nfty.Core.Publish.NativePublishRequest.md) | record | Options frozen into a reviewed export. |
 | [`Seal`](Nfty.Core.Publish.Seal.md) | class | The cryptography behind a sealed export: authenticated encryption of a whole Set under a passphrase, plus a header that says what is inside without giving any of it away. |
 | [`SealCipher`](Nfty.Core.Publish.SealCipher.md) | record | How the payload was encrypted. |
 | [`SealKdf`](Nfty.Core.Publish.SealKdf.md) | record | How the passphrase was stretched into a key. |
@@ -230,7 +263,7 @@ The whole engine: archives, validation, generation, rendering, Sets, export, sea
 | [`CommunityQuery`](Nfty.Core.Publish.Community.CommunityQuery.md) | record | What the Community search box asks for: every tag, every owner and every word must match. |
 | [`CommunitySchema`](Nfty.Core.Publish.Community.CommunitySchema.md) | class | The community gallery's schema range. |
 | [`CommunitySearch`](Nfty.Core.Publish.Community.CommunitySearch.md) | class | The one search box: `#tag`, `@user` and plain words, combined with AND. |
-| [`CommunityShare`](Nfty.Core.Publish.Community.CommunityShare.md) | class | The share run (spec 7.2): scan, pack, check, preview, Release, upload, manifest, pull request, and the undo of whatever a failed or canceled run made. |
+| [`CommunityShare`](Nfty.Core.Publish.Community.CommunityShare.md) | class | The share run (spec 7.2): admit, pack, check, preview, scan, Release, upload, manifest, pull request, and the undo of whatever a failed or canceled run made. |
 | [`CommunityTags`](Nfty.Core.Publish.Community.CommunityTags.md) | record | The gallery's fixed tag list, published as `tags.json` beside `index.json`. |
 | [`DeviceCode`](Nfty.Core.Publish.Community.DeviceCode.md) | record | One sign-in in progress: what to show the person and what to poll with. |
 | [`GitHubAsset`](Nfty.Core.Publish.Community.GitHubAsset.md) | record | A file attached to a release. |
@@ -274,19 +307,46 @@ The whole engine: archives, validation, generation, rendering, Sets, export, sea
 | [`UploadResult`](Nfty.Core.Publish.Ipfs.UploadResult.md) | record | What an upload pinned, and the addresses a contract needs. |
 | [`UploadStage`](Nfty.Core.Publish.Ipfs.UploadStage.md) | enum | Which step of an upload is running. |
 
+## Nfty.Core.Publish.Profiles
+
+| Type | Kind | Summary |
+|---|---|---|
+| [`PublicProfile`](Nfty.Core.Publish.Profiles.PublicProfile.md) | record | Explicit public profile settings. |
+| [`PublicProjection`](Nfty.Core.Publish.Profiles.PublicProjection.md) | class | Pure projection from one verified native record and independent publication settings. |
+| [`PublicProjectionResult`](Nfty.Core.Publish.Profiles.PublicProjectionResult.md) | record | Preview of the exact public document and package entries. |
+| [`PublicScalar`](Nfty.Core.Publish.Profiles.PublicScalar.md) | record | Exactly one public JSON scalar. |
+| [`PublicTarget`](Nfty.Core.Publish.Profiles.PublicTarget.md) | enum | Positive public metadata target, independent of archive style and transport. |
+| [`PublicToken`](Nfty.Core.Publish.Profiles.PublicToken.md) | record | A positive public shape. |
+| [`PublicTokenAddress`](Nfty.Core.Publish.Profiles.PublicTokenAddress.md) | record | One token's planned local files and public metadata URI. |
+| [`PublicTokenLint`](Nfty.Core.Publish.Profiles.PublicTokenLint.md) | class | Independent target checks. |
+| [`PublicTrait`](Nfty.Core.Publish.Profiles.PublicTrait.md) | record | One ordered marketplace trait, separate from nfty's string-only visual snapshot. |
+| [`PublicTraitConversion`](Nfty.Core.Publish.Profiles.PublicTraitConversion.md) | record | A diagnostic diff for an explicitly requested number-to-string conversion. |
+
 ## Nfty.Core.Stats
 
 | Type | Kind | Summary |
 |---|---|---|
 | [`BookOdds`](Nfty.Core.Stats.BookOdds.md) | class | One CookBook, resolved down to what pricing an asset against it needs. |
+| [`BoundGameRates`](Nfty.Core.Stats.BoundGameRates.md) | class | Validated lookup, prepared once from a private local manifest. |
 | [`CollectionReport`](Nfty.Core.Stats.CollectionReport.md) | class | The `stats` report as data plus a plain-text rendering: the odds a CookBook's weights imply, and the size of the unique-DNA space they admit. |
+| [`GameDropRate`](Nfty.Core.Stats.GameDropRate.md) | record | One private supplied estimate for the pinned definition, not a probability inferred from artwork. |
+| [`GameRateContext`](Nfty.Core.Stats.GameRateContext.md) | record | The complete conditions for one server-supplied game event; never pool unlike conditions. |
+| [`GameRateManifest`](Nfty.Core.Stats.GameRateManifest.md) | record | Local private, versioned rate input. |
+| [`GameRateRow`](Nfty.Core.Stats.GameRateRow.md) | record | Binds one private game rate to one reviewed family, revision and resolved component digest. |
+| [`GenerationRatePolicy`](Nfty.Core.Stats.GenerationRatePolicy.md) | record | Reproducible policy to store alongside the source book identity. |
 | [`IdentityReport`](Nfty.Core.Stats.IdentityReport.md) | class | The `inspect` report: the tree of a CookBook with each Recipe's, Ingredient's and Variant's **id** shown alongside its name. |
 | [`KitchenReport`](Nfty.Core.Stats.KitchenReport.md) | class | The `inspect` listing for a Kitchen: what the workspace folder actually holds, grouped by kind. |
+| [`NativeDropRates`](Nfty.Core.Stats.NativeDropRates.md) | record | Private rate snapshot. |
+| [`NativeGenerationRate`](Nfty.Core.Stats.NativeGenerationRate.md) | record | Generation probability per legal draw. |
+| [`NativeRateCalculator`](Nfty.Core.Stats.NativeRateCalculator.md) | class | Per-cook calculator; computes book normalization once and never consumes the generator RNG. |
+| [`ObservedRate`](Nfty.Core.Stats.ObservedRate.md) | record | An observed frequency for this exact recipe, variant and omission pattern, not a forecast. |
+| [`ObservedSelections`](Nfty.Core.Stats.ObservedSelections.md) | class | Immutable per-Set count index. |
 | [`RarityCalculator`](Nfty.Core.Stats.RarityCalculator.md) | class | Computes the odds a cookbook's weights imply. |
 | [`RarityReport`](Nfty.Core.Stats.RarityReport.md) | record | The odds a cookbook's weights imply, before anything is generated. |
 | [`RarityText`](Nfty.Core.Stats.RarityText.md) | class | How a share is written down, for every surface that shows one. |
 | [`RecipeOdds`](Nfty.Core.Stats.RecipeOdds.md) | record | One recipe's share of the collection, from the cookbook's weights. |
 | [`SelectionChance`](Nfty.Core.Stats.SelectionChance.md) | record | The chance of one roll producing a particular selection, and what that figure is. |
+| [`SelectionObservation`](Nfty.Core.Stats.SelectionObservation.md) | record | One cook result for computing actual Set frequencies. |
 | [`SelectionOdds`](Nfty.Core.Stats.SelectionOdds.md) | class | How likely one asset's exact selection was, computed from the CookBook that produced it. |
 | [`SetReport`](Nfty.Core.Stats.SetReport.md) | class | The `inspect` report for a cooked Set: what it holds, what made it, and the rarity it actually came out with. |
 | [`TraitOdds`](Nfty.Core.Stats.TraitOdds.md) | record | One variant's odds, both within its recipe and across the whole collection. |

@@ -20,7 +20,11 @@ namespace Nfty.Core.Publish;
 /// <param name="AnimationUrl">The <c>animation_url</c>, or null.</param>
 /// <param name="Attributes">Its traits, in file order.</param>
 public sealed record BundleItem(int Number, string File, string Name, string Description, string ImageField,
-    string? ImagePath, string? ExternalUrl, string? AnimationUrl, IReadOnlyList<MetadataAttribute> Attributes);
+    string? ImagePath, string? ExternalUrl, string? AnimationUrl, IReadOnlyList<MetadataAttribute> Attributes)
+{
+    /// <summary>Exact typed token for current supported profiles. Legacy display-only input can have no typed projection.</summary>
+    public Profiles.PublicToken? TypedToken { get; init; }
+}
 
 /// <summary><c>collection.json</c> as an upload bundle carries it. Every field is optional but the name.</summary>
 /// <param name="Name">The collection's name.</param>
@@ -72,7 +76,7 @@ public sealed class LoadedBundle : IDisposable
 /// <para><b>The test is exact, not a guess at arbitrary folders.</b> A folder or <c>.set</c> archive
 /// is a bundle when it has NO <c>set.json</c>, has a <c>metadata/</c> folder, and the first file in
 /// that folder (ordinal order) is a JSON object with a string <c>name</c>, a string <c>image</c> and an
-/// <c>attributes</c> array - OpenSea's item shape. Anything else is not claimed.</para>
+/// <c>attributes</c> array, or a supported minimal ERC display shape. Anything else is not claimed.</para>
 /// <para><b>Images resolve inside the bundle, never over the network.</b> A relative <c>image</c> is a
 /// path in the bundle; an absolute link (<c>ipfs://</c>, <c>https://</c>) is mapped by its trailing
 /// FILE NAME (<c>ipfs://CID/1.png</c>, what an export with an image base URI writes) - or by a
@@ -91,7 +95,7 @@ public static class MarketplaceBundle
         {
             if (Directory.Exists(path)) return IsBundleFolder(path);
             if (File.Exists(path)
-                && string.Equals(Path.GetExtension(path), Archives.SetExtension, StringComparison.OrdinalIgnoreCase))
+                && (string.Equals(Path.GetExtension(path), Archives.SetExtension, StringComparison.OrdinalIgnoreCase)||string.Equals(Path.GetExtension(path), ".zip", StringComparison.OrdinalIgnoreCase)))
                 return IsBundleArchive(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -106,13 +110,16 @@ public static class MarketplaceBundle
         if (File.Exists(SetLayout.ManifestPath(dir))) return false;
         string meta = Path.Combine(dir, SetLayout.MetadataDir);
         if (!Directory.Exists(meta)) return false;
-        string? first = Directory.EnumerateFiles(meta).OrderBy(f => f, StringComparer.Ordinal).FirstOrDefault();
-        return first is not null && LooksLikeItem(System.IO.File.ReadAllText(first));
+        NativePublication.Local(meta);
+        var files=Directory.EnumerateFiles(meta).Take(NativePublication.CountLimit+1).ToArray();
+        return files.Length is >0 and <=NativePublication.CountLimit && LooksLikeItem(ReadText(files.Min(StringComparer.Ordinal)!));
     }
 
     private static bool IsBundleArchive(string path)
     {
-        using var zip = ZipFile.OpenRead(path);
+        NativePublication.Local(path);
+        using var file=File.OpenRead(path);
+        using var zip = new Formats.ArchiveInputBudget(path,new Formats.ArchiveReadLimits(Entries:NativePublication.CountLimit)).Open(file,default,leaveOpen:true);
         if (zip.GetEntry(SetLayout.ManifestFile) is not null) return false;
         string prefix = SetLayout.MetadataDir + "/";
         var first = zip.Entries
@@ -120,8 +127,11 @@ public static class MarketplaceBundle
                 && e.FullName.IndexOf('/', prefix.Length) < 0)
             .OrderBy(e => e.FullName, StringComparer.Ordinal).FirstOrDefault();
         if (first is null) return false;
-        using var reader = new StreamReader(first.Open(), Encoding.UTF8);
-        return LooksLikeItem(reader.ReadToEnd());
+        if(first.Length is <=0 or > Profiles.PublicToken.MaxBytes)return false;
+        using var entry=first.Open();byte[] bytes=new byte[(int)first.Length];entry.ReadExactly(bytes);
+        if(entry.ReadByte()!=-1)return false;
+        try{return LooksLikeItem(new UTF8Encoding(false,true).GetString(bytes));}
+        catch(DecoderFallbackException){return false;}
     }
 
     private static bool LooksLikeItem(string json)
@@ -133,7 +143,9 @@ public static class MarketplaceBundle
             return root.ValueKind == JsonValueKind.Object
                 && root.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String
                 && root.TryGetProperty("image", out var i) && i.ValueKind == JsonValueKind.String
-                && root.TryGetProperty("attributes", out var a) && a.ValueKind == JsonValueKind.Array;
+                && (root.TryGetProperty("attributes", out var a) ? a.ValueKind == JsonValueKind.Array :
+                        root.TryGetProperty("description", out var d) && d.ValueKind == JsonValueKind.String &&
+                        root.EnumerateObject().All(p=>p.Name is "name" or "description" or "image" or "properties" or "decimals"));
         }
         catch (JsonException) { return false; }
     }
@@ -153,7 +165,24 @@ public static class MarketplaceBundle
         if (File.Exists(path))
         {
             temp = Directory.CreateTempSubdirectory("nfty-bundle-").FullName;
-            try { ZipFile.ExtractToDirectory(path, temp); }
+            try
+            {
+                using var file=File.OpenRead(path);
+                using var zip=new Formats.ArchiveInputBudget(path,new Formats.ArchiveReadLimits(Entries:NativePublication.CountLimit)).Open(file,default,leaveOpen:true);
+                long used=0;var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach(var e in zip.Entries)
+                {
+                    if(e.Name.Length==0){NativePublication.Check(e.Length==0 && e.FullName is "metadata/" or "images/" or "models/");continue;}
+                    NativePublication.Name(e.FullName);
+                    NativePublication.Check(seen.Add(e.FullName) && (e.ExternalAttributes>>16&0xf000)!=0xa000);
+                    var parts=e.FullName.Split('/');
+                    NativePublication.Check(e.FullName is "collection.json" or "spritesheet.png" ||
+                        parts.Length==2 && (parts[0]=="metadata" && (e.Name.EndsWith(".json",StringComparison.Ordinal)||!e.Name.Contains('.')) ||
+                        parts[0]=="images"&&e.Name.EndsWith(".png",StringComparison.Ordinal) ||
+                        parts[0]=="models"&&Path.GetExtension(e.Name) is ".glb" or ".gltf" or ".bin" or ".obj" or ".mtl"));
+                    using var input=e.Open();NativePublication.Materialize(input,e.Length,e.FullName,temp,ref used,default);
+                }
+            }
             catch { try { Directory.Delete(temp, true); } catch { } throw; }
             dir = temp;
         }
@@ -163,7 +192,8 @@ public static class MarketplaceBundle
             string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir));
             var problems = new List<string>();
             var files = Directory.EnumerateFiles(Path.Combine(root, SetLayout.MetadataDir))
-                .OrderBy(f => f, StringComparer.Ordinal).ToList();
+                .Take(NativePublication.CountLimit+1).OrderBy(f => f, StringComparer.Ordinal).ToList();
+            NativePublication.Check(files.Count<=NativePublication.CountLimit);
 
             var items = new List<(int? Number, BundleItem Item)>();
             foreach (var file in files)
@@ -189,7 +219,7 @@ public static class MarketplaceBundle
             string collectionPath = Path.Combine(root, MarketplaceFiles.CollectionName);
             if (File.Exists(collectionPath))
             {
-                try { collection = ParseCollection(File.ReadAllText(collectionPath)); }
+                try { collection = ParseCollection(ReadText(collectionPath)); }
                 catch (Exception ex) when (ex is JsonException or InvalidDataException)
                 {
                     problems.Add($"{MarketplaceFiles.CollectionName}: {ex.Message}");
@@ -216,9 +246,15 @@ public static class MarketplaceBundle
         }
     }
 
+    private static string ReadText(string path)
+    {
+        try { return new UTF8Encoding(false,true).GetString(NativePublication.Read(path,Profiles.PublicToken.MaxBytes)); }
+        catch(DecoderFallbackException ex){throw new InvalidDataException("Bundle document is not valid UTF-8.",ex);}
+    }
+
     private static BundleItem ParseItem(string root, string file, string leaf)
     {
-        using var doc = JsonDocument.Parse(File.ReadAllText(file));
+        using var doc = JsonDocument.Parse(ReadText(file));
         var el = doc.RootElement;
         if (el.ValueKind != JsonValueKind.Object) throw new InvalidDataException("not a JSON object");
 
@@ -243,8 +279,13 @@ public static class MarketplaceBundle
                 if (value is not null) attributes.Add(new MetadataAttribute(t.GetString()!, value));
             }
 
+        Profiles.PublicToken? typed=null;
+        var target=el.TryGetProperty("attributes",out _) ? Profiles.PublicTarget.OpenSea :
+            el.TryGetProperty("decimals",out _)||el.TryGetProperty("properties",out _) ? Profiles.PublicTarget.Erc1155 : Profiles.PublicTarget.Erc721;
+        try { typed=Profiles.PublicToken.Read(System.Text.Encoding.UTF8.GetBytes(el.GetRawText()),target); }
+        catch(Exception e) when(e is InvalidDataException or JsonException or ArgumentException) { /* legacy viewing only, never publish from this DTO */ }
         return new BundleItem(0, leaf, name, Str("description") ?? string.Empty, image,
-            ResolveImage(root, image), Str("external_url"), Str("animation_url"), attributes);
+            ResolveImage(root, image), Str("external_url"), Str("animation_url"), attributes) { TypedToken=typed };
     }
 
     private static BundleCollection ParseCollection(string json)
@@ -323,8 +364,12 @@ public static class MarketplaceBundle
             if (rel.Length == 0) continue;
             string path = Path.GetFullPath(Path.Combine(full, rel.Replace('/', Path.DirectorySeparatorChar)));
             // Never outside the bundle: a link with .. in it must not read the user's other folders.
-            if (!path.StartsWith(full + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
-            if (File.Exists(path)) return path;
+            if (!NativePublication.Below(path,full)) continue;
+            if (File.Exists(path))
+            {
+                try { NativePublication.Local(path); } catch(InvalidDataException) {continue;}
+                return path;
+            }
         }
         return null;
     }

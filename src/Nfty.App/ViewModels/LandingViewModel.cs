@@ -19,6 +19,24 @@ namespace Nfty.App.ViewModels;
 /// had shipped, which is the sort of comment that makes a reader distrust the rest of the file.</summary>
 public partial class LandingViewModel : ViewModelBase
 {
+    [RelayCommand]
+    private async Task OpenMetadata()
+    {
+        if (await _picker.OpenFileAsync("Item metadata · choose an archive, set.json or item",
+            ".cbk", ".rcp", ".igt", ".set", ".json") is not {} path) return;
+        try
+        {
+            var editor = Path.GetExtension(path).ToLowerInvariant() is ".json" or ".set" ? null :
+                await BusyViewModel.RunAsync(_dialogs, "Opening metadata", Path.GetFileName(path),
+                    (_, _) => Task.Run(() => new ItemMetadataService(path)));
+            using var dialog = new ItemMetadataDialogViewModel(path, editor, _dialogs, _picker, _bridge, _publishing);
+            var answer = _dialogs.ShowAsync<object>(dialog);
+            if (editor is null) await dialog.Inspect();
+            await answer;
+        }
+        catch (Exception ex) { await _dialogs.ShowErrorAsync("Could not open metadata", ErrorText.For(ex)); }
+    }
+    private readonly IPublishingSettings? _publishing;
     private readonly INavigationService _nav;
     private readonly IDialogService _dialogs;
     private readonly IFilePickerService _picker;
@@ -81,6 +99,7 @@ public partial class LandingViewModel : ViewModelBase
     /// <param name="community">Builds the Community page; null leaves Browse the community gallery dim.</param>
     /// <param name="communityCache">The gallery cache; only its CACHED list is read here, never the network.</param>
     /// <param name="communitySeen">Counts the cached entries the reader has not looked at.</param>
+    /// <param name="publishing">Pinning destination for reviewed public metadata exports.</param>
     public LandingViewModel(INavigationService nav, IDialogService dialogs,
         IFilePickerService picker, IRecentsService recents, ICookBookSession session,
         Func<LoadedCookBook, ExplorerViewModel> explorerFactory,
@@ -91,8 +110,9 @@ public partial class LandingViewModel : ViewModelBase
         IImageBridge? bridge = null, IParallelismSetting? threads = null,
         IViewerHost? viewer = null, Func<IEnumerable<string>>? bookCandidates = null,
         IAppSettings? settings = null, Func<CommunityViewModel>? community = null,
-        ICommunityCache? communityCache = null, ICommunitySeen? communitySeen = null)
+        ICommunityCache? communityCache = null, ICommunitySeen? communitySeen = null, IPublishingSettings? publishing = null)
     {
+        _publishing = publishing;
         _community = community; _communityCache = communityCache; _communitySeen = communitySeen;
         _settings = settings;
         _viewer = viewer; _bookCandidates = bookCandidates;
@@ -345,7 +365,7 @@ public partial class LandingViewModel : ViewModelBase
         {
             // One retry, somewhere that is writable on every platform. A demo that cannot be
             // unpacked beside the app is still worth having in a temp folder.
-            try { path = DemoCookBook.WriteTo(Path.Combine(Path.GetTempPath(), "nfty-demo")); }
+            try { path = DemoCookBook.WriteTo(VersionedDemoFolder(DemoFallbackRoot)); }
             catch (Exception ex)
             {
                 _ = _dialogs.ShowErrorAsync("Could not unpack the demo",
@@ -356,12 +376,17 @@ public partial class LandingViewModel : ViewModelBase
         OpenPath(path);
     }
 
-    /// <summary>Where the demo is unpacked: a <c>demo</c> folder beside the <c>.nfty</c> store, so
-    /// it sits next to the app rather than inside the app's private folder.</summary>
-    private string DemoFolder() =>
+    // App-managed demos are versioned; never replace an earlier copy that might contain edits.
+    // The CLI demo <directory> argument remains user-selected with its existing no-overwrite semantics.
+    internal string DemoFallbackRoot { get; init; } = Path.Combine(Path.GetTempPath(), "nfty-demo");
+
+    private static string VersionedDemoFolder(string root) =>
+        Path.Combine(root, FormattableString.Invariant($"v{Schema.Current}"));
+
+    private string DemoFolder() => VersionedDemoFolder(
         _store?.Resolution.Directory is { } dir && Path.GetDirectoryName(dir) is { Length: > 0 } root
             ? Path.Combine(root, "demo")
-            : Path.Combine(Path.GetTempPath(), "nfty-demo");
+            : DemoFallbackRoot);
 
     [RelayCommand]
     private async Task Import()
@@ -369,10 +394,12 @@ public partial class LandingViewModel : ViewModelBase
         var path = await _picker.OpenFileAsync("Import", ".cbk", ".rcp", ".igt");
         if (path is null) return;
         // Same reason as OpenRecent's: a Set folder has no extension to resolve.
-        if (SetReader.IsSetFolder(path) || Directory.Exists(path) && MarketplaceBundle.IsBundle(path)) { OpenSetPath(path); return; }
-
         ArchiveKind kind;
-        try { kind = Archives.KindOf(path); }
+        try
+        {
+            if (File.Exists(Path.Combine(path, SetLayout.ManifestFile)) || Directory.Exists(path) && MarketplaceBundle.IsBundle(path)) { OpenSetPath(path); return; }
+            kind = Archives.KindOf(path);
+        }
         catch (Exception ex) { await _dialogs.ShowErrorAsync("Could not import", ErrorText.For(ex)); return; }
 
         if (kind == ArchiveKind.CookBook) { OpenPath(path); return; }
@@ -400,7 +427,7 @@ public partial class LandingViewModel : ViewModelBase
     private void OpenLooseRecipe(string path)
     {
         LoadedRecipe recipe;
-        try { recipe = RecipeArchive.Read(path); }
+        try { recipe = RecipeArchive.ReadForNativeItems(path); }
         catch (Exception ex) { _ = _dialogs.ShowErrorAsync("Could not open", ErrorText.For(ex)); return; }
         var book = LooseWorkspace.WrapRecipe(recipe);
         _session.Open(book, null);            // no source .cbk → the Explorer is read-only; session owns `book`
@@ -411,7 +438,7 @@ public partial class LandingViewModel : ViewModelBase
     private void OpenLooseIngredient(string path)
     {
         LoadedIngredient ing;
-        try { ing = IngredientArchive.Read(path); }
+        try { ing = IngredientArchive.ReadForNativeItems(path); }
         catch (Exception ex) { _ = _dialogs.ShowErrorAsync("Could not open", ErrorText.For(ex)); return; }
         if (ing.VariantImages.Count == 0)
         {
@@ -443,7 +470,7 @@ public partial class LandingViewModel : ViewModelBase
         try
         {
             book = await BusyViewModel.RunAsync(_dialogs, "Opening CookBook", "Reading the book…",
-                (_, ct) => CookBookArchive.ReadAsync(path, ct, par), cancellable: true);
+                (_, ct) => CookBookArchive.ReadForNativeItemsAsync(path, ct, par), cancellable: true);
         }
         catch (OperationCanceledException) { return; }   // the user stopped it: nothing opened
         catch (Exception ex) { await _dialogs.ShowErrorAsync("Could not open", ErrorText.For(ex)); return; }
@@ -543,7 +570,7 @@ public partial class LandingViewModel : ViewModelBase
             // - a Set on a network share - is stopped from the card, and its unpacked copy goes too.
             set = await BusyViewModel.RunAsync(_dialogs, "Opening Set",
                 Directory.Exists(path) ? "Reading the collection…" : "Unpacking…",
-                (busy, ct) => SetReader.ReadAsync(path, ct, par, busy.Counting("assets")), cancellable: true);
+                (busy, ct) => SetReader.ReadCurrentAsync(path, ct), cancellable: true);
         }
         catch (OperationCanceledException)
         {
@@ -674,6 +701,16 @@ public partial class LandingViewModel : ViewModelBase
 
             try
             {
+                if (prompt.Payload?.Target is {} target)
+                {
+                    if (_viewer is null) throw new InvalidOperationException("A viewer is required to open this public critique.");
+                    var subject = await Viewer.ViewerOpener.OpenNativeCritiqueAsync(path, passphrase, target, _dialogs);
+                    subject.Gallery.Host = _viewer;
+                    subject.Gallery.Dialogs = _dialogs;
+                    _viewer.Open(subject);
+                    RecordRecent(new RecentItem(subject.Title, $"sealed critique · {subject.Gallery.Items.Count} assets", path, false));
+                    return;
+                }
                 var set = SealedSetReader.Open(path, passphrase);
                 _nav.To(_setBrowserFactory(set));
                 RecordRecent(new RecentItem(set.Manifest.Name,
@@ -743,10 +780,12 @@ public partial class LandingViewModel : ViewModelBase
         // true. Without it the next statement threw "has no extension", which describes the
         // mechanism rather than the situation, and the entry could never be reopened.
         // `CommandFactory.Inspect` has done it in this order since the CLI learned to read a Set.
-        if (SetReader.IsSetFolder(path) || Directory.Exists(path) && MarketplaceBundle.IsBundle(path)) { OpenSetPath(path); return; }
-
         ArchiveKind kind;
-        try { kind = Archives.KindOf(path); }
+        try
+        {
+            if (File.Exists(Path.Combine(path, SetLayout.ManifestFile)) || Directory.Exists(path) && MarketplaceBundle.IsBundle(path)) { OpenSetPath(path); return; }
+            kind = Archives.KindOf(path);
+        }
         catch (Exception ex) { _ = _dialogs.ShowErrorAsync("Can't open", ErrorText.For(ex)); return; }
         switch (kind)
         {

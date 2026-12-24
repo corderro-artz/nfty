@@ -262,7 +262,7 @@ public static partial class CommandFactory
     private static int ModelFromIngredient(string file, string variantId, string outPath, RiseOptions options,
         (byte Front, byte Back)? fill, Parallelism threads)
     {
-        using var ing = IngredientArchive.Read(file, threads);
+        using var ing = IngredientArchive.ReadForNativeItems(file, threads);
         if (!ing.VariantImages.TryGetValue(variantId, out var art))
             throw new ArgumentException(
                 $"Ingredient '{ing.Manifest.Id}' has no variant '{variantId}'; its variants are "
@@ -276,7 +276,7 @@ public static partial class CommandFactory
     /// through <see cref="StackDepth.Combine"/>, the one stack rule the Rise page and a cooked Set use.</summary>
     private static int ModelFromRecipe(string file, string seed, string outPath, RiseOptions options, Parallelism threads)
     {
-        using var recipe = RecipeArchive.Read(file, threads);
+        using var recipe = RecipeArchive.ReadForNativeItems(file, threads);
         var problems = Validator.ValidateRecipe(recipe);
         if (problems.Count > 0) { Report(problems); return 1; }
 

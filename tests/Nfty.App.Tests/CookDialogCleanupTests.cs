@@ -229,14 +229,16 @@ public class CookDialogCleanupTests
             try
             {
                 var bookPath = DemoCookBook.WriteTo(temporary.FullName);
-                var output = Path.Combine(temporary.FullName, "Chest Demo");
+                var parent = Directory.CreateDirectory(Path.Combine(temporary.FullName, "Chest Demo")).FullName;
+                var output = Path.Combine(parent, "items");
+                Assert.False(Directory.Exists(output));
                 using var provider = new ServiceCollection().AddNftyApp()
                     .AddSingleton<IStateStore>(StateStore.InMemory())
                     .AddSingleton<IRecentsService>(new RecentsService(Path.Combine(temporary.FullName, "recents")))
-                    .AddSingleton<IFilePickerService>(new DocumentationPicker(output))
+                    .AddSingleton<IFilePickerService>(new DocumentationPicker(parent))
                     .AddSingleton<IFolderRevealer>(new NoopFolderRevealer())
                     .BuildServiceProvider();
-                var book = CookBookArchive.Read(bookPath);
+                var book = CookBookArchive.ReadForNativeItems(bookPath);
                 provider.GetRequiredService<ICookBookSession>().Open(book, bookPath);
                 using var explorer = provider.GetRequiredService<Func<LoadedCookBook, ExplorerViewModel>>()(book);
                 var shell = provider.GetRequiredService<ShellViewModel>();
@@ -266,16 +268,38 @@ public class CookDialogCleanupTests
                     raw.SaveAsPng(Path.Combine(destination, $"{tag}-{name}.png"));
                     return new Rect(origin - new Vector(12, 12), end - new Vector(12, 12));
                 }
+                // A failed real Cook opens a nested modal. Preserve its exact diagnostic instead
+                // of leaving an unattended documentation capture waiting for someone to dismiss it.
+                ErrorDialogViewModel? failed = null;
+                void CaptureError()
+                {
+                    if (dialogs.Active is not ErrorDialogViewModel error) return;
+                    failed = error;
+                    dialogs.Close(error, null);
+                }
+                dialogs.Changed += CaptureError;
                 try
                 {
                     var formBounds = SaveCard("cook-dialog");
                     await cook.CookCommand.ExecuteAsync(null);
                     Dispatcher.UIThread.RunJobs();
+                    Assert.True(failed is null, failed is null ? null : $"{failed.Title}: {failed.Message}");
                     Assert.True(cook.IsDone);
                     Assert.IsNotType<ErrorDialogViewModel>(dialogs.Active);
-                    using var written = SetReader.Read(output);
+                    Assert.Equal(output, cook.OutputPath);
+                    using var written = await SetReader.ReadCurrentAsync(output);
                     Assert.Equal(50, written.Manifest.Count);
-                    Assert.Equal(50, Directory.GetFiles(Path.Combine(output, SetLayout.ImagesDir)).Length);
+                    Assert.Equal(50, written.Items.Count);
+                    Assert.All(written.Items, item =>
+                    {
+                        Assert.True(File.Exists(item.ImagePath));
+                        Assert.NotNull(item.Native);
+                        Assert.Contains(item.Native.ResourceHashes.Keys, path =>
+                            path.StartsWith(SetLayout.ModelsDir + "/", StringComparison.Ordinal)
+                            && path.EndsWith(".glb", StringComparison.Ordinal));
+                    });
+                    Assert.Equal(DemoCookBook.Bytes(), File.ReadAllBytes(bookPath));
+                    Assert.Equal(50, Directory.GetFiles(Path.Combine(output, SetLayout.ImagesDir), "*.png").Length);
                     int models = Directory.GetFiles(Path.Combine(output, SetLayout.ModelsDir), "*.glb").Length;
                     Assert.Equal(50, models);
                     var doneBounds = SaveCard("cook-done");
@@ -289,7 +313,7 @@ public class CookDialogCleanupTests
                             Form = Bounds(formBounds), Done = Bounds(doneBounds), RawWidth = 1392, RawHeight = 768,
                         }));
                 }
-                finally { dialogs.Close(null); await answer; window.Close(); }
+                finally { dialogs.Changed -= CaptureError; dialogs.Close(cook, null); await answer; window.Close(); }
             }
             finally { temporary.Delete(true); }
         }

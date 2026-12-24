@@ -23,6 +23,11 @@
           </Border>
 
           <TextBlock Text="{Binding Policy}" Classes="caveat" />
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+            <TextBlock Text="CONTENTS" Classes="plabel" VerticalAlignment="Center"/>
+            <ComboBox Grid.Column="1" ItemsSource="{Binding Payloads}" SelectedItem="{Binding Payload}"
+                      HorizontalAlignment="Stretch" AutomationProperties.Name="Expected sealed contents"/>
+          </Grid>
 
           <StackPanel Spacing="4">
             <TextBlock Text="PASSPHRASE" Classes="plabel" />

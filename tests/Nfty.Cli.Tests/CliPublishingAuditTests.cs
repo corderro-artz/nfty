@@ -82,14 +82,13 @@ public class CliPublishingAuditTests
         const string passphrase = "audit-only-passphrase-7f2";
         string key = Path.Combine(input.Root, "key.txt");
         File.WriteAllText(key, passphrase + "\r\nignored second line");
-        var args = new List<string> { "export", input.Set, "--out", input.Out, "--key", "file:" + key };
-        if (preset) args.AddRange(["--preset", "sealedcritique"]);
-        else args.Add("--seal");
-        var (code, _, err) = ProgramTests.Run(args.ToArray());
-        Assert.True(code == 0, err);
-        using var opened = SealedSetReader.Open(Directory.GetFiles(input.Out, "*.tin").Single(), passphrase);
-        Assert.Single(opened.Items);
-        Assert.Equal("audit-seed", opened.Manifest.Seed);
+        string tin = input.Out + ".tin";
+        string[] shape = preset ? ["--preset", "sealedcritique"] : ["--seal"];
+        CurrentCliFixture.Approve(input.Set, tin, out _, [..shape, "--key", "file:" + key]);
+        var opened = SealedSetReader.OpenNativePublic(tin, passphrase, Nfty.Core.Publish.Profiles.PublicTarget.OpenSea);
+        var item = Assert.Single(opened.Tokens);
+        Assert.Contains("Audit", item.Name);
+        Assert.False(opened.Header.Policy.AllowExport);
     }
 
     [Theory]
@@ -104,7 +103,14 @@ public class CliPublishingAuditTests
         string option = pinata ? "--pinata-key" : "--key";
         var args = pinata
             ? new List<string> { "ipfs", "status", "--pinata", option, marker }
-            : new List<string> { "export", input.Set, "--out", input.Out, "--seal", option, marker };
+            : new List<string> { "export", input.Set, "--out", input.Out + ".tin", "--seal", option, marker };
+        if (!pinata)
+        {
+            var plan = ProgramTests.Run("export", input.Set, "--out", input.Out + ".tin", "--seal", "--dry-run", "--json");
+            Assert.Equal(0, plan.Code);
+            using var json = System.Text.Json.JsonDocument.Parse(plan.Out);
+            args.AddRange(["--approve", json.RootElement.GetProperty("disclosureDigest").GetString()!]);
+        }
         if (verbose) args.Add("--verbose");
         var (code, stdout, stderr) = ProgramTests.Run(args.ToArray());
         Assert.Equal(1, code);
@@ -134,14 +140,7 @@ public class CliPublishingAuditTests
 
         public Input()
         {
-            using var generated = new GeneratedSet("Audit", "d", "A", "audit-seed", [new GeneratedAsset
-            {
-                SetNumber = 1, Dna = "dna1", RecipeId = "cat", RecipeName = "Cat",
-                Image = new Image<Rgba32>(2, 2, new Rgba32(30, 60, 90, 255)),
-                Traits = [new TraitSelection("bg", "Background", "v", "Solid")],
-                ColorRolls = [new ColorRoll("bg", LayerKind.Custom, null, null, null)],
-            }]);
-            SetWriter.Write(generated, Set, pack: false);
+            CurrentCliFixture.Cook(Root, Set);
         }
 
         public void Dispose() => Directory.Delete(Root, recursive: true);

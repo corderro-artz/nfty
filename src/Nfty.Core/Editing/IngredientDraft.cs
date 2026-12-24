@@ -1,3 +1,4 @@
+using Nfty.Core.Formats;
 using Nfty.Core.Model;
 
 namespace Nfty.Core.Editing;
@@ -21,6 +22,49 @@ public sealed class IngredientDraft
     public Dimensions Canvas { get; }
     /// <summary>The variants being edited.</summary>
     public List<VariantDraft> Variants { get; }
+
+    /// <summary>Authored layer block, including portable declarations for a standalone asset.</summary>
+    public ItemMetadataBlock? ItemMetadata { get; set; }
+
+    /// <summary>Build an editable layer without rebuilding its metadata from display values. Pixel buffers are
+    /// independent copies; depth and component records are immutable.</summary>
+    /// <param name="layer">Source ingredient; remains caller-owned.</param>
+    /// <param name="canvas">Effective recipe canvas.</param>
+    /// <returns>Lossless draft for a supported source.</returns>
+    public static IngredientDraft FromLoaded(LoadedIngredient layer, Dimensions canvas)
+    {
+        UnsupportedSchemaVersionException.Require(layer.Manifest);
+        if (layer.Manifest.ItemMetadata?.Format is not (null or 1) || layer.Manifest.Variants.Any(v => v.ItemMetadata?.Format is not null))
+            throw new InvalidDataException("Unsupported metadata format for an ingredient draft.");
+        RequireLayerId(layer.Manifest.Id);
+        IngredientArchive.EnsureUniqueVariantIds(layer.Manifest);
+        var ids = layer.Manifest.Variants.Select(v => v.Id).ToHashSet(StringComparer.Ordinal);
+        if (ids.Count != layer.Manifest.Variants.Count || !ids.SetEquals(layer.VariantImages.Keys) || !ids.IsSupersetOf(layer.Depths.Keys))
+            throw new InvalidDataException("Variant IDs do not match artwork/depth keys.");
+        var m = layer.Manifest;
+        return new(m.Id, m.Name, m.Kind, m.Colorization, canvas, m.Variants.Select(v =>
+        {
+            var img = layer.VariantImages[v.Id];
+            if (img.Frames.Count != 1)
+                throw new InvalidDataException("An ingredient draft cannot represent multiple image frames.");
+            var depth = layer.Depths.GetValueOrDefault(v.Id);
+            if (img.Width != canvas.Width || img.Height != canvas.Height ||
+                depth is not null && (depth.Width != canvas.Width || depth.Height != canvas.Height))
+                throw new InvalidDataException("Artwork or depth does not match the draft canvas.");
+            // A ValueMap can store one intensity and alpha, not three independent RGB channels.
+            // Refuse the lossy conversion even for transparent pixels. Custom layers retain exact RGBA.
+            if (m.Kind != LayerKind.Custom)
+                img.ProcessPixelRows(rows =>
+                {
+                    for (int y = 0; y < rows.Height; y++)
+                        foreach (var pixel in rows.GetRowSpan(y))
+                            if (!Imaging.Palette.IsGray(new(pixel.R, pixel.G, pixel.B)))
+                                throw new InvalidDataException("Cannot edit a non-grayscale image as a value map without changing its pixels.");
+                });
+            return new VariantDraft(v.Id, v.Name, v.Weight, ValueMap.FromImage(img),
+                m.Kind == LayerKind.Custom ? ColorMap.FromImage(img) : null) { ItemMetadata = v.ItemMetadata, Depth = depth };
+        })) { ItemMetadata = m.ItemMetadata };
+    }
 
     /// <summary>Creates a draft ingredient.</summary>
     /// <param name="id">Stable identifier.</param>
@@ -49,6 +93,8 @@ public sealed class IngredientDraft
     /// <returns>The new variant, already added.</returns>
     public VariantDraft AddVariant(string id, string name, double weight)
     {
+        RequireEditableGrammar();
+        RequireNewId(id);
         var v = new VariantDraft(id, name, weight, ValueMap.ForCanvas(Canvas),
             Kind == LayerKind.Custom ? ColorMap.ForCanvas(Canvas) : null);
         Variants.Add(v);
@@ -65,11 +111,12 @@ public sealed class IngredientDraft
     /// <exception cref="InvalidOperationException">The source is absent, or the new id is taken.</exception>
     public VariantDraft DuplicateVariant(string sourceId, string newId, string newName)
     {
+        RequireEditableGrammar();
         var src = Variants.FirstOrDefault(v => v.Id == sourceId)
             ?? throw new InvalidOperationException($"No variant '{sourceId}' in ingredient '{Id}'.");
-        if (Variants.Any(v => v.Id == newId))
-            throw new InvalidOperationException($"Variant id '{newId}' already exists in ingredient '{Id}'.");
-        var copy = new VariantDraft(newId, newName, src.Weight, src.Map.Clone(), src.Color?.Clone());
+        RequireNewId(newId);
+        var copy = new VariantDraft(newId, newName, src.Weight, src.Map.Clone(), src.Color?.Clone())
+            { ItemMetadata = src.ItemMetadata, Depth = src.Depth };
         Variants.Add(copy);
         return copy;
     }
@@ -79,8 +126,30 @@ public sealed class IngredientDraft
     /// <exception cref="InvalidOperationException">The ingredient has no variant with that id.</exception>
     public void RemoveVariant(string id)
     {
+        RequireEditableGrammar();
         var v = Variants.FirstOrDefault(x => x.Id == id)
             ?? throw new InvalidOperationException($"No variant '{id}' in ingredient '{Id}'.");
         Variants.Remove(v);
+    }
+
+    internal static void RequireLayerId(string id)
+    {
+        if (!AuthoringContract.IsMemberId(id, "ingredient"))
+            throw new InvalidDataException("The ingredient ID cannot be used as an archive member name.");
+    }
+
+    private void RequireNewId(string id)
+    {
+        RequireLayerId(Id);
+        if (!AuthoringContract.IsMemberId(id, "variant"))
+            throw new InvalidDataException("The variant ID cannot be used as an archive member name.");
+        if (Variants.Any(v => ArchiveInputBudget.MemberComparer.Equals(v.Id, id)))
+            throw new InvalidOperationException("The variant ID collides with an existing archive member.");
+    }
+
+    private void RequireEditableGrammar()
+    {
+        if (ItemMetadata?.Format is not (null or 1) || Variants.Any(v => v.ItemMetadata?.Format is not null))
+            throw new InvalidDataException("Cannot modify variants with an unsupported metadata grammar.");
     }
 }

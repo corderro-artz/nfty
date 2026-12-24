@@ -15,7 +15,7 @@ The top-level container: canvas, collection identity, and the per-Recipe roll we
 ### CookBookManifest(string, string, Dimensions, Collection, IReadOnlyDictionary&lt;string, double&gt;, int, int?, IReadOnlyList&lt;string&gt;?, IReadOnlyList&lt;string&gt;?, bool) { #m-ctor-system-string-system-string-nfty-core-model-dimen-564654 }
 
 ```csharp
-public CookBookManifest(string Id, string Name, Dimensions Canvas, Collection Collection, IReadOnlyDictionary<string, double> RecipeWeights, int SchemaVersion = 3, int? TargetSupply = null, IReadOnlyList<string>? Palette = null, IReadOnlyList<string>? RecipeOrder = null, bool PartialAlpha = false);
+public CookBookManifest(string Id, string Name, Dimensions Canvas, Collection Collection, IReadOnlyDictionary<string, double> RecipeWeights, int SchemaVersion = 4, int? TargetSupply = null, IReadOnlyList<string>? Palette = null, IReadOnlyList<string>? RecipeOrder = null, bool PartialAlpha = false);
 ```
 
 **Parameters**
@@ -66,6 +66,14 @@ public string Id { get; init; }
 ```
 
 Stable identifier, used as the archive's own name and in output metadata.
+
+### ItemMetadata { #p-itemmetadata }
+
+```csharp
+public ItemMetadataBlock? ItemMetadata { get; init; }
+```
+
+Optional item component authoring declarations. Never part of rolling, DNA or pixels.
 
 ### Name { #p-name }
 

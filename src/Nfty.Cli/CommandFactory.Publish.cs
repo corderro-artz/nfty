@@ -4,6 +4,7 @@ using Nfty.Core.Formats;
 using Nfty.Core.Imaging;
 using Nfty.Core.Output;
 using Nfty.Core.Publish;
+using Nfty.Core.Publish.Profiles;
 using Nfty.Core.Stats;
 
 namespace Nfty.Cli;
@@ -22,10 +23,8 @@ public static partial class CommandFactory
         };
         var outDir = new Option<string>("--out", "-o")
         {
-            Description = "Folder to write the export into. The export is named after the "
-                + "COLLECTION, not the folder you cooked into - a working folder is called whatever "
-                + "you typed into a picker, and a Set opened from a .set is read out of a temporary "
-                + "one.",
+            Description = "Exact new output path: a folder with --folder, an archive by default, "
+                + "a .tin for sealed critique, or a .rcp/.igt with --recipe.",
             Required = true,
         };
         var preset = new Option<string?>("--preset")
@@ -33,9 +32,21 @@ public static partial class CommandFactory
             Description = "Start from a named preset: "
                 + string.Join("; ", Enum.GetValues<ExportPreset>()
                     .Select(p => $"{Slug(p)} — {ExportOptions.SummaryOf(p)}"))
-                + " Every flag below overrides whichever preset was chosen.",
+                + " Native exports also support public-asset-pack, standalone, game-pack, images-only, models-only, art-only and sprite-sheet. "
+                + "Review --dry-run then pass the returned digest with --approve.",
         };
-        preset.AcceptOnlyFromAmong(Enum.GetValues<ExportPreset>().Select(Slug).ToArray());
+        preset.AcceptOnlyFromAmong(Enum.GetValues<ExportPreset>().Select(Slug).Concat(NativePresets.Keys).Distinct(StringComparer.Ordinal).ToArray());
+        var native = NativeOption();
+        var dry = DryOption();
+        var json = JsonOption();
+        var item = ItemOption();
+        var rates = RatesOption();
+        var profile = ProfileOption();
+        var policy = new Option<string?>("--policy") { Description = "PublicProfile JSON with conditional settings and trait allowlist." };
+        var approve = new Option<string?>("--approve") { Description = "Exact disclosureDigest from --dry-run. Required to write or upload a native export." };
+        var recipe = new Option<string?>("--recipe") { Description = "Extract a portable recipe by ID from a book." };
+        var ingredient = new Option<string?>("--ingredient") { Description = "Extract this ingredient from --recipe instead." };
+        var cover = new Option<int?>("--cover-item") { Description = "Logical number for the native collection image." };
 
         var images = new Option<bool>("--images") { Description = "Include the generated art." };
         var noImages = new Option<bool>("--no-images") { Description = "Leave the generated art out." };
@@ -59,7 +70,7 @@ public static partial class CommandFactory
         var sheet = new Option<bool>("--sheet")
         {
             Description = "Also stitch every asset into one spritesheet.png, in the Set's own numbering, "
-                + "carrying its grid inside the file.",
+                + "carrying its grid inside the file. Local public image-bearing exports only; use --preset sprite-sheet for just the sheet.",
         };
         var sheetCols = new Option<int>("--sheet-cols")
         {
@@ -125,9 +136,10 @@ public static partial class CommandFactory
         var tokenNames = new Option<string?>("--token-names")
         {
             Description = "How the exported files are named: padded (0001.json, 0001.png - the "
-                + "default, what nfty has always written) or token-id (metadata/1 with no extension "
+                + "generic default) or token-id (metadata/1 with no extension "
                 + "and images/1.png, which is what a contract's baseURI + tokenId resolves). Also "
-                + "renames the #n in each item's name and every link. nfty/ files keep the Set's names.",
+                + "renames the #n in each item's name and every link. The explicit marketplace preset defaults to token-id. "
+                + "nfty/ files keep the Set's names.",
         };
         tokenNames.AcceptOnlyFromAmong(TokenNamingTokens.Words.ToArray());
         var startId = new Option<int>("--start-id")
@@ -189,7 +201,8 @@ public static partial class CommandFactory
         { path, outDir, preset, images, noImages, openSea, noOpenSea, nfty, noNfty, models, noModels,
           sheet, sheetCols, sheetRows, watermark, watermarkCorner, book, folder, pack, seal, note, key,
           artOnly, imageBaseUri, modelBaseUri, tokenNames, startId, externalUrl, collection, noCollection, externalLink, royalty,
-          feeRecipient, collectionImage, setManifest, noSetManifest, upload };
+          feeRecipient, collectionImage, setManifest, noSetManifest, upload, native, dry, json, item, rates, profile, policy, approve,
+          recipe, ingredient, cover };
         pin.AddTo(cmd);
 
         // Dependent options are REJECTED without what they depend on, never ignored: a --sheet-cols
@@ -257,136 +270,75 @@ public static partial class CommandFactory
 
         cmd.SetAction(parse =>
         {
-            if (parse.GetValue(folder) && parse.GetValue(pack))
-                throw new InvalidOperationException("--folder and --pack ask for different things.");
-
-            var options = parse.GetValue(preset) is { } chosen
-                ? ExportOptions.For(Parse(chosen))
-                : new ExportOptions();
-
-            // Each flag overrides the preset it started from. Both halves of every pair exist so a
-            // preset can be turned OFF as well as on: with only `--nfty`, there would be no way to
-            // drop the nfty metadata from the asset-pack preset without rebuilding the whole
-            // command line out of individual flags.
-            if (parse.GetValue(images)) options = options with { Images = true };
-            if (parse.GetValue(noImages)) options = options with { Images = false };
-            if (parse.GetValue(openSea)) options = options with { OpenSeaMetadata = true };
-            if (parse.GetValue(noOpenSea)) options = options with { OpenSeaMetadata = false };
-            if (parse.GetValue(nfty)) options = options with { NftyMetadata = true };
-            if (parse.GetValue(noNfty)) options = options with { NftyMetadata = false };
-            if (parse.GetValue(models)) options = options with { Models = true };
-            if (parse.GetValue(noModels)) options = options with { Models = false };
-            if (parse.GetValue(sheet))
-                options = options with
+                return ItemCommand(parse.GetValue(json), () =>
                 {
-                    SpriteSheet = true,
-                    SpriteSheetColumns = parse.IsGiven(sheetCols) ? parse.GetValue(sheetCols) : null,
-                    SpriteSheetRows = parse.IsGiven(sheetRows) ? parse.GetValue(sheetRows) : null,
-                };
-            if (parse.GetValue(watermark))
-                options = options with
-                {
-                    NumberWatermark = true,
-                    WatermarkCorner = parse.GetValue(watermarkCorner) is { } corner ? CornerOf(corner) : StampCorner.BottomRight,
-                };
-            if (parse.GetValue(folder)) options = options with { Shape = ExportShape.Folder };
-            if (parse.GetValue(pack)) options = options with { Shape = ExportShape.Archive };
-            if (parse.GetValue(seal)) options = options with { Sealed = true };
-            if (parse.GetValue(note) is { Length: > 0 } text) options = options with { Note = text };
-            if (parse.IsGiven(key) && !options.Sealed)
-                throw new InvalidOperationException("--key supplies a sealing passphrase; it needs --seal or a sealed preset.");
+                    bool Given(params Option[] flags) => flags.Any(f => parse.IsGiven(f));
+                    if (Given(recipe, ingredient))
+                    {
+                        Option[] allowed = [recipe, ingredient, outDir, json, dry, native];
+                        if (cmd.Options.Any(o => !allowed.Contains(o) && parse.IsGiven(o)))
+                            throw new ArgumentException("Extract portable parts separately from Set publication.");
+                        return ExtractPart(parse.GetValue(path)!, parse.GetValue(recipe) ?? throw new ArgumentException("--recipe required."),
+                            parse.GetValue(ingredient), parse.GetValue(outDir)!, parse.GetValue(dry));
+                    }
+                    if (parse.GetValue(folder) && parse.GetValue(pack))
+                        throw new InvalidOperationException("--folder and --pack ask for different things.");
+                    if (parse.GetValue(noImages) && parse.GetValue(noOpenSea) && parse.GetValue(noNfty) && parse.GetValue(noModels))
+                        throw new ArgumentException("Nothing to export.");
+                    if (parse.GetValue(noOpenSea) && Given(imageBaseUri, externalUrl))
+                        throw new InvalidOperationException("--image-base-uri and --external-url require public token metadata.");
+                    if (parse.GetValue(artOnly) && Given(preset, models, profile, seal))
+                        throw new ArgumentException("Select an explicit preset or --art-only, which includes available models.");
+                    if (parse.GetValue(upload) && (parse.GetValue(sheet) || parse.GetValue(watermark)))
+                        throw new ArgumentException("Sheets and number stamps require a separate reviewed local export.");
+                    var package = parse.GetValue(artOnly) ? NativePackage.ArtOnly :
+                        NativePresets[parse.GetValue(preset) ?? (parse.GetValue(seal) ? "sealedcritique" : "marketplace")];
+                    if (parse.GetValue(seal) && package != NativePackage.SealedCritique ||
+                        Given(key) && package != NativePackage.SealedCritique || parse.GetValue(folder) && package == NativePackage.SealedCritique)
+                        throw new InvalidOperationException("--key and --seal require the sealedcritique preset and one packed .tin output.");
+                    if (Given(noImages, noOpenSea, nfty, setManifest, collectionImage) ||
+                        Given(images, openSea, noSetManifest, noNfty) && package is not (NativePackage.Marketplace or NativePackage.PublicAssetPack))
+                        throw new ArgumentException("The chosen content switches conflict with this preset. FullProject/AssetPack are private; choose a public preset for disclosure.");
+                    if ((Given(royalty, feeRecipient, externalLink, cover) && !Given(collection, preset)) || parse.GetValue(noCollection) && Given(royalty, feeRecipient, externalLink, cover))
+                        throw new InvalidOperationException("Collection settings require --collection or a collection preset.");
+                    if (Given(policy) && Given(profile, imageBaseUri, modelBaseUri, tokenNames, startId, externalUrl))
+                        throw new ArgumentException("Use the policy file or individual profile options.");
+                    var prefs = parse.GetValue(policy) is { } policyFile ? ReadProfile(policyFile)
+                        : new PublicProfile(PublicTargetOf(parse.GetValue(profile)))
+                        {
+                            ImageBaseUri = parse.GetValue(imageBaseUri), ModelBaseUri = parse.GetValue(modelBaseUri),
+                            ExternalUrlBase = parse.GetValue(externalUrl),
+                            Files = new(parse.GetValue(tokenNames) ?? (parse.GetValue(preset) == "marketplace" ? SetFiles.TokenIdWord : SetFiles.PaddedWord), Given(startId) ? parse.GetValue(startId) : 1)
+                        };
+                    var source = parse.GetValue(path)!;
+                    _ = MarketplaceRules.TryParseRoyalty(parse.GetValue(royalty), out var percent);
+                    var request = new NativePublishRequest(package, prefs, parse.GetValue(outDir)!)
+                    {
+                        Packed = !parse.GetValue(folder), LogicalNumber = parse.GetValue(item), CookBookPath = parse.GetValue(book),
+                        IncludeModels = !parse.GetValue(noModels), IncludeCollection = !parse.GetValue(noCollection),
+                        CollectionExternalLink = parse.GetValue(externalLink), RoyaltyPercent = percent,
+                        FeeRecipient = parse.GetValue(feeRecipient), CollectionImageNumber = parse.GetValue(cover),
+                        NumberWatermark = parse.GetValue(watermark),
+                        WatermarkCorner = CornerOf(parse.GetValue(watermarkCorner) ?? "bottom-right"),
+                        SpriteSheet = parse.GetValue(sheet),
+                        SpriteSheetColumns = Given(sheetCols) ? parse.GetValue(sheetCols) : null,
+                        SpriteSheetRows = Given(sheetRows) ? parse.GetValue(sheetRows) : null,
+                        SealNote = parse.GetValue(note)
+                    };
+                    if (!request.Public && Given(profile, policy, imageBaseUri, modelBaseUri, tokenNames, startId, externalUrl, collection, noCollection, models, noModels))
+                        throw new ArgumentException("Private exports retain the verified native records and resources.");
+                    if (request.VisualOnly && Given(collection, noCollection, profile, policy, imageBaseUri, modelBaseUri, externalUrl, models, noModels))
+                        throw new ArgumentException("Visual-only outputs cannot include metadata settings.");
+                    if (parse.GetValue(rates) is { } revised)
+                    {
+                        if (package != NativePackage.GamePack) throw new ArgumentException("Revised rates require a game-pack.");
+                        var targets = SetReader.ReadNative(source).Select(m => m.Item!.Key).OfType<Nfty.Core.Items.DefinitionKey>();
+                        request = request with { RevisedRates = BookRateTargets.Read(targets, revised) };
+                    }
+                    return PublishItems(source, request, parse.GetValue(dry), parse.GetValue(approve), parse.GetValue(key),
+                        parse.GetValue(upload) ? pin : null, parse, requireModels: parse.GetValue(models), json: parse.GetValue(json));
+                });
 
-            if (parse.GetValue(collection)) options = options with { IncludeCollectionMetadata = true };
-            if (parse.GetValue(noCollection)) options = options with { IncludeCollectionMetadata = false };
-            if (parse.GetValue(setManifest)) options = options with { IncludeSetManifest = true };
-            if (parse.GetValue(noSetManifest)) options = options with { IncludeSetManifest = false };
-            // Both callers ask only about the source, using identical default options. Keep the
-            // probe lazy so unrelated options retain their existing error and warning timing.
-            ExportPlan? defaultPlan = null;
-            ExportPlan DefaultPlan() => defaultPlan ??= SetExporter.Plan(parse.GetValue(path)!, new ExportOptions());
-            if (parse.GetValue(artOnly))
-            {
-                // The models go with the images when the Set has any: both are uploaded before the
-                // metadata can name them. Asked of the Set itself, so --art-only never needs --models.
-                bool hasModels = DefaultPlan().SetHasModels;
-                options = options with
-                {
-                    Images = true,
-                    Models = hasModels,
-                    OpenSeaMetadata = false,
-                    NftyMetadata = false,
-                    IncludeCollectionMetadata = false,
-                    IncludeSetManifest = false,
-                };
-            }
-
-            // Marketplace values are REJECTED where nothing would read them, never ignored: a
-            // --image-base-uri typed against an export with no metadata would quietly do nothing.
-            void Needs(bool meaningful, string why, params Option[] given)
-            {
-                foreach (var option in given)
-                    if (parse.IsGiven(option) && !meaningful)
-                        throw new InvalidOperationException($"{option.Name} {why}");
-            }
-            Needs(options.OpenSeaMetadata || options.IncludeCollectionMetadata,
-                "is written into the standard metadata and collection.json, and this export has neither.", imageBaseUri);
-            Needs(options.OpenSeaMetadata && options.Models,
-                "is written into the metadata's animation_url, and this export has no metadata or no models.", modelBaseUri);
-            Needs(options.OpenSeaMetadata, "is written into the standard metadata, and this export has none.",
-                externalUrl);
-            Needs(options.OpenSeaMetadata || options.Images || options.Models,
-                "names the metadata, art and models, and this export has none of them.", tokenNames, startId);
-            Needs(options.IncludeCollectionMetadata, "is written into collection.json; it needs --collection.",
-                externalLink, royalty, feeRecipient, collectionImage);
-
-            MarketplaceRules.TryParseRoyalty(parse.GetValue(royalty), out double? royaltyPercent);
-            options = options with
-            {
-                ImageBaseUri = parse.GetValue(imageBaseUri) is { Length: > 0 } uri ? uri : options.ImageBaseUri,
-                ModelBaseUri = parse.GetValue(modelBaseUri) is { Length: > 0 } muri ? muri : options.ModelBaseUri,
-                TokenNaming = parse.GetValue(tokenNames) is { } naming
-                    && TokenNamingTokens.TryParse(naming, out var chosenNaming) ? chosenNaming : options.TokenNaming,
-                TokenStart = parse.IsGiven(startId) ? parse.GetValue(startId) : options.TokenStart,
-                ExternalUrlBase = parse.GetValue(externalUrl) is { Length: > 0 } ext ? ext : options.ExternalUrlBase,
-                ExternalLink = parse.GetValue(externalLink) is { Length: > 0 } link ? link : options.ExternalLink,
-                RoyaltyPercent = royaltyPercent ?? options.RoyaltyPercent,
-                FeeRecipient = parse.GetValue(feeRecipient) is { Length: > 0 } fee ? fee : options.FeeRecipient,
-                CollectionImage = parse.GetValue(collectionImage) is { Length: > 0 } img ? img : options.CollectionImage,
-            };
-
-            string? bookPath = parse.GetValue(book);
-            if (bookPath is { Length: > 0 }) options = options with { IncludeCookBook = true };
-            else if (options.IncludeCookBook) bookPath = null;   // Core reports what is missing
-
-            // What the Set itself says, asked once: whether it has models to include, and which book
-            // made it. Planned with the default options, so nothing here depends on the flags.
-            if (parse.GetValue(models) || parse.IsGiven(modelBaseUri) || bookPath is { Length: > 0 })
-            {
-                var probe = DefaultPlan();
-                if ((parse.GetValue(models) || parse.IsGiven(modelBaseUri)) && !probe.SetHasModels)
-                    throw new InvalidOperationException("This Set has no 3D models; it was cooked without --models.");
-
-                // A warning, never a refusal - the rule `extend` keeps about the same comparison.
-                if (bookPath is { Length: > 0 }
-                    && SetProvenance.Warning(probe.RecordedCookBookSha256, CookBookArchive.HashOf(bookPath)) is { } warning)
-                    Console.Error.WriteLine(warning);
-            }
-
-            if (parse.GetValue(upload))
-            {
-                RunUpload(parse, pin, parse.GetValue(path)!, parse.GetValue(outDir)!, options, bookPath);
-                return 0;
-            }
-
-            string? passphrase = options.Sealed
-                ? Passphrase.Read(parse.GetValue(key), "Passphrase to seal with", confirm: true)
-                : null;
-
-            var result = SetExporter.Export(parse.GetValue(path)!, parse.GetValue(outDir)!,
-                options, bookPath, passphrase, parallelism: ResolveThreads(parse));
-
-            PrintExport(result, options);
-            return 0;
         });
         return cmd;
     }
@@ -489,8 +441,8 @@ public static partial class CommandFactory
             return;
         }
 
-        using var set = SealedSetReader.Open(file, Passphrase.Read(keySpec, "Passphrase"));
+        var view = SealedSetReader.OpenNativePublic(file, Passphrase.Read(keySpec, "Passphrase"), PublicTarget.OpenSea);
         Console.WriteLine();
-        Console.Write(SetReport.Render(set));
+        foreach (var token in view.Tokens) Console.WriteLine(token.Name);
     }
 }

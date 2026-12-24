@@ -1,5 +1,6 @@
 using System.Globalization;
 using Nfty.Core.Imaging;
+using Nfty.Core.Items;
 using Nfty.Core.Model;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
@@ -15,10 +16,31 @@ namespace Nfty.Core.Formats;
 /// </summary>
 public static class Validator
 {
+    // Inspect declarations without decoding pixels. This is not permission to generate, edit,
+    // export native data or publish; those paths keep their own gates.
+    internal static IReadOnlyList<ItemDiagnostic> ValidateItemDeclarations(string path, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var result = Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".cbk" => ItemSchemaValidator.ValidateBook(ArchivePeek.InspectCookBookTree(path, true, ct: ct), ct),
+            ".rcp" => ItemSchemaValidator.ValidateStandalone(ArchivePeek.InspectRecipeTree(path, true, ct: ct)),
+            ".igt" => ItemSchemaValidator.ValidateStandalone(ArchivePeek.Peek<IngredientManifest>(path, true, ct: ct)),
+            _ => throw new InvalidDataException("Expected a CookBook, Recipe, or Ingredient archive."),
+        };
+        ct.ThrowIfCancellationRequested();
+        return result;
+    }
+
     /// <summary>Checks a book and returns every problem found, rather than stopping at the first.</summary>
     /// <param name="cb">The book to check.</param>
     /// <returns>One human-readable line per problem; empty when the book is legal.</returns>
-    public static IReadOnlyList<string> Validate(LoadedCookBook cb)
+    public static IReadOnlyList<string> Validate(LoadedCookBook cb) => Validate(cb, null);
+
+    // During a canvas reset alone a shelved, unfinished recipe need not have its first layer yet.
+    // Only the named draft's empty-layer diagnostic can be deferred. Generation and validate use
+    // the overload above and still reject such a book.
+    internal static IReadOnlyList<string> Validate(LoadedCookBook cb, string? resetDraftId)
     {
         var problems = ManifestStructure.OfLoaded(cb);
         if (problems.Count > 0) return problems;
@@ -26,7 +48,9 @@ public static class Validator
         foreach (var r in cb.Recipes)
             // A recipe canvas already refused above is not measured against: every variant would
             // add an "expected 0x0" line restating the one problem (ValidateRecipe does the same).
-            CheckRecipe(problems, r, CookBookCanvas.Of(cb.Manifest, r.Manifest), LegalStated(r.Manifest));
+            CheckRecipe(problems, r, CookBookCanvas.Of(cb.Manifest, r.Manifest), LegalStated(r.Manifest),
+                allowEmpty: resetDraftId == r.Manifest.Id && r.Ingredients.Count == 0
+                    && cb.Manifest.RecipeWeights.TryGetValue(r.Manifest.Id, out double weight) && weight == 0);
         return problems;
     }
 
@@ -157,9 +181,9 @@ public static class Validator
         return true;
     }
 
-    private static void CheckRecipe(List<string> problems, LoadedRecipe r, Dimensions canvas, bool measure)
+    private static void CheckRecipe(List<string> problems, LoadedRecipe r, Dimensions canvas, bool measure, bool allowEmpty)
     {
-        CheckRecipeStructure(problems, r);
+        CheckRecipeStructure(problems, r, allowEmpty);
         foreach (var ing in r.Ingredients)
         {
             string where = $"Ingredient '{ing.Manifest.Id}' in '{r.Manifest.Id}'";
@@ -173,7 +197,7 @@ public static class Validator
     private static bool LegalStated(RecipeManifest r) => CheckRecipeCanvas([], r);
 
     /// <summary>Recipe checks that need no canvas: id uniqueness, layerOrder, and rule references.</summary>
-    private static void CheckRecipeStructure(List<string> problems, LoadedRecipe r)
+    private static void CheckRecipeStructure(List<string> problems, LoadedRecipe r, bool allowEmpty = false)
     {
         CheckId(problems, $"Recipe '{r.Manifest.Id}'", r.Manifest.Id);
 
@@ -197,7 +221,7 @@ public static class Validator
         // thrown here; the rest of the checks still run and report what they find.
         var ingById = RecipeLayers.ById(r);
 
-        CheckLayerOrder(problems, r, ingById);
+        CheckLayerOrder(problems, r, ingById, allowEmpty);
 
         foreach (var rule in r.Manifest.Rules)
         {
@@ -353,10 +377,10 @@ public static class Validator
     /// entry rolls the same layer twice.
     /// </summary>
     private static void CheckLayerOrder(
-        List<string> problems, LoadedRecipe r, Dictionary<string, LoadedIngredient> ingById)
+        List<string> problems, LoadedRecipe r, Dictionary<string, LoadedIngredient> ingById, bool allowEmpty)
     {
         // No layers means nothing to composite: every asset would be fully transparent.
-        if (r.Manifest.LayerOrder.Count == 0)
+        if (!allowEmpty && r.Manifest.LayerOrder.Count == 0)
             problems.Add($"Recipe '{r.Manifest.Id}' has an empty layerOrder, so it would "
                 + "generate a fully-transparent asset.");
 

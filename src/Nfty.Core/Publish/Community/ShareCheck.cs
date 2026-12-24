@@ -75,44 +75,123 @@ public static partial class ShareCheck
 
     private static async Task<ShareFacts> CheckCoreAsync(string setPath, CancellationToken ct, Hooks? hooks)
     {
-        // The stamp comes before EVERY read, so the name and link checks, the hash and the facts all
-        // describe one file or the whole check is refused.
         var before = TryStamp(setPath);
-
-        // Sealed FIRST. A .tin is a zip holding seal.json, which the archive check would call a stray
-        // file (or, for something that is no zip at all, "not a Set"); the sentence has to say sealed.
-        if (IsSealed(setPath)) return Refuse(ShareRules.Sealed);
-
-        var archive = CheckArchive(setPath);
-        if (archive.Count > 0) return Refuse([.. archive]);
-        hooks?.AfterArchiveCheck?.Invoke();
-
+        if (Archives.TryKindOf(setPath, out var kind) && kind == ArchiveKind.Sealed) return Refuse(ShareRules.Sealed);
+        DirectoryInfo? work = null;
         try
         {
-            if (before is null) return Refuse(ShareRules.FileChanged);
-            // Hashed before the deeper reads, and the stamp is looked at again here and before facts
-            // go out, so a file swapped mid-check is refused, not vouched for.
-            string fileSha;
-            using (var fs = File.OpenRead(setPath))
-                fileSha = Convert.ToHexStringLower(await SHA256.HashDataAsync(fs, ct).ConfigureAwait(false));
-            if (TryStamp(setPath) != before) return Refuse(ShareRules.FileChanged);
-
-            using (var zip = ZipFile.OpenRead(setPath))
-                if (CheckActualBytes(zip, ShareRules.MaxUncompressedBytes, ct, hooks?.OnChunk) is { } tooFar)
-                    return Refuse(tooFar);
-
-            using var set = await SetReader.ReadAsync(setPath, ct).ConfigureAwait(false);
-            var facts = Judge(setPath, set, fileSha, ct);
+            // Return the existing local diagnostics before touching a scratch directory.
+            using (var source = File.OpenRead(setPath))
+            {
+                if (source.Length > ShareRules.MaxSetBytes) return Refuse(ShareRules.SetTooLarge(source.Length, 0));
+                using var directory = OpenDirectory(source, ct);
+                if (Preflight(directory, ct, out _) is { Count: > 0 } reasons) return Refuse([.. reasons]);
+            }
+            hooks?.AfterArchiveCheck?.Invoke();
+            if (before is null || TryStamp(setPath) != before) return Refuse(ShareRules.FileChanged);
+            work = Directory.CreateTempSubdirectory("nfty-share-verify-");
+            using var held = await FreezeAsync(setPath, work.FullName, ShareRules.MaxSetBytes, ct).ConfigureAwait(false);
+            var facts = await CheckHeldAsync(held, work.FullName, ct, hooks?.OnChunk).ConfigureAwait(false);
             hooks?.AfterChecks?.Invoke();
             return TryStamp(setPath) != before ? Refuse(ShareRules.FileChanged) : facts;
         }
         catch (OperationCanceledException) { throw; }
-        catch (Exception)
+        catch (CommunityException e) { return Refuse(e.Message); }
+        catch (Exception) { return Refuse(ShareRules.NotASet); }
+        finally
         {
-            // CorruptSetException, damaged JSON, a file vanishing mid-read: the reader's words are for
-            // the author at a terminal, not for a gallery card, so they all say one thing.
-            return Refuse(ShareRules.NotASet);
+            try { work?.Delete(recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
+    }
+
+    private static ZipArchive OpenDirectory(Stream held, CancellationToken ct)
+    {
+        try
+        {
+            return new ArchiveInputBudget("community package", new ArchiveReadLimits(Entries: ShareRules.MaxZipEntries))
+                .Open(held, ct, leaveOpen: true);
+        }
+        // The shared ZIP budget reports this before ZipArchive materializes the directory.
+        // Keep the gallery's existing, more specific diagnosis for the very same entry cap.
+        catch (InvalidDataException e) when (e.Message.EndsWith(" exceeds the entry count budget.", StringComparison.Ordinal))
+        { throw new CommunityException(ShareRules.UnsafeArchive(ShareRules.ReasonTooManyFiles)); }
+    }
+
+    private static IReadOnlyList<string> Preflight(ZipArchive zip, CancellationToken ct, out SetManifest? manifest)
+    {
+        manifest = null;
+        if (zip.Entries.Any(e => string.Equals(e.FullName, Seal.ManifestEntry, StringComparison.OrdinalIgnoreCase)))
+            return [ShareRules.Sealed];
+        if (InspectStructure(zip) is { Count: > 0 } problems) return problems;
+        try
+        {
+            manifest = NativeSetContract.AdmitCommunityArchive(zip, "community package", ct);
+            return InspectMembers(zip);
+        }
+        catch (NativeSetContract.PrivateItemFormat) { return [ShareRules.RichNative]; }
+        catch (Exception e) when (e is IOException or InvalidDataException or System.Text.Json.JsonException or CorruptSetException)
+        { return [ShareRules.NotASet]; }
+    }
+
+    // A seekable, bounded, private copy. The caller is its sole owner, and disposal deletes it.
+    internal static async Task<FileStream> FreezeAsync(string path, string work, long limit, CancellationToken ct)
+    {
+        using var source = File.OpenRead(path);
+        return await FreezeAsync(source, work, limit, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<FileStream> FreezeAsync(Stream source, string work, long limit, CancellationToken ct)
+    {
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.ReadWrite, Share = FileShare.None,
+            Options = FileOptions.Asynchronous | FileOptions.DeleteOnClose };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        var held = new FileStream(Path.Combine(work, Path.GetRandomFileName()), options);
+        try
+        {
+            byte[] chunk = new byte[64 * 1024];
+            for (int n; (n = await source.ReadAsync(chunk, ct).ConfigureAwait(false)) > 0;)
+            {
+                if (n > limit - held.Length) throw new CommunityException(ShareRules.FileChanged);
+                await held.WriteAsync(chunk.AsMemory(0, n), ct).ConfigureAwait(false);
+            }
+            held.Position = 0;
+            return held;
+        }
+        catch { held.Dispose(); throw; }
+    }
+
+    internal static async Task<ShareFacts> CheckHeldAsync(Stream held, string work, CancellationToken ct,
+        Action? onChunk = null, Func<LoadedSet, ShareFacts, Task>? preview = null)
+    {
+        try
+        {
+            using var zip = OpenDirectory(held, ct);
+            if (Preflight(zip, ct, out var manifest) is { Count: > 0 } problems) return Refuse([.. problems]);
+            var book = zip.Entries.FirstOrDefault(e => !e.FullName.Contains('/') && e.FullName.EndsWith(".cbk", StringComparison.OrdinalIgnoreCase));
+            if (book is not null)
+            {
+                // Check the packed source itself before inflating other members or judging any imagery.
+                using var member = book.Open();
+                using var attachment = await FreezeAsync(member, work, Math.Min(book.Length, ShareRules.MaxUncompressedBytes), ct).ConfigureAwait(false);
+                if (attachment.Length != book.Length) return Refuse(ShareRules.NotASet);
+                await ShareRules.RequireOrdinaryBookAsync(attachment, manifest!.CookbookSha256, ct).ConfigureAwait(false);
+            }
+            if (CheckActualBytes(zip, ShareRules.MaxUncompressedBytes, ct, onChunk) is { } tooFar) return Refuse(tooFar);
+            held.Position = 0;
+            string digest = Convert.ToHexStringLower(await SHA256.HashDataAsync(held, ct).ConfigureAwait(false));
+            string extracted = Path.Combine(work, "checked-set");
+            await zip.ExtractToDirectoryAsync(extracted, ct).ConfigureAwait(false);
+            using var set = await SetReader.ReadAsync(extracted, ct).ConfigureAwait(false);
+            var facts = Judge(set, digest, book is not null, ct);
+            if (facts.Problems.Count == 0) ShareRules.CheckOrdinaryRecords(extracted, set.Manifest, ct);
+            if (facts.Problems.Count == 0 && preview is not null) await preview(set, facts).ConfigureAwait(false);
+            return facts;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (CommunityException e) { return Refuse(e.Message); }
+        catch (Exception) { return Refuse(ShareRules.NotASet); }
     }
 
     private static (long Length, DateTime Written)? TryStamp(string path)
@@ -128,7 +207,7 @@ public static partial class ShareCheck
     private static ShareFacts Refuse(params string[] problems) =>
         new(problems, 0, [], false, false, null, "", "", "");
 
-    private static ShareFacts Judge(string setPath, LoadedSet set, string fileSha, CancellationToken ct)
+    private static ShareFacts Judge(LoadedSet set, string fileSha, bool book, CancellationToken ct)
     {
         var manifest = set.Manifest;
         if (manifest.Files is not null) return Refuse(ShareRules.RenamedExport);
@@ -167,23 +246,6 @@ public static partial class ShareCheck
         }
         if (problems.Count > 0) return Refuse([.. problems]);
 
-        bool book = false;
-        using (var zip = ZipFile.OpenRead(setPath))
-        {
-            var cbk = zip.Entries.FirstOrDefault(e => !e.FullName.Contains('/')
-                && e.FullName.EndsWith(".cbk", StringComparison.OrdinalIgnoreCase));
-            if (cbk is not null)
-            {
-                book = true;
-                string sha;
-                using (var s = cbk.Open()) sha = Convert.ToHexStringLower(SHA256.HashData(s));
-                // A Set records its book's hash and nothing else, so a book it did not record - or
-                // one recorded as nothing - is somebody else's file riding along in the gallery.
-                if (!string.Equals(sha, manifest.CookbookSha256, StringComparison.OrdinalIgnoreCase))
-                    return Refuse(ShareRules.ForeignBook);
-            }
-        }
-
         string fingerprint = Convert.ToHexStringLower(SHA256.HashData(
             Encoding.UTF8.GetBytes(string.Join('\n', ordered.Select(i => i.Dna)))));
 
@@ -206,18 +268,6 @@ public static partial class ShareCheck
             width = info.Width;
             height = info.Height;
             return width > 0 && height > 0;
-        }
-        catch (Exception) { return false; }
-    }
-
-    private static bool IsSealed(string path)
-    {
-        if (Archives.TryKindOf(path, out var kind) && kind == ArchiveKind.Sealed) return true;
-        try
-        {
-            if (!File.Exists(path)) return false;
-            using var zip = ZipFile.OpenRead(path);
-            return zip.Entries.Any(e => string.Equals(e.FullName, Publish.Seal.ManifestEntry, StringComparison.OrdinalIgnoreCase));
         }
         catch (Exception) { return false; }
     }
@@ -265,7 +315,10 @@ public static partial class ShareCheck
         return null;
     }
 
-    private static IReadOnlyList<string> Inspect(ZipArchive zip)
+    private static IReadOnlyList<string> Inspect(ZipArchive zip) =>
+        InspectStructure(zip) is { Count: > 0 } problems ? problems : InspectMembers(zip);
+
+    private static IReadOnlyList<string> InspectStructure(ZipArchive zip)
     {
         var entries = zip.Entries;
         if (entries.Count > ShareRules.MaxZipEntries)
@@ -282,8 +335,12 @@ public static partial class ShareCheck
         var sizes = entries.Where(e => !IsDirectory(e.FullName)).Select(e => (e.CompressedLength, e.Length));
         if (CheckSizes(sizes) is { } tooFar) return [tooFar];
 
-        if (!names.Contains(SetLayout.ManifestFile)) return [ShareRules.NotASet];
+        return names.Contains(SetLayout.ManifestFile) ? [] : [ShareRules.NotASet];
+    }
 
+    private static IReadOnlyList<string> InspectMembers(ZipArchive zip)
+    {
+        var entries = zip.Entries;
         var problems = new List<string>();
         bool book = false;
         foreach (var e in entries)

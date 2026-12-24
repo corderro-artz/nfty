@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Nfty.Core.Formats;
 using Nfty.Core.Model;
 
@@ -22,24 +21,6 @@ public static class ManifestFile
     {
         if (!File.Exists(path))
             throw new FileNotFoundException($"No such manifest file: {path}", path);
-        string json = File.ReadAllText(path);
-        T manifest;
-        try
-        {
-            manifest = JsonSerializer.Deserialize<T>(json, Json.Options)
-                ?? throw new InvalidDataException($"Manifest '{path}' deserialized to null.");
-        }
-        catch (JsonException ex)
-        {
-            throw new InvalidDataException($"Manifest '{path}' is not valid JSON: {ex.Message}", ex);
-        }
-        // Omitting schemaVersion is fine (it defaults to Schema.Current); declaring an unsupported
-        // one is rejected with the same message the archive readers use.
-        UnsupportedSchemaVersionException.Require(manifest);
-        var problems = ManifestStructure.OfManifest(manifest);
-        if (problems.Count > 0)
-            throw new InvalidDataException($"Manifest '{path}' is not a readable {typeof(T).Name}: "
-                + string.Join(" ", problems));
-        return manifest;
+        return ArchiveIo.ReadLoose<T>(path);
     }
 }

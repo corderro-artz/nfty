@@ -1,5 +1,15 @@
 # Share a Set to the community gallery
 
+!!! warning "New Community submissions are paused"
+
+    This major-release candidate does not submit current native working Sets to the
+    historical gallery protocol. Browsing and verified existing downloads remain
+    available, as do supported recovery and withdrawal operations. Local
+    `nfty share check --json` does not authorize publication. The historical
+    workflow below is retained for reference only, not enabled for new submissions.
+
+## Historical submission workflow
+
 List a cooked Set in the gallery so other nfty users can browse and download it.
 
 **Before you start:** a cooked Set open in the [Set browser](../app/set-browser.md) (not a sealed `.tin`),

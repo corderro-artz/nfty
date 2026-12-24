@@ -6,6 +6,7 @@ using Nfty.App.Services;
 using Nfty.App.ViewModels;
 using Nfty.Core.Formats;
 using SixLabors.ImageSharp.PixelFormats;
+using SixLabors.ImageSharp.Processing;
 using Xunit;
 
 namespace Nfty.App.Tests;
@@ -62,7 +63,14 @@ public class RiseUnsavedAcrossRerollTests
         foreach (var image in r.Body.VariantImages.Values) image[0, 0] = new Rgba32(10, 10, 10, 128);
     }
 
-    private static void MakeBookUncookable(Rig r) => ((System.Collections.Generic.Dictionary<string, SixLabors.ImageSharp.Image<Rgba32>>)r.Body.VariantImages).Clear();
+    private static void MakeBookUncookable(Rig r)
+    {
+        // Keep the opened archive's image lookup read-only. A real wrong-size variant makes
+        // the generator reject this recipe without replacing or orphaning its owned image.
+        var image = r.Body.VariantImages.Values.First();
+        image.Mutate(context => context.Resize(image.Width + 1, image.Height));
+        Assert.Contains(Validator.Validate(r.Session.Current!), problem => problem.Contains("has dimensions", System.StringComparison.Ordinal));
+    }
 
     private static void AssertStillUnsavedWork(Rig r)
     {

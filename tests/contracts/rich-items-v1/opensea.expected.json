@@ -1,0 +1,28 @@
+{
+  "name": "Clockout #1",
+  "description": "Modular PC parts",
+  "image": "https://example.com/images/0001.png",
+  "animation_url": "https://example.com/models/0001.glb",
+  "attributes": [
+    {
+      "trait_type": "Type",
+      "value": "GPU"
+    },
+    {
+      "trait_type": "Cooler",
+      "value": "Long"
+    },
+    {
+      "trait_type": "Badge",
+      "value": "None"
+    },
+    {
+      "trait_type": "Tier",
+      "value": "Common"
+    },
+    {
+      "trait_type": "VRAM (GB)",
+      "value": 8
+    }
+  ]
+}

@@ -18,37 +18,155 @@ internal static class ArchiveIo
         JsonSerializer.Serialize(s, manifest, Json.Options);
     }
 
-    public static T ReadManifest<T>(ZipArchive zip) where T : ISchemaVersioned
+    private static readonly JsonSerializerOptions Wire = new(Json.Options) { MaxDepth = 32 };
+
+    public static T ReadManifest<T>(ZipArchive zip) where T : ISchemaVersioned =>
+        ReadManifest<T>(zip, new ArchiveInputBudget("archive"));
+
+    internal static T ReadManifest<T>(ZipArchive zip, ArchiveInputBudget scope, bool inspectRich = false,
+        CancellationToken ct = default) where T : ISchemaVersioned
     {
-        var entry = zip.GetEntry("manifest.json")
-            ?? throw new InvalidDataException("Archive is missing manifest.json.");
-        using var s = entry.Open();
+        scope.Inspect(zip, ct);
+        var entry = zip.GetEntry("manifest.json") ?? throw new InvalidDataException($"{scope.Source}: archive is missing manifest.json.");
+        using var input = entry.Open();
+        using var data = ArchiveInputBudget.Extract(input, entry.Length, ct);
+        return Bind<T>(data, scope, scope.Source + "!manifest.json", inspectRich, ct);
+    }
+
+    // One loose/ZIP boundary: cap bytes before allocation, check the same required fields/grammar,
+    // and preserve the actual source path. The CLI must not read a whole unbounded string first.
+    internal static T ReadLoose<T>(string path, bool inspectRich = false, CancellationToken ct = default,
+        ArchiveReadLimits? limits = null) where T : ISchemaVersioned
+    {
+        ct.ThrowIfCancellationRequested();
+        using var input = File.OpenRead(path);
+        var scope = new ArchiveInputBudget(path, limits);
+        long length = input.Length;
+        scope.ChargeManifest(length);
+        using var data = ArchiveInputBudget.Extract(input, length, ct);
+        return Bind<T>(data, scope, path, inspectRich, ct);
+    }
+
+    private static T Bind<T>(MemoryStream data, ArchiveInputBudget scope, string source, bool inspectRich,
+        CancellationToken ct) where T : ISchemaVersioned
+    {
+        ct.ThrowIfCancellationRequested();
+        var bytes = data.GetBuffer().AsSpan(0, checked((int)data.Length));
+        if (bytes.StartsWith(System.Text.Encoding.UTF8.Preamble)) bytes = bytes[3..];
         T? manifest;
         try
         {
-            manifest = JsonSerializer.Deserialize<T>(s, Json.Options);
+            if (typeof(T) == typeof(CookBookManifest) || typeof(T) == typeof(RecipeManifest)
+                || typeof(T) == typeof(IngredientManifest))
+                CheckDiscriminators(bytes, source, scope, ct);
+            manifest = JsonSerializer.Deserialize<T>(bytes, Wire);
         }
         catch (JsonException ex)
         {
-            // Includes the missing-required-member case that Json.Options' RespectNullableAnnotations
-            // now raises. Reframed because the message is shown to a user verbatim (ErrorReport
-            // prints ex.Message), and System.Text.Json's own phrasing talks about CLR types.
-            throw new InvalidDataException($"manifest.json is not a readable {typeof(T).Name}: {ex.Message}", ex);
+            string label = source.EndsWith("!manifest.json", StringComparison.Ordinal) ? "manifest.json" : source;
+            throw new InvalidDataException($"{label} is not a readable {typeof(T).Name} ({source}): {ex.Message}", ex);
         }
-        return Verified(manifest);
+        if (manifest is null) throw new InvalidDataException($"{source} deserialized to null.");
+        try { UnsupportedSchemaVersionException.Require(manifest); }
+        catch (UnsupportedSchemaVersionException ex)
+        {
+            throw new UnsupportedSchemaVersionException(ex.Found, ex.Supported, $"{source}: {ex.Message}");
+        }
+        var problems = ManifestStructure.OfManifest(manifest, scope, inspectRich);
+        if (problems.Count > 0)
+            throw new InvalidDataException($"{source} is not a readable {typeof(T).Name}: " + string.Join(" ", problems));
+        if (manifest is IngredientManifest ingredient) IngredientArchive.EnsureUniqueVariantIds(ingredient);
+        if (scope.AmbiguousMembers) throw new InvalidDataException($"{scope.Source}: ambiguous archive entry name.");
+        ct.ThrowIfCancellationRequested();
+        return manifest;
     }
 
-    /// <summary>Shared tail of both manifest readers: reject a null document, then gate the schema
-    /// version and nested structure. Split out so sync and async paths cannot drift.</summary>
-    private static T Verified<T>(T? manifest) where T : ISchemaVersioned
+    // Never bind the fields of a version we do not understand. Scan just the discriminators,
+    // without allocating a DOM or interpreting any current DTO; order is immaterial.
+    private static void CheckDiscriminators(ReadOnlySpan<byte> bytes, string source, ArchiveInputBudget scope, CancellationToken ct)
     {
-        if (manifest is null) throw new InvalidDataException("manifest.json deserialized to null.");
-        UnsupportedSchemaVersionException.Require(manifest);
-        var problems = ManifestStructure.OfManifest(manifest);
-        if (problems.Count > 0)
-            throw new InvalidDataException($"manifest.json is not a readable {typeof(T).Name}: "
-                + string.Join(" ", problems));
-        return manifest;
+        var r = new Utf8JsonReader(bytes, new JsonReaderOptions { MaxDepth = 32 });
+        if (!r.Read()) throw new JsonException("Expected a manifest object.");
+        if (r.TokenType == JsonTokenType.Null) throw new JsonException("A manifest must not be null.");
+        if (r.TokenType != JsonTokenType.StartObject) throw new JsonException("Expected a manifest object.");
+        int? version = null;
+        int blockStart = 0, blockEnd = 0, variantsStart = 0, variantsEnd = 0;
+        while (r.Read() && r.TokenType == JsonTokenType.PropertyName)
+        {
+            bool schema = r.ValueTextEquals("schemaVersion"u8), block = r.ValueTextEquals("itemMetadata"u8),
+                variants = r.ValueTextEquals("variants"u8);
+            if (!r.Read()) throw new JsonException("Missing property value.");
+            int start = checked((int)r.TokenStartIndex);
+            if (schema) ReadNumber(ref r, ref version, "schemaVersion");
+            SkipValue(ref r, ct);
+            if (block)
+            {
+                if (blockEnd != 0) throw new JsonException("Duplicate itemMetadata.");
+                blockStart = start; blockEnd = (int)r.BytesConsumed;
+            }
+            if (variants) { variantsStart = start; variantsEnd = (int)r.BytesConsumed; }
+        }
+        if (r.TokenType != JsonTokenType.EndObject || r.Read()) throw new JsonException("Expected one manifest object.");
+        if (!version.HasValue) throw new JsonException("Missing required schemaVersion.");
+        if (version < Schema.Oldest || version > Schema.Current)
+        {
+            string reason = version < 1 ? $"schemaVersion must be at least 1; {version} is not a valid schema."
+                : version < Schema.Oldest
+                ? $"this build no longer reads schemaVersion {version}; the oldest supported is {Schema.Oldest}."
+                : $"this build supports up to schemaVersion {Schema.Current}.";
+            throw new UnsupportedSchemaVersionException(version.Value, Schema.Current, $"{source} declares schemaVersion {version}; {reason}");
+        }
+        if (blockEnd != 0)
+            CheckFormat(bytes[blockStart..blockEnd], scope.Level == 1, ct);
+        if (variantsEnd != 0)
+        {
+            var v = new Utf8JsonReader(bytes[variantsStart..variantsEnd], new JsonReaderOptions { MaxDepth = 32 });
+            while (v.Read())
+            {
+                ct.ThrowIfCancellationRequested();
+                if (v.CurrentDepth != 2 || v.TokenType != JsonTokenType.PropertyName || !v.ValueTextEquals("itemMetadata"u8)) continue;
+                if (!v.Read()) throw new JsonException("Missing variant itemMetadata.");
+                int start = (int)v.TokenStartIndex;
+                SkipValue(ref v, ct);
+                CheckFormat(bytes[(variantsStart + start)..(variantsStart + (int)v.BytesConsumed)], false, ct);
+            }
+        }
+    }
+
+    private static void CheckFormat(ReadOnlySpan<byte> bytes, bool root, CancellationToken ct)
+    {
+        var r = new Utf8JsonReader(bytes, new JsonReaderOptions { MaxDepth = 32 });
+        if (!r.Read() || r.TokenType != JsonTokenType.StartObject) throw new JsonException("Expected an itemMetadata object.");
+        int? format = null;
+        while (r.Read() && r.TokenType == JsonTokenType.PropertyName)
+        {
+            bool isFormat = r.ValueTextEquals("format"u8);
+            if (!r.Read()) throw new JsonException("Missing itemMetadata property value.");
+            if (isFormat) ReadNumber(ref r, ref format, "itemMetadata.format");
+            SkipValue(ref r, ct);
+        }
+        if (format is not null && format != 1)
+            throw new JsonException($"itemMetadata.format requires 1; found {format}.");
+        if (root && format is null) throw new JsonException("itemMetadata.format requires 1; found (missing).");
+    }
+
+    private static void ReadNumber(ref Utf8JsonReader r, ref int? dest, string name)
+    {
+        if (dest.HasValue) throw new JsonException($"Duplicate {name}.");
+        if (r.TokenType != JsonTokenType.Number || !r.TryGetInt32(out int n)) throw new JsonException($"{name} must be an integer.");
+        dest = n;
+    }
+
+    private static void SkipValue(ref Utf8JsonReader r, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (r.TokenType is not (JsonTokenType.StartObject or JsonTokenType.StartArray)) return;
+        int depth = r.CurrentDepth;
+        do
+        {
+            if (!r.Read()) throw new JsonException("Incomplete value.");
+            ct.ThrowIfCancellationRequested();
+        } while (r.CurrentDepth != depth);
     }
 
     public static void WriteImage(ZipArchive zip, string name, Image<Rgba32> img)
@@ -76,8 +194,7 @@ internal static class ArchiveIo
     {
         var entry = zip.GetEntry(name) ?? throw new InvalidDataException($"Archive is missing {name}.");
         using var s = entry.Open();
-        using var ms = new MemoryStream();
-        s.CopyTo(ms);
+        using var ms = ArchiveInputBudget.Extract(s, entry.Length);
         return ms.ToArray();
     }
 
@@ -129,8 +246,7 @@ internal static class ArchiveIo
                 ?? new InvalidDataException(
                     $"Entry '{name}' is {entry.Length} bytes; expected {expected}.");
         using var s = entry.Open();
-        using var ms = new MemoryStream();
-        s.CopyTo(ms);
+        using var ms = ArchiveInputBudget.Extract(s, entry.Length);
         return ms.ToArray();
     }
 
@@ -145,41 +261,38 @@ internal static class ArchiveIo
         ms.CopyTo(s);
     }
 
-    public static T ReadNested<T>(ZipArchive zip, string entryName, Func<ZipArchive, T> read)
+    public static T ReadNested<T>(ZipArchive zip, string entryName, ArchiveInputBudget child, Func<ZipArchive, ArchiveInputBudget, T> read, CancellationToken ct = default)
     {
         var entry = zip.GetEntry(entryName) ?? throw new InvalidDataException($"Archive is missing {entryName}.");
         using var s = entry.Open();
-        using var ms = new MemoryStream();
-        s.CopyTo(ms);
+        using var ms = ArchiveInputBudget.Extract(s, entry.Length, ct);
         ms.Position = 0;
-        return ReadInner(ms, entryName, read);
+        using var inner = OpenInner(ms, entryName, child, ct);
+        return read(inner, child);
     }
 
-    /// <summary>
-    /// Opens one nested archive's bytes and hands it to <paramref name="read"/>.
-    ///
-    /// <para>The failure is reframed because the framework's own is actively misleading here: a stray
-    /// entry under <c>recipes/</c> — a README someone dropped in with 7-Zip, exercising the very
-    /// property CLAUDE.md advertises, that "the custom extension is a renamed .zip, so any unzip tool
-    /// can inspect it" — surfaces as <c>InvalidDataException: Central Directory corrupt</c>. That
-    /// names no file and blames the OUTER archive's directory, which is intact. The user is told
-    /// their CookBook is corrupt when one file inside it simply is not a Recipe.</para>
-    /// </summary>
-    private static T ReadInner<T>(MemoryStream bytes, string entryName, Func<ZipArchive, T> read)
+    // Name the nested entry when the framework cannot open it, rather than blaming the outer ZIP.
+    private static ZipArchive OpenInner(MemoryStream bytes, string entryName, ArchiveInputBudget child, CancellationToken ct)
     {
-        using var inner = OpenInner(bytes, entryName);
-        return read(inner);
-    }
-
-    private static ZipArchive OpenInner(MemoryStream bytes, string entryName)
-    {
-        try { return new ZipArchive(bytes, ZipArchiveMode.Read); }
+        try { return child.Open(bytes, ct); }
         catch (InvalidDataException ex)
         {
             throw new InvalidDataException(
                 $"Entry '{entryName}' is not a readable nfty archive: {ex.Message} "
                 + "(only nfty archives belong under this folder inside the file).", ex);
         }
+    }
+
+    internal static string HashSnapshot(Stream source)
+    {
+        source.Position = 0;
+        return Convert.ToHexStringLower(SHA256.HashData(source));
+    }
+
+    internal static async Task<string> HashSnapshotAsync(Stream source, CancellationToken ct)
+    {
+        source.Position = 0;
+        return Convert.ToHexStringLower(await SHA256.HashDataAsync(source, ct).ConfigureAwait(false));
     }
 
     /// <summary>SHA-256 of a file's bytes, lowercase hex. Streamed — archives can be large.</summary>
@@ -209,23 +322,17 @@ internal static class ArchiveIo
         await JsonSerializer.SerializeAsync(s, manifest, Json.Options, ct).ConfigureAwait(false);
     }
 
-    public static async Task<T> ReadManifestAsync<T>(ZipArchive zip, CancellationToken ct)
-        where T : ISchemaVersioned
+    public static Task<T> ReadManifestAsync<T>(ZipArchive zip, CancellationToken ct)
+        where T : ISchemaVersioned => ReadManifestAsync<T>(zip, ct, new ArchiveInputBudget("archive"));
+
+    internal static async Task<T> ReadManifestAsync<T>(ZipArchive zip, CancellationToken ct, ArchiveInputBudget scope,
+        bool inspectRich = false) where T : ISchemaVersioned
     {
-        var entry = zip.GetEntry("manifest.json")
-            ?? throw new InvalidDataException("Archive is missing manifest.json.");
-        var s = entry.Open();
-        await using var sScope = s.ConfigureAwait(false);
-        T? manifest;
-        try
-        {
-            manifest = await JsonSerializer.DeserializeAsync<T>(s, Json.Options, ct).ConfigureAwait(false);
-        }
-        catch (JsonException ex)
-        {
-            throw new InvalidDataException($"manifest.json is not a readable {typeof(T).Name}: {ex.Message}", ex);
-        }
-        return Verified(manifest);
+        scope.Inspect(zip, ct);
+        var entry = zip.GetEntry("manifest.json") ?? throw new InvalidDataException($"{scope.Source}: archive is missing manifest.json.");
+        using var input = entry.Open();
+        using var data = await ArchiveInputBudget.ExtractAsync(input, entry.Length, ct).ConfigureAwait(false);
+        return Bind<T>(data, scope, scope.Source + "!manifest.json", inspectRich, ct);
     }
 
     public static async Task WriteImageAsync(ZipArchive zip, string name, Image<Rgba32> img, CancellationToken ct)
@@ -247,8 +354,7 @@ internal static class ArchiveIo
         var entry = zip.GetEntry(name) ?? throw new InvalidDataException($"Archive is missing {name}.");
         var s = entry.Open();
         await using var sScope = s.ConfigureAwait(false);
-        using var ms = new MemoryStream();
-        await s.CopyToAsync(ms, ct).ConfigureAwait(false);
+        using var ms = await ArchiveInputBudget.ExtractAsync(s, entry.Length, ct).ConfigureAwait(false);
         return ms.ToArray();
     }
 
@@ -285,8 +391,7 @@ internal static class ArchiveIo
                     $"Entry '{name}' is {entry.Length} bytes; expected {expected}.");
         var s = entry.Open();
         await using var sScope = s.ConfigureAwait(false);
-        using var ms = new MemoryStream();
-        await s.CopyToAsync(ms, ct).ConfigureAwait(false);
+        using var ms = await ArchiveInputBudget.ExtractAsync(s, entry.Length, ct).ConfigureAwait(false);
         return ms.ToArray();
     }
 
@@ -303,20 +408,27 @@ internal static class ArchiveIo
         await ms.CopyToAsync(s, ct).ConfigureAwait(false);
     }
 
+    public static Task<T> ReadNestedAsync<T>(ZipArchive zip, string entryName,
+        Func<ZipArchive, CancellationToken, Task<T>> read, CancellationToken ct)
+    {
+        var scope = new ArchiveInputBudget("archive");
+        scope.Inspect(zip, ct);
+        return ReadNestedAsync(zip, entryName, scope.Child(entryName), (inner, _, token) => read(inner, token), ct);
+    }
+
     public static async Task<T> ReadNestedAsync<T>(
-        ZipArchive zip, string entryName, Func<ZipArchive, CancellationToken, Task<T>> read, CancellationToken ct)
+        ZipArchive zip, string entryName, ArchiveInputBudget child, Func<ZipArchive, ArchiveInputBudget, CancellationToken, Task<T>> read, CancellationToken ct)
     {
         var entry = zip.GetEntry(entryName)
             ?? throw new InvalidDataException($"Archive is missing {entryName}.");
         var s = entry.Open();
         await using var sScope = s.ConfigureAwait(false);
-        using var ms = new MemoryStream();
-        await s.CopyToAsync(ms, ct).ConfigureAwait(false);
+        using var ms = await ArchiveInputBudget.ExtractAsync(s, entry.Length, ct).ConfigureAwait(false);
         ms.Position = 0;
-        // Same reframing as the sync twin; see ReadInner for why "Central Directory corrupt" is the
+        // Same reframing as the sync twin; see OpenInner for why "Central Directory corrupt" is the
         // wrong thing to tell someone who dropped a README into the archive.
-        using var inner = OpenInner(ms, entryName);
-        return await read(inner, ct).ConfigureAwait(false);
+        using var inner = OpenInner(ms, entryName, child, ct);
+        return await read(inner, child, ct).ConfigureAwait(false);
     }
 
     public static IEnumerable<string> EntryNamesUnder(ZipArchive zip, string prefix) =>

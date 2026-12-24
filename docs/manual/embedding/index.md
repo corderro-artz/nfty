@@ -59,7 +59,9 @@ one way.
   fan out. `Parallelism` options change speed only.
 - **You own images.** `Nfty.Core` hands back live `Image<Rgba32>` objects; the types that hold them are
   `IDisposable`. `using` them.
-- **Old and new formats are refused by name.** An archive newer than the library, or older than schema
-  2 (the current schema is 3), throws `UnsupportedSchemaVersionException` rather than being misread.
+- **Old and new authoring formats are refused by name.** CookBooks, Recipes and Ingredients
+  require schema 4 at every level; any other schema throws `UnsupportedSchemaVersionException`
+  rather than being misread. Kitchen markers and Menus have independent version checks. Use the
+  matching release for older authoring archives; there is no implicit upgrade.
 - **Sort ordinally.** Anything you sort that reaches output should use `StringComparer.Ordinal`; the
   default sorts by culture and breaks determinism.

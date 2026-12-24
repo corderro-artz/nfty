@@ -1,4 +1,6 @@
 using System.IO.Compression;
+using System.Buffers;
+using System.Buffers.Binary;
 using Nfty.Core.Imaging;
 using Nfty.Core.Model;
 using SixLabors.ImageSharp;
@@ -74,6 +76,14 @@ public static class IngredientArchive
     public static void Write(ZipArchive zip, IngredientManifest manifest,
         IReadOnlyDictionary<string, Image<Rgba32>> variantImages,
         IReadOnlyDictionary<string, DepthMap> depths, Parallelism? parallelism = null)
+    {
+        AuthoringContract.Require(manifest);
+        WriteValidated(zip, manifest, variantImages, depths, parallelism);
+    }
+
+    internal static void WriteValidated(ZipArchive zip, IngredientManifest manifest,
+        IReadOnlyDictionary<string, Image<Rgba32>> variantImages,
+        IReadOnlyDictionary<string, DepthMap> depths, Parallelism? parallelism)
     {
         var (png, depth) = EncodeVariants(manifest, variantImages, depths, parallelism, CancellationToken.None);
         WriteEncoded(zip, manifest, variantImages, png, depth);
@@ -174,10 +184,12 @@ public static class IngredientArchive
     /// recomputed from the decoded images rather than trusting the stored value.</returns>
     /// <exception cref="InvalidDataException">A stored depth entry's length disagrees with its
     /// variant image's dimensions.</exception>
-    public static LoadedIngredient Read(ZipArchive zip, Parallelism? parallelism = null)
+    public static LoadedIngredient Read(ZipArchive zip, Parallelism? parallelism = null) =>
+        Read(zip, parallelism, new ArchiveInputBudget("ingredient"));
+
+    internal static LoadedIngredient Read(ZipArchive zip, Parallelism? parallelism, ArchiveInputBudget scope, bool nativeItems = false)
     {
-        var manifest = ArchiveIo.ReadManifest<IngredientManifest>(zip);
-        EnsureUniqueVariantIds(manifest);
+        var manifest = ArchiveIo.ReadManifest<IngredientManifest>(zip, scope, nativeItems);
         var images = DecodeVariants(zip, manifest, parallelism);
         Dictionary<string, DepthMap> depths;
         try
@@ -199,13 +211,17 @@ public static class IngredientArchive
     /// builds that dictionary, so both fail the same way with a message that names the file's
     /// actual problem instead of a raw "same key" exception from the framework.
     /// </summary>
-    private static void EnsureUniqueVariantIds(IngredientManifest manifest)
+    internal static void EnsureUniqueVariantIds(IngredientManifest manifest)
     {
-        var seen = new HashSet<string>();
+        var seen = new HashSet<string>(ArchiveInputBudget.MemberComparer);
         foreach (var v in manifest.Variants)
+        {
+            if (!AuthoringContract.IsMemberId(v.Id, "variant"))
+                throw new InvalidDataException($"Ingredient '{manifest.Id}' has invalid archive member id '{v.Id}'.");
             if (!seen.Add(v.Id))
                 throw new InvalidDataException(
                     $"Ingredient '{manifest.Id}' has duplicate variant id '{v.Id}'; every variant must have a unique id.");
+        }
     }
 
     /// <summary>Writes an Ingredient to a file.</summary>
@@ -218,6 +234,7 @@ public static class IngredientArchive
         IReadOnlyDictionary<string, Image<Rgba32>> variantImages,
         IReadOnlyDictionary<string, DepthMap> depths, Parallelism? parallelism = null)
     {
+        AuthoringContract.Require(manifest);
         // Encode before the file exists: a variant that cannot be encoded leaves no archive behind.
         var (png, depth) = EncodeVariants(manifest, variantImages, depths, parallelism, CancellationToken.None);
         using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
@@ -232,8 +249,8 @@ public static class IngredientArchive
         for (var i = 0; i < manifest.Variants.Count; i++)
         {
             var id = manifest.Variants[i].Id;
-            ArchiveIo.WriteBytes(zip, $"variants/{id}.png", png[i]);
-            if (depth[i] is { } bytes) ArchiveIo.WriteBytes(zip, $"depth/{id}.dep", bytes);
+            ArchiveIo.WriteBytes(zip, AuthoringContract.VariantEntry(id), png[i]);
+            if (depth[i] is { } bytes) ArchiveIo.WriteBytes(zip, AuthoringContract.DepthEntry(id), bytes);
         }
     }
 
@@ -245,8 +262,9 @@ public static class IngredientArchive
     /// <returns>The loaded ingredient; the caller owns it and must dispose it.</returns>
     public static LoadedIngredient Read(string path, Parallelism? parallelism = null)
     {
-        using var zip = ZipFile.OpenRead(path);
-        return Read(zip, parallelism);
+        var scope = new ArchiveInputBudget(path);
+        using var zip = scope.OpenFile();
+        return Read(zip, parallelism, scope);
     }
 
     /// <summary>Writes an Ingredient into an already-open archive.</summary>
@@ -261,6 +279,15 @@ public static class IngredientArchive
         IReadOnlyDictionary<string, Image<Rgba32>> variantImages,
         IReadOnlyDictionary<string, DepthMap> depths, CancellationToken ct = default,
         Parallelism? parallelism = null)
+    {
+        AuthoringContract.Require(manifest);
+        await WriteValidatedAsync(zip, manifest, variantImages, depths, ct, parallelism).ConfigureAwait(false);
+    }
+
+    internal static async Task WriteValidatedAsync(ZipArchive zip, IngredientManifest manifest,
+        IReadOnlyDictionary<string, Image<Rgba32>> variantImages,
+        IReadOnlyDictionary<string, DepthMap> depths, CancellationToken ct,
+        Parallelism? parallelism)
     {
         // The encode is the expensive, CPU-bound half: off the caller's thread, so an async save
         // started from the UI thread neither freezes it nor completes before it can be observed.
@@ -278,9 +305,9 @@ public static class IngredientArchive
         for (var i = 0; i < manifest.Variants.Count; i++)
         {
             var id = manifest.Variants[i].Id;
-            await ArchiveIo.WriteBytesAsync(zip, $"variants/{id}.png", png[i], ct).ConfigureAwait(false);
+            await ArchiveIo.WriteBytesAsync(zip, AuthoringContract.VariantEntry(id), png[i], ct).ConfigureAwait(false);
             if (depth[i] is { } bytes)
-                await ArchiveIo.WriteBytesAsync(zip, $"depth/{id}.dep", bytes, ct).ConfigureAwait(false);
+                await ArchiveIo.WriteBytesAsync(zip, AuthoringContract.DepthEntry(id), bytes, ct).ConfigureAwait(false);
         }
     }
 
@@ -293,11 +320,14 @@ public static class IngredientArchive
     /// recomputed from the decoded images rather than trusting the stored value.</returns>
     /// <exception cref="InvalidDataException">A stored depth entry's length disagrees with its
     /// variant image's dimensions.</exception>
-    public static async Task<LoadedIngredient> ReadAsync(ZipArchive zip, CancellationToken ct = default,
-        Parallelism? parallelism = null)
+    public static Task<LoadedIngredient> ReadAsync(ZipArchive zip, CancellationToken ct = default,
+        Parallelism? parallelism = null) =>
+        ReadAsync(zip, ct, parallelism, new ArchiveInputBudget("ingredient"));
+
+    internal static async Task<LoadedIngredient> ReadAsync(ZipArchive zip, CancellationToken ct,
+        Parallelism? parallelism, ArchiveInputBudget scope, bool nativeItems = false)
     {
-        var manifest = await ArchiveIo.ReadManifestAsync<IngredientManifest>(zip, ct).ConfigureAwait(false);
-        EnsureUniqueVariantIds(manifest);
+        var manifest = await ArchiveIo.ReadManifestAsync<IngredientManifest>(zip, ct, scope, nativeItems).ConfigureAwait(false);
         var images = await DecodeVariantsAsync(zip, manifest, ct, parallelism).ConfigureAwait(false);
         Dictionary<string, DepthMap> depths;
         try
@@ -330,6 +360,7 @@ public static class IngredientArchive
         IReadOnlyDictionary<string, DepthMap> depths, CancellationToken ct = default,
         Parallelism? parallelism = null)
     {
+        AuthoringContract.Require(manifest);
         // The encode is the expensive, CPU-bound half: off the caller's thread, so an async save
         // started from the UI thread neither freezes it nor completes before it can be observed.
         var (png, depth) = await Task.Run(() => EncodeVariants(manifest, variantImages, depths, parallelism, ct), ct)
@@ -349,8 +380,9 @@ public static class IngredientArchive
     public static async Task<LoadedIngredient> ReadAsync(string path, CancellationToken ct = default,
         Parallelism? parallelism = null)
     {
-        using var zip = ZipFile.OpenRead(path);
-        return await ReadAsync(zip, ct, parallelism).ConfigureAwait(false);
+        var scope = new ArchiveInputBudget(path);
+        using var zip = scope.OpenFile(ct);
+        return await ReadAsync(zip, ct, parallelism, scope).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -427,4 +459,86 @@ public static class IngredientArchive
         for (var i = 0; i < variants.Count; i++) images[variants[i].Id] = decoded[i];
         return images;
     }
+    // This is only the bounded PNG envelope, not a decoder. Dimensions and a single still
+    // frame constrain allocation; actual pixels still go through the existing ImageFormats path.
+    internal static void CheckNativePng(Stream input, long remaining, ArchiveInputBudget scope, CancellationToken ct)
+    {
+        static InvalidDataException Invalid() => new("Native variant requires one complete still PNG.");
+        Span<byte> head = stackalloc byte[8];
+        if (remaining < 33) throw Invalid();
+        input.ReadExactly(head);
+        if (!head.SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })) throw Invalid();
+        remaining -= 8;
+        bool first = true, seenData = false;
+        byte[] scratch = ArrayPool<byte>.Shared.Rent(8192);
+        try
+        {
+            while (remaining >= 12)
+            {
+                ct.ThrowIfCancellationRequested();
+                input.ReadExactly(head);
+                long length = BinaryPrimitives.ReadUInt32BigEndian(head);
+                remaining -= 12; // chunk length, type, CRC
+                if (length > remaining) throw Invalid();
+                var type = head[4..];
+                bool ihdr = type.SequenceEqual("IHDR"u8), end = type.SequenceEqual("IEND"u8);
+                if (first != ihdr || ihdr && length != 13 || end && (length != 0 || !seenData || remaining != 0)
+                    || type.SequenceEqual("acTL"u8) || type.SequenceEqual("fcTL"u8) || type.SequenceEqual("fdAT"u8))
+                    throw Invalid();
+                if (type.SequenceEqual("IDAT"u8)) seenData = true;
+                first = false;
+                if (ihdr)
+                {
+                    input.ReadExactly(head);
+                    scope.ChargeNativePixels(BinaryPrimitives.ReadInt32BigEndian(head), BinaryPrimitives.ReadInt32BigEndian(head[4..]));
+                    remaining -= 8;
+                    length -= 8;
+                }
+                remaining -= length;
+                // Chunk bytes + CRC are consumed in bounded chunks without allocating on the
+                // embedded length. The product decoder validates image data on the subsequent pass.
+                long skip = length + 4;
+                while (skip > 0)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    int n = (int)Math.Min(skip, scratch.Length);
+                    input.ReadExactly(scratch.AsSpan(0, n));
+                    skip -= n;
+                }
+                if (end)
+                {
+                    if (input.ReadByte() != -1) throw Invalid();
+                    return;
+                }
+            }
+            throw Invalid();
+        }
+        finally { ArrayPool<byte>.Shared.Return(scratch); }
+    }
+
+    internal static LoadedIngredient ReadForNativeItems(string path, Parallelism? parallelism = null)
+    {
+        var scope = new ArchiveInputBudget(path);
+        using var source = scope.OpenBookSource(false, default).GetAwaiter().GetResult();
+        using var zip = scope.Open(source, leaveOpen: true);
+        ArchivePeek.BindNativeAsync<IngredientManifest>(zip, scope, default).GetAwaiter().GetResult();
+        return Read(zip, parallelism, new ArchiveInputBudget(path), nativeItems: true);
+    }
+
+    internal static async Task<LoadedIngredient> ReadForNativeItemsAsync(string path, CancellationToken ct = default,
+        Parallelism? parallelism = null)
+    {
+        var scope = new ArchiveInputBudget(path);
+        using var source = await scope.OpenBookSource(true, ct).ConfigureAwait(false);
+        using var zip = scope.Open(source, ct, leaveOpen: true);
+        await ArchivePeek.BindNativeAsync<IngredientManifest>(zip, scope, ct).ConfigureAwait(false);
+        return await ReadAsync(zip, ct, parallelism, new ArchiveInputBudget(path), nativeItems: true).ConfigureAwait(false);
+    }
+
+    internal static void WriteForNativeItems(string path, LoadedIngredient ingredient, Parallelism? parallelism = null) =>
+        AuthoringContract.SaveNative<IngredientManifest>(path, ingredient, zip => WriteValidated(zip, ingredient.Manifest, ingredient.VariantImages, ingredient.Depths, parallelism));
+
+    internal static Task WriteForNativeItemsAsync(string path, LoadedIngredient ingredient, CancellationToken ct = default,
+        Parallelism? parallelism = null) => AuthoringContract.SaveNativeAsync<IngredientManifest>(path, ingredient,
+            zip => WriteValidatedAsync(zip, ingredient.Manifest, ingredient.VariantImages, ingredient.Depths, ct, parallelism), ct);
 }

@@ -13,6 +13,7 @@ using Nfty.App.Services;
 using Nfty.App.ViewModels;
 using Nfty.Core.Formats;
 using Nfty.Core.Model;
+using Nfty.Core.Output;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using Xunit;
@@ -65,13 +66,20 @@ public class CookRecipeAndTotalTests
         };
     }
 
-    private static CookDialogViewModel Vm(LoadedCookBook book, string dir) =>
-        new(book, new FixedFolder(dir), new NoReveal(), new FakeDialogs());
+    private static CookDialogViewModel Vm(LoadedCookBook book,string dir,IDialogService? dialogs=null)
+    {
+        var source=Path.Combine(dir,"source.cbk");
+        if(!File.Exists(source))CookBookArchive.WriteForNativeItems(source,book);
+        string first=Path.Combine(dir,"items");
+        var choices=Directory.Exists(first)?new CurrentSetFixtures.FolderSequence(first,dir):new CurrentSetFixtures.FolderSequence(dir);
+        return new(book,choices,new NoReveal(),dialogs??new CookToExportJourneyTests.PathDialogs(true),sourcePath:source);
+    }
 
-    private static string[] Recipes(string dir) =>
-        Directory.GetFiles(Path.Combine(dir, "nfty"), "*.json").OrderBy(f => f, StringComparer.Ordinal)
-            .Select(f => JsonDocument.Parse(File.ReadAllText(f)).RootElement.GetProperty("recipe").GetString()!)
-            .ToArray();
+    private static string[] Recipes(string dir)
+    {
+        using var set=SetReader.ReadCurrent(dir);
+        return set.Items.Select(item=>item.Recipe).ToArray();
+    }
 
     [AvaloniaFact]
     public async Task Choosing_a_recipe_cooks_only_that_recipe()
@@ -85,7 +93,7 @@ public class CookRecipeAndTotalTests
             vm.SelectedRecipe = vm.RecipeChoices.Single(c => c.Id == "dog");
             await vm.CookCommand.ExecuteAsync(null);
 
-            var recipes = Recipes(dir);
+            var recipes = Recipes(vm.OutputPath!);
             Assert.Equal(12, recipes.Length);
             Assert.All(recipes, r => Assert.Equal("dog", r));
         }
@@ -105,7 +113,7 @@ public class CookRecipeAndTotalTests
             vm.Count = 40; vm.Seed = "s"; vm.Unlimited = true;
             await vm.CookCommand.ExecuteAsync(null);
 
-            var recipes = Recipes(dir);
+            var recipes = Recipes(vm.OutputPath!);
             Assert.Contains("cat", recipes);
             Assert.Contains("dog", recipes);                    // both weighted recipes appear
             Assert.DoesNotContain("bird", recipes);             // the shelved one does not, by weight
@@ -128,7 +136,7 @@ public class CookRecipeAndTotalTests
             vm.Count = 3; vm.Seed = "s"; vm.Unlimited = true;
             vm.SelectedRecipe = vm.RecipeChoices.Single(c => c.Id == "bird");
             await vm.CookCommand.ExecuteAsync(null);
-            Assert.All(Recipes(dir), r => Assert.Equal("bird", r));   // --recipe cooks it too
+            Assert.All(Recipes(vm.OutputPath!), r => Assert.Equal("bird", r));   // --recipe cooks it too
         }
         finally { Directory.Delete(dir, recursive: true); }
     }
@@ -139,7 +147,7 @@ public class CookRecipeAndTotalTests
         var first = Vm(book, dir);
         first.Count = 5; first.Seed = "first"; first.Unlimited = true;
         await first.CookCommand.ExecuteAsync(null);
-        return dir;
+        Assert.True(first.IsDone);return first.OutputPath!;
     }
 
     [AvaloniaFact]
@@ -162,7 +170,7 @@ public class CookRecipeAndTotalTests
 
             // The box is a label: the extend ignored the choice and continued the Set's own mix, so
             // the NEW assets (numbers 6 on) are not all the chosen recipe.
-            var all = Recipes(dir);
+            var all = Recipes(vm.OutputPath!);
             Assert.Equal(21, all.Length);
             Assert.Contains("cat", all.Skip(5));
         }
@@ -232,23 +240,25 @@ public class CookRecipeAndTotalTests
     }
 
     [AvaloniaFact]
-    public async Task The_existing_count_is_the_items_the_set_holds_not_its_highest_number()
+    public async Task Missing_native_item_refuses_extension_and_never_invents_a_new_total()
     {
-        var dir = Directory.CreateTempSubdirectory().FullName;
+        var dir=Directory.CreateTempSubdirectory("nfty-recipe-gap-");
         try
         {
-            await SeedSet(dir);                                          // items 1..5
-            File.Delete(Path.Combine(dir, "nfty", "0003.json"));          // one gone: four items, top number 5
-            using var book = Book();
-            var vm = Vm(book, dir);
-            vm.Count = 7; vm.Seed = "more"; vm.Unlimited = true;
+            string setDir=await SeedSet(dir.FullName);
+            var manifest=File.ReadAllBytes(SetLayout.ManifestPath(setDir));
+            string missing=Path.Combine(setDir,"nfty","0003.json");File.Delete(missing);
+            var remaining=Directory.GetFiles(setDir,"*",SearchOption.AllDirectories).ToDictionary(f=>f,File.ReadAllBytes);
+            using var book=Book();var dialogs=new CookToExportJourneyTests.PathDialogs(true);
+            var vm=Vm(book,dir.FullName,dialogs);vm.Count=7;vm.Seed="more";vm.Unlimited=true;
             await vm.CookCommand.ExecuteAsync(null);
-
-            Assert.Equal(4, vm.ExistingCount);
-            Assert.Equal("→ 11 total", vm.ResultingTotalText);
-            Assert.Contains("11 total", vm.ResultText);
+            Assert.False(vm.IsDone);Assert.IsType<ErrorDialogViewModel>(dialogs.Active);
+            Assert.False(Directory.Exists(setDir+"-extended"));Assert.False(File.Exists(missing));
+            Assert.Equal(manifest,File.ReadAllBytes(SetLayout.ManifestPath(setDir)));
+            Assert.Equal(remaining.Keys.Order(),Directory.GetFiles(setDir,"*",SearchOption.AllDirectories).Order());
+            foreach(var pair in remaining)Assert.Equal(pair.Value,File.ReadAllBytes(pair.Key));
         }
-        finally { Directory.Delete(dir, recursive: true); }
+        finally{dir.Delete(true);}
     }
 
     [AvaloniaFact]
@@ -258,8 +268,8 @@ public class CookRecipeAndTotalTests
         try
         {
             await SeedSet(dir);                                          // one-variant recipes: repeats
-            var dnas = Directory.GetFiles(Path.Combine(dir, "nfty"), "*.json")
-                .Select(f => JsonDocument.Parse(File.ReadAllText(f)).RootElement.GetProperty("dna").GetString()).ToArray();
+            using var previous=SetReader.ReadCurrent(Path.Combine(dir,"items"));
+            var dnas=previous.Items.Select(i=>i.Dna).ToArray();
             Assert.True(dnas.Distinct().Count() < dnas.Length, "fixture must hold repeated DNA");
 
             using var book = Book();

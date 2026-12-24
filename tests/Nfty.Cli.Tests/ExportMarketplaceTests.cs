@@ -63,11 +63,7 @@ public class ExportMarketplaceTests
 
     private static string Export(string set, string root, out string err, params string[] flags)
     {
-        string dist = Path.Combine(root, "dist");
-        var (code, _, e) = RunCaptured(new[] { "export", set, "--out", dist, "--folder" }.Concat(flags).ToArray());
-        err = e;
-        Assert.True(code == 0, e);
-        return Directory.GetDirectories(dist).Single();
+        return CurrentCliFixture.Approve(set, Path.Combine(root, "dist"), out err, ["--folder", ..flags]);
     }
 
     [Fact]
@@ -161,7 +157,7 @@ public class ExportMarketplaceTests
         string root = Directory.CreateTempSubdirectory().FullName;
         string set = Cook(root);
         var ex = Assert.Throws<InvalidOperationException>(() =>
-            Run("export", set, "--out", Path.Combine(root, "dist"), "--model-base-uri", "ipfs://C/"));
+            Run("export", set, "--out", Path.Combine(root, "dist"), "--model-base-uri", "ipfs://C/", "--dry-run"));
         Assert.Contains("no 3D models", ex.Message);
     }
 

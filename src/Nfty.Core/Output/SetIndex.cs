@@ -39,6 +39,71 @@ internal static class SetIndex
     /// <summary>The index file's name at a Set's root.</summary>
     internal const string FileName = "set-index.txt";
 
+    // V2 belongs only to current native folders. Its contents are compared to the exact bytes
+    // consumed by the authoritative media+item reader, not merely to file counts/lengths.
+    // No untrusted index line is ever allocated or interpreted as a path, number or DNA.
+    internal sealed class NativeCache : IDisposable
+    {
+        private FileStream? input;
+        private readonly FileStream? output;
+        private bool matched;
+        internal NativeCache(string directory,bool create,int count=0)
+        {
+            string path=PathOf(directory);
+            if(create)
+            {
+                // 160 bytes per canonical ordinal/DNA/digest line is a conservative bound.
+                // A million-item folder stays valid; an oversized optional cache is omitted.
+                if (160L*count+128<=64L*1024*1024)
+                    output=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+            }
+            else
+            {
+                try
+                {
+                    if ((File.GetAttributes(path) & FileAttributes.ReparsePoint)!=0) return;
+                    input=File.OpenRead(path);
+                    if(input.Length<=64L*1024*1024) matched=true; else {input.Dispose();input=null;}
+                }
+                catch(Exception e) when(e is IOException or UnauthorizedAccessException) { }
+            }
+        }
+        internal void Header(string hash)=>Row($"nfty-set-index 2 {hash}\n");
+        internal void Item(NftyMetadata item,string hash)=>Row(FormattableString.Invariant($"{item.SetNumber}\t{item.Dna}\t{hash}\n"));
+        private void Row(string text)
+        {
+            var actual=Encoding.ASCII.GetBytes(text);
+            output?.Write(actual);
+            if(input is null || !matched) return;
+            Span<byte> stored=stackalloc byte[192];
+            if(actual.Length>stored.Length) { matched=false; return; }
+            var row=stored[..actual.Length];
+            try { input.ReadExactly(row); matched=row.SequenceEqual(actual); }
+            catch (IOException) { matched=false; }
+        }
+        internal bool Complete()
+        {
+            try {return matched && input is not null && input.ReadByte()==-1;}
+            catch(IOException) {return false;}
+        }
+        public void Dispose() { input?.Dispose(); output?.Dispose(); }
+    }
+
+    // All callers still consume every verified native record even when a cache matches.
+    // A mismatch is disposable: the original folder remains unchanged.
+    internal static async Task<bool> IsCurrentNativeAsync(string directory,CancellationToken ct=default)
+    {
+        using var cache=new NativeCache(directory,false);
+        string? itemHash=null;
+        void OnFile(string name,string hash)
+        {
+            if(name==SetLayout.ManifestFile) cache.Header(hash);
+            else if(name.StartsWith("nfty/",StringComparison.Ordinal)) itemHash=hash;
+        }
+        await foreach(var m in SetReader.WalkNative(directory,OnFile,ct).ConfigureAwait(false)) cache.Item(m,itemHash!);
+        return cache.Complete();
+    }
+
     private const string Magic = "nfty-set-index";
     private const int Version = 1;
 

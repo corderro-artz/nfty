@@ -12,7 +12,7 @@ Whether the CookBook in front of you is the one a Set on disk was cooked from, a
 
 **Why it matters.** `Generator` walks a recipe's `layerOrder` and consumes one weighted draw per layer, so moving a layer moves *which draw reaches it*. The same seed over a reordered — or otherwise edited — book therefore rolls different variants and different colors: not a re-render of the same collection, a different collection. Extending a Set with a book that did not cook it silently interleaves two generations under one set of token ids, and nothing else in the output records that it happened. `set.json`'s `cookbookSha256` is the only thread tying a Set back to its source archive, so it is what this compares.
 
-**A warning, never a refusal.** Deliberately re-cooking an edited book is a legitimate thing to want; the author is the one who knows. And the text lives here rather than in a front-end for the same reason the reports in `Stats/` do — the CLI and a GUI should say the identical thing, not something similar.
+**A diagnostic, not authorization to extend.** Current working Sets require the original saved book. Re-cooking an edited book into a new Set is a legitimate thing to want; the author is the one who knows. And the text lives here rather than in a front-end for the same reason the reports in `Stats/` do — the CLI and a GUI should say the identical thing, not something similar.
 
 ## Methods
 
@@ -47,7 +47,7 @@ The warning to show before extending, or null when there is nothing to warn abou
 
 **Parameters**
 
-- `recordedSha256` (`string?`) - What the Set recorded at cook time — [`SetManifest.CookbookSha256`](Nfty.Core.Output.SetManifest.md#p-cookbooksha256), as `SetWriter.ReadExisting` reports it. Null when the Set predates the field, has no readable `set.json`, or was cooked from a book that never came from a file.
+- `recordedSha256` (`string?`) - What the Set recorded at cook time — [`SetManifest.CookbookSha256`](Nfty.Core.Output.SetManifest.md#p-cookbooksha256), as a current verified Set summary reports it. Null when the Set predates the field, has no readable `set.json`, or was cooked from a book that never came from a file.
 - `cookbookSha256` (`string?`) - The hash of the CookBook about to be used — `LoadedCookBook.SourceSha256`. Null for an in-memory book that never came from a file.
 
 **Returns.** The warning text, or null when the two agree or cannot be compared.

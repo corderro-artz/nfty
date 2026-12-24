@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Nfty.Core.Model;
+using Nfty.Core.Items;
 using Nfty.Ticket;
 
 namespace Nfty.Core.Formats;
@@ -20,7 +21,8 @@ public static class Json
         // The platform default is CRLF on Windows and LF elsewhere. Output bytes (including
         // metadata lengths in the Set index) must be identical across platforms.
         NewLine = "\n",
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase), new MetadataValueConverter(), new MetadataBlockConverter() },
+        AllowDuplicateProperties = false,
 
         // A manifest record declares which of its members may be absent, in the type: `Colorization?`
         // and `int? TargetSupply` are optional, `string Id` is not. Without this the declaration was
@@ -49,14 +51,32 @@ public static class Json
         // with no overrides writes exactly what schema 2 wrote apart from `schemaVersion`. The
         // record lives in Nfty.Ticket, which references no System.Text.Json and so cannot carry
         // a [JsonIgnore] attribute; the condition is stated here, on the one options instance.
-        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { OmitNullRecipeCanvas } },
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { ConfigureManifestContracts } },
     };
 
-    private static void OmitNullRecipeCanvas(JsonTypeInfo info)
+    private static void ConfigureManifestContracts(JsonTypeInfo info)
     {
-        if (info.Type != typeof(RecipeManifest) && info.Type != typeof(MenuRecipe)) return;
+        if (info.Kind != JsonTypeInfoKind.Object) return;
+        if (info.Type == typeof(ItemEditRequest) || info.Type == typeof(ItemBlockEdit) ||
+            info.Type == typeof(ItemSelectionRequest) || info.Type == typeof(ExactLayerSelection) ||
+            info.Type == typeof(ItemDiagnostic) || (info.Type.IsGenericType &&
+            info.Type.GetGenericTypeDefinition() == typeof(ItemOperationResponse<>)))
+            info.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow;
+        if (info.Type == typeof(ComponentField))
+            foreach (var p in info.Properties)
+                if (p.Name is "min" or "max") p.CustomConverter = new MetadataBoundConverter();
+        if (info.Type == typeof(ItemMetadataBlock) || info.Type == typeof(ComponentSchema) || info.Type == typeof(ComponentField) || info.Type == typeof(TraitBinding))
+        {
+            info.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow;
+            foreach (var p in info.Properties) p.ShouldSerialize = static (_, v) => v is not null;
+        }
         foreach (var property in info.Properties)
-            if (property.Name == "canvas")
+        {
+            if (property.Name == "schemaVersion" && (info.Type == typeof(CookBookManifest)
+                || info.Type == typeof(RecipeManifest) || info.Type == typeof(IngredientManifest)))
+                property.IsRequired = true;
+            if ((property.Name == "canvas" && (info.Type == typeof(RecipeManifest) || info.Type == typeof(MenuRecipe))) || property.Name == "itemMetadata")
                 property.ShouldSerialize = static (_, value) => value is not null;
+        }
     }
 }

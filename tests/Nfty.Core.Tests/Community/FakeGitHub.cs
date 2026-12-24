@@ -9,6 +9,9 @@ namespace Nfty.Core.Tests.Community;
 /// </summary>
 internal sealed class FakeGitHub : HttpMessageHandler
 {
+    internal static readonly Nfty.Core.Publish.Community.CommunityEndpoints Staging =
+        Nfty.Core.Publish.Community.CommunityEndpoints.Default with { SubmissionsEnabled = true };
+
     /// <summary>One request as it arrived.</summary>
     public sealed record Recorded(HttpMethod Method, Uri Url, IReadOnlyDictionary<string, string> Headers, string Body, byte[] BodyBytes)
     {

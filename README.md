@@ -100,7 +100,13 @@ nfty is two front-ends over the same libraries. Dependency-free `Nfty.Ticket` ow
 DNA and Menu reading; `Nfty.Core` adds authoring archives, imaging, generation, rarity and output,
 with no UI or CLI dependency. The command line and Avalonia desktop app therefore produce identical
 bytes from identical inputs and options. A collection is authored as a tree of ZIP archives,
-generated against a string seed, and published as images plus two sets of per-asset metadata.
+generated against a string seed, and stored as media plus one authoritative private record per item. Public marketplace records are a separate reviewed projection.
+
+**Current 3.0 candidate:** the working format changes from historical dual metadata
+to one native item record, even for art-only collections. Use version-4 saved authoring
+archives and choose fresh output destinations. Keep old collections and their matching
+application version; no automatic working-format conversion is performed.
+Publication and Community cutover are separate release steps.
 
 ### Capabilities
 
@@ -113,10 +119,10 @@ generated against a string seed, and published as images plus two sets of per-as
 | Optional layers | A per-recipe chance that a layer is left out entirely, added without changing any existing seed's output |
 | Incompatibility rules | Exclude and require constraints between named variants, enforced by re-rolling inside a bounded retry budget |
 | Built-in pixel editor | Brush, eraser, shapes, line, flood fill, select-and-move, undo/redo — over a value-map or a color raster |
-| Dual metadata | Standards-pure OpenSea `metadata/NNNN.json` plus a rich `nfty/NNNN.json` with DNA, seed, rarity and per-layer color |
-| Export and sealing | Four independent content axes, a plan you read before it writes, and AES-256-GCM sealing for a view-only handoff |
-| Community gallery | Browse, download and share cooked Sets with other nfty users from inside the app; sharing uses your own GitHub account, browsing needs none |
-| Extend | Re-open a cooked Set, add to it, and recompute rarity across the whole collection |
+| Native item records | One private `nfty/NNNN.json` per item, with exact selection, media hashes, optional typed components and separate generation, observed and supplied game rates. Reviewed OpenSea/ERC projections are produced only at export. |
+| Export and sealing | Explicit private, public, game and visual packages with a reviewed disclosure; AES-256-GCM public critiques are view-only in nfty. |
+| Community gallery | Existing public gallery browsing and verified downloads remain available. New submissions are paused pending a coordinated gallery cutover. |
+| Extend | Grow a verified current Set into a separate new copy with the exact saved source and recorded policy. Original identities and media stay intact. |
 | Open formats | Ordinary ZIP archives: authoring files and Menus use `manifest.json`, Sets use `set.json`, sealed exports use `seal.json` plus encrypted payload |
 
 ## The Suite
@@ -306,7 +312,7 @@ nfty/
 │   │   ├── Imaging/        Conversion, colorization, compositing, preview
 │   │   ├── Generation/     RNG, rollers, DNA, rules engine, orchestrator
 │   │   ├── Editing/        Layer depth, region edits, image import
-│   │   ├── Output/         Set writer, dual metadata, extend loader
+│   │   ├── Output/         Current item writer, verified reader and extension
 │   │   ├── Publish/        Export planning and AES-256-GCM sealing
 │   │   └── Stats/          Rarity, and the reports both front-ends print
 │   ├── Nfty.Ticket/        Roll + Menu runtime, no dependencies   (net10.0, netstandard2.1)
@@ -375,7 +381,7 @@ dotnet run --project src/Nfty.Cli -- --help
 | `stats <cbk>` | The odds the weights imply, per Recipe and per Variant |
 | `preview <file>` | Render a PNG exactly as generation would — one variant, or a whole rolled stack |
 | `generate <cbk>` | Generate a Set |
-| `extend <cbk> <set>` | Grow an existing Set, recomputing rarity across all of it |
+| `extend <cbk> <set> --to N --out NEW_FOLDER` | Grow a verified Set into a separate copy, recomputing observed counts |
 | `menu <cbk> --out <mnu>` | Write a `.mnu` Menu: the book's weights, rules, colorization and art, flattened so a runtime host can roll and render an asset with no `.cbk` present |
 | `serve <mnu>` | Roll (`--seed`) or render (`--ticket`) one asset from a `.mnu` Menu, through the same render `generate` uses |
 | `model <png\|igt\|rcp>` | Rise a picture, Ingredient variant or seeded Recipe roll into GLB, glTF + `.bin`, or embedded glTF. `--front N --back M` fills depth on a picture or variant |

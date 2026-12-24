@@ -211,6 +211,7 @@ public sealed partial class ShareDialogViewModel : ViewModelBase, IUnsavedWork, 
         ArgumentNullException.ThrowIfNull(cache);
         ArgumentNullException.ThrowIfNull(repo);
         ArgumentNullException.ThrowIfNull(checker);
+        ShareRules.RequireSource(source.SetDirectory, source.Manifest);
         _source = source;
         _dialogs = dialogs;
         _account = account;

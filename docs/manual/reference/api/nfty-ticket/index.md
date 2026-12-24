@@ -4,7 +4,7 @@
 
 The roll, and nothing else. `net10.0` and `netstandard2.1`, no NuGet packages, no imaging library: reference this alone to decide what an asset is - recipe, variants, rolled color, DNA - on a server or in an engine.
 
-49 public types. Each page lists the public and protected members with their signatures and the documentation written beside the code.
+60 public types. Each page lists the public and protected members with their signatures and the documentation written beside the code.
 
 ## Nfty.Core.Generation
 
@@ -40,6 +40,8 @@ The roll, and nothing else. `net10.0` and `netstandard2.1`, no NuGet packages, n
 | [`ColorModel`](Nfty.Core.Model.ColorModel.md) | enum | Which color space a layer's hue and saturation are interpreted in. |
 | [`ColorRange`](Nfty.Core.Model.ColorRange.md) | record | A band of color a Dynamic layer can roll within. |
 | [`Colorization`](Nfty.Core.Model.Colorization.md) | record | How a Dynamic or Static layer is colored. |
+| [`ComponentField`](Nfty.Core.Model.ComponentField.md) | record | A nonrecursive schema descriptor; object and list descriptors nest inline. |
+| [`ComponentSchema`](Nfty.Core.Model.ComponentSchema.md) | record | One local, versioned item component schema. |
 | [`CookBookManifest`](Nfty.Core.Model.CookBookManifest.md) | record | The top-level container: canvas, collection identity, and the per-Recipe roll weights. |
 | [`DepthMap`](Nfty.Core.Model.DepthMap.md) | class | A per-pixel front/back depth pair for one layer's artwork, so a 2D asset can be lifted into a scene with real parallax. |
 | [`DepthMaps`](Nfty.Core.Model.DepthMaps.md) | class | Helpers for collections of [`DepthMap`](Nfty.Core.Model.DepthMap.md)s. |
@@ -47,12 +49,21 @@ The roll, and nothing else. `net10.0` and `netstandard2.1`, no NuGet packages, n
 | [`ISchemaVersioned`](Nfty.Core.Model.ISchemaVersioned.md) | interface | A manifest that declares the schema it was written against. |
 | [`IncompatibilityRule`](Nfty.Core.Model.IncompatibilityRule.md) | record | A constraint on which variants may be rolled together. |
 | [`IngredientManifest`](Nfty.Core.Model.IngredientManifest.md) | record | One layer, or trait-category: a kind, how it is colored, and its weighted variants. |
+| [`ItemMetadataBlock`](Nfty.Core.Model.ItemMetadataBlock.md) | record | Versioned authoring declarations for a book, recipe, ingredient, or variant. |
 | [`KitchenManifest`](Nfty.Core.Model.KitchenManifest.md) | record | A Kitchen: the top-level workspace, and the sixth domain word. |
 | [`LayerKind`](Nfty.Core.Model.LayerKind.md) | enum | How a layer's rolled variant image is turned into pixels. |
+| [`MetadataValue`](Nfty.Core.Model.MetadataValue.md) | record | A JSON-compatible, image-free component value. |
+| [`MetadataValue.Boolean`](Nfty.Core.Model.MetadataValue.Boolean.md) | record | A Boolean component value. |
+| [`MetadataValue.Integer`](Nfty.Core.Model.MetadataValue.Integer.md) | record | A signed 64-bit integer. |
+| [`MetadataValue.Number`](Nfty.Core.Model.MetadataValue.Number.md) | record | A base ten decimal. |
+| [`MetadataValue.Object`](Nfty.Core.Model.MetadataValue.Object.md) | record | A field map merged by ordinal field name. |
+| [`MetadataValue.Sequence`](Nfty.Core.Model.MetadataValue.Sequence.md) | record | An ordered list, replaced as a unit during composition. |
+| [`MetadataValue.Text`](Nfty.Core.Model.MetadataValue.Text.md) | record | An uninterpreted string; the field descriptor distinguishes an opaque reference. |
 | [`RecipeManifest`](Nfty.Core.Model.RecipeManifest.md) | record | A complete template for one character type: which layers, in what order, and which combinations are illegal. |
 | [`RuleTarget`](Nfty.Core.Model.RuleTarget.md) | record | A specific variant of a specific layer. |
 | [`RuleType`](Nfty.Core.Model.RuleType.md) | enum | What a rule does to a rolled selection. |
 | [`Schema`](Nfty.Core.Model.Schema.md) | class | The manifest schema range this build can read and write. |
+| [`TraitBinding`](Nfty.Core.Model.TraitBinding.md) | record | An ordered publication request; authorization of imported content remains external to the file. |
 | [`Variant`](Nfty.Core.Model.Variant.md) | record | One image inside an Ingredient — the smallest unit a roll can land on. |
 
 ## Nfty.Ticket

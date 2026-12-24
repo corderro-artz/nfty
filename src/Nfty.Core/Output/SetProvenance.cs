@@ -12,7 +12,7 @@ namespace Nfty.Core.Output;
 /// in the output records that it happened. <c>set.json</c>'s <c>cookbookSha256</c> is the only thread
 /// tying a Set back to its source archive, so it is what this compares.</para>
 ///
-/// <para><b>A warning, never a refusal.</b> Deliberately re-cooking an edited book is a legitimate
+/// <para><b>A diagnostic, not authorization to extend.</b> Current working Sets require the original saved book. Re-cooking an edited book into a new Set is a legitimate
 /// thing to want; the author is the one who knows. And the text lives here rather than in a front-end
 /// for the same reason the reports in <c>Stats/</c> do — the CLI and a GUI should say the identical
 /// thing, not something similar.</para>
@@ -23,7 +23,7 @@ public static class SetProvenance
     /// The warning to show before extending, or null when there is nothing to warn about.
     /// </summary>
     /// <param name="recordedSha256">What the Set recorded at cook time —
-    /// <see cref="SetManifest.CookbookSha256"/>, as <c>SetWriter.ReadExisting</c> reports it. Null
+    /// <see cref="SetManifest.CookbookSha256"/>, as a current verified Set summary reports it. Null
     /// when the Set predates the field, has no readable <c>set.json</c>, or was cooked from a book
     /// that never came from a file.</param>
     /// <param name="cookbookSha256">The hash of the CookBook about to be used —

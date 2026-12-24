@@ -1,0 +1,28 @@
+PRE-CUTOVER MIXED-CANVAS COMMUNITY PROTOCOL FIXTURE - TEST ONLY
+
+Purpose: verify that the historical gallery checks each picture against its own
+recipe's dimensions. Never use this fixture to create/import a current working Set.
+No live gallery, submissions, authentication, or network calls were used.
+
+Source graph: tests/Nfty.Core.Tests/SetCanvasTests.cs, Mixed() with defaults.
+Book id cb, title/collection Mixed, description d, symbol MX, base canvas 2x2.
+small recipe inherits 2x2; a is custom, opaque RGBA (200,10,10,255).
+tall recipe overrides 3x4; b is custom, opaque RGBA (10,10,200,255).
+Each layer has v0..v5 at equal weight 1; each recipe weight 1.
+Saved with CookBookArchive.Write. Source archive SHA-256:
+33f909507731fb414465e7aef02cac04dc5cc5b5366f072e066b6904b2d86151
+
+Producer: Nfty.Cli 2.12.0+8aa06162466d94ee40fee52a3ecb6099c5cd788f, Windows Debug.
+Run once: nfty generate Mixed.cbk --count 6 --seed canvas --out mixed --pack
+Check: nfty share check mixed/mixed.set --json (local only).
+Result: no problems; assets 6; canvases [2x2,3x4]; collection Mixed;
+no models or attached cookbook. Protocol fingerprint:
+42ffe4c80213b4ab0031f55427f880e3324143560503c6a62d003a08fc27d3d5
+Exact archive SHA-256:
+cf41f4c4a3eaf6549ec6a382fb474a1f389b36bd7e50a8eb678132326b5a9c6c
+
+Inventory: exactly set.json (ordinary pre-cutover header) + images/{0001..0006}.png,
+metadata/{0001..0006}.json, nfty/{0001..0006}.json. No source, models, index,
+current item format, run lineage, private components/rates/selection receipt.
+ZIP timestamps are historical; verify per-member contents and canonical fingerprint
+when reproducing instead of expecting the old packer to normalize timestamps.

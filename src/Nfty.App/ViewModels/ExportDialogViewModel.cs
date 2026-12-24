@@ -380,11 +380,12 @@ public partial class ExportDialogViewModel : ViewModelBase, IUnsavedWork, ICance
     /// <param name="publishing">Where the UPLOAD page uploads to; null leaves that page saying no
     /// provider is available here.</param>
     /// <param name="clipboard">Where the result's Copy buttons put an address.</param>
+    /// <param name="cookBookSearchDirectory">Untrusted original location hint for matching a book by hash. Media stays in setDirectory.</param>
     public ExportDialogViewModel(string setDirectory, IFilePickerService picker,
         IFolderRevealer revealer, IDialogService dialogs,
         string? cookBookSha256 = null, IEnumerable<string>? cookBookCandidates = null,
         IParallelismSetting? threads = null, IPublishingSettings? publishing = null,
-        IClipboardService? clipboard = null)
+        IClipboardService? clipboard = null, string? cookBookSearchDirectory = null)
     {
         _publishing = publishing;
         _clipboard = clipboard;
@@ -404,7 +405,7 @@ public partial class ExportDialogViewModel : ViewModelBase, IUnsavedWork, ICance
         // hash, so a candidate can be CHECKED rather than guessed at. Nothing is accepted that is
         // not the book, so a wrong one cannot be shipped under that label.
         CookBookPath = CookBookLocator.Find(cookBookSha256,
-            (cookBookCandidates ?? Array.Empty<string>()).Concat(CookBookLocator.Nearby(setDirectory)));
+            (cookBookCandidates ?? Array.Empty<string>()).Concat(CookBookLocator.Nearby(cookBookSearchDirectory ?? setDirectory)));
 
         SeedSheetGrid();
         OnWatermarkCornerChanged(WatermarkCorner);

@@ -8,7 +8,7 @@ Namespace `Nfty.Core.Output` in assembly `Nfty.Core`.
 public static class SetWriter
 ```
 
-Writes a generated collection to disk: the images, both metadata files per asset, and the Set manifest — and reads an existing Set back so `extend` can add to it.
+Creates and extends current native working Sets from saved authoring archives. Each issued asset has one native record and its declared media. Public representations are projected separately; they are not working inputs.
 
 ## Fields
 
@@ -26,93 +26,118 @@ The engine stamp written into every Set manifest.
 public const string TypeTrait = "Type";
 ```
 
-The pseudo trait-type under which an asset's Recipe is published, alongside its real ingredient traits. It shares a namespace with ingredient *names* in both the OpenSea attributes and the rarity table, so an Ingredient actually named "Type" collides with it and double-counts — which shipped as a `rarityPct` above 100 and a duplicated row.
-
-Public because [`Validator`](Nfty.Core.Formats.Validator.md) reserves the name on this constant's authority rather than repeating the literal. Rejecting the book is the fix rather than disambiguating the key, because the two are genuinely indistinguishable once written: on extend, the recipe trait is read back from `metadata/NNNN.json` as the plain string "Type", with nothing left to tell it apart from an ingredient of that name.
+The reserved public trait label for an item's recipe. Ingredient display names must not collide with it.
 
 ## Methods
 
-### ReadExisting(string, Parallelism?, bool) { #m-readexisting-system-string-nfty-core-parallelism-syste-804e99 }
+### CookCurrent(string, GenerateOptions, string, string?, string?, Func&lt;LoadedCookBook, SetModels?, IAssetModeler?&gt;?, IProgress&lt;WriteProgress&gt;?, CancellationToken) { #m-cookcurrent-system-string-nfty-core-generation-generat-fa271f }
 
 ```csharp
-public static SetWriter.ExistingSet ReadExisting(string outDir, Parallelism? parallelism = null, bool needDnas = true);
+public static SetManifest CookCurrent(string cookbookPath, GenerateOptions options, string destination, string? setId = null, string? ratesPath = null, Func<LoadedCookBook, SetModels?, IAssetModeler?>? modelerFactory = null, IProgress<WriteProgress>? progress = null, CancellationToken ct = default);
 ```
 
-Reads what an existing Set already holds, for extend.
+Cook an ordinary or metadata-bearing saved CookBook into a new working Set with one private record per item.
 
 **Parameters**
 
-- `outDir` (`string`) - The Set folder.
-- `parallelism` (`Parallelism?`) - How wide the per-file parsing may run; null means [`Parallelism.Default`](Nfty.Core.Parallelism.md#p-default). The result never depends on it.
-- `needDnas` (`bool`) - False when the caller will not dedup against DNAs (an `--unlimited` extend, or a read for the models block): [`SetWriter.ExistingSet.Dnas`](Nfty.Core.Output.SetWriter.ExistingSet.md#p-dnas) is then empty when the index answers, and [`SetWriter.ExistingSet.NextNumber`](Nfty.Core.Output.SetWriter.ExistingSet.md#p-nextnumber) is right either way. The walk, used when the index cannot be trusted, still returns DNAs: it opens every file regardless.
+- `cookbookPath` (`string`) - Path to the saved source archive; the operation owns its verified snapshot.
+- `options` (`GenerateOptions`) - Deterministic generation policy and count.
+- `destination` (`string`) - New output folder in an existing parent. Existing content is never replaced.
+- `setId` (`string?`) - Optional stable collection address. Otherwise derived from the exact source, policy, rates and model configuration.
+- `ratesPath` (`string?`) - Optional private game-rate manifest. No game rates are invented when absent.
+- `modelerFactory` (`Func<LoadedCookBook, SetModels?, IAssetModeler?>?`) - Optional trusted adapter borrowing a separate decoding of the same saved bytes, not the cook's own images; recorded model settings are null on a fresh cook.
+- `progress` (`IProgress<WriteProgress>?`) - Accepted output progress.
+- `ct` (`CancellationToken`) - Cancels without publishing an incomplete folder.
 
-**Returns.** Its DNAs and the next free number. An empty Set yields no DNAs and number 1.
+**Returns.** The manifest actually committed in the new folder.
 
-**Exceptions**
-
-- [`CorruptSetException`](Nfty.Core.Output.CorruptSetException.md) - An item file is unreadable or missing its fields.
-
-**Remarks**
-
-Answered from `set-index.txt` when it matches `nfty/*.json` exactly (see `SetIndex`), else by opening every item file. Identical result either way.
-
-### ReadExistingAsync(string, CancellationToken, Parallelism?, bool) { #m-readexistingasync-system-string-system-threading-cance-31a281 }
+### CookCurrentAsync(string, GenerateOptions, string, string?, string?, Func&lt;LoadedCookBook, SetModels?, IAssetModeler?&gt;?, IProgress&lt;WriteProgress&gt;?, CancellationToken) { #m-cookcurrentasync-system-string-nfty-core-generation-ge-6a928d }
 
 ```csharp
-public static Task<SetWriter.ExistingSet> ReadExistingAsync(string outDir, CancellationToken cancellationToken = default, Parallelism? parallelism = null, bool needDnas = true);
+public static Task<SetManifest> CookCurrentAsync(string cookbookPath, GenerateOptions options, string destination, string? setId = null, string? ratesPath = null, Func<LoadedCookBook, SetModels?, IAssetModeler?>? modelerFactory = null, IProgress<WriteProgress>? progress = null, CancellationToken ct = default);
 ```
 
-Reads what an existing Set already holds, for extend.
+Cook an ordinary or metadata-bearing saved CookBook into a new working Set with one private record per item.
 
 **Parameters**
 
-- `outDir` (`string`) - The Set folder.
-- `cancellationToken` (`CancellationToken`) - Cancels the read.
-- `parallelism` (`Parallelism?`) - How wide the per-file parsing may run; null means [`Parallelism.Default`](Nfty.Core.Parallelism.md#p-default).
-- `needDnas` (`bool`) - As for [`SetWriter.ReadExisting()`](Nfty.Core.Output.SetWriter.md#m-readexisting-system-string-nfty-core-parallelism-syste-804e99).
+- `cookbookPath` (`string`) - Path to the saved source archive; the operation owns its verified snapshot.
+- `options` (`GenerateOptions`) - Deterministic generation policy and count.
+- `destination` (`string`) - New output folder in an existing parent. Existing content is never replaced.
+- `setId` (`string?`) - Optional stable collection address. Otherwise derived from the exact source, policy, rates and model configuration.
+- `ratesPath` (`string?`) - Optional private game-rate manifest. No game rates are invented when absent.
+- `modelerFactory` (`Func<LoadedCookBook, SetModels?, IAssetModeler?>?`) - Optional trusted adapter borrowing a separate decoding of the same saved bytes, not the cook's own images; recorded model settings are null on a fresh cook.
+- `progress` (`IProgress<WriteProgress>?`) - Accepted output progress.
+- `ct` (`CancellationToken`) - Cancels without publishing an incomplete folder.
 
-**Returns.** Its DNAs and the next free number.
+**Returns.** The manifest actually committed in the new folder.
 
-**Exceptions**
-
-- [`CorruptSetException`](Nfty.Core.Output.CorruptSetException.md) - An item file is unreadable or missing its fields.
-
-### Write(GeneratedSet, string, bool, IAssetModeler?, IProgress&lt;WriteProgress&gt;?, CancellationToken, Parallelism?) { #m-write-nfty-core-generation-generatedset-system-string-44dd99 }
+### ExtendCurrent(string, string, string, GenerateOptions, string?, Func&lt;LoadedCookBook, SetModels?, IAssetModeler?&gt;?, IProgress&lt;WriteProgress&gt;?, CancellationToken) { #m-extendcurrent-system-string-system-string-system-strin-8a0008 }
 
 ```csharp
-public static void Write(GeneratedSet set, string outDir, bool pack, IAssetModeler? models = null, IProgress<WriteProgress>? progress = null, CancellationToken cancellationToken = default, Parallelism? parallelism = null);
+public static SetManifest ExtendCurrent(string cookbookPath, string sourceSetPath, string destination, GenerateOptions additional, string? ratesPath = null, Func<LoadedCookBook, SetModels?, IAssetModeler?>? modelerFactory = null, IProgress<WriteProgress>? progress = null, CancellationToken ct = default);
 ```
 
-Writes a Set.
+Extend a current working Set into a new destination, preserving the original, all issued item identities and original media.
 
 **Parameters**
 
-- `set` (`GeneratedSet`) - The generated collection.
-- `outDir` (`string`) - Destination folder; created if missing.
-- `pack` (`bool`) - Also zip the folder into a `.set` archive inside it, beside the images.
-- `models` (`IAssetModeler?`) - Turns each asset into 3D model files under `models/`; null writes none. A Set is modeled whole or not at all, so extending one needs the same options.
-- `progress` (`IProgress<WriteProgress>?`) - Receives one report per asset, one at a time, in increasing order.
-- `cancellationToken` (`CancellationToken`) - Cancels the write.
-- `parallelism` (`Parallelism?`) - How wide to write; null means [`Parallelism.Default`](Nfty.Core.Parallelism.md#p-default). The files are byte-identical at any degree.
+- `cookbookPath` (`string`) - The matching saved source archive. Edited or unverifiable sources refuse before output.
+- `sourceSetPath` (`string`) - Original working folder, its set.json, or a packed .set.
+- `destination` (`string`) - A new destination outside the original Set. No in-place conversion.
+- `additional` (`GenerateOptions`) - Additional count and seed; the policy must match the recorded policy.
+- `ratesPath` (`string?`) - The original private game-rate table when the original run used one.
+- `modelerFactory` (`Func<LoadedCookBook, SetModels?, IAssetModeler?>?`) - Trusted model adapter, borrowing a separate decode of the same source bytes and given the recorded configuration.
+- `progress` (`IProgress<WriteProgress>?`) - Accepted output progress.
+- `ct` (`CancellationToken`) - Cancels without publishing an incomplete folder.
 
-**Exceptions**
+**Returns.** The manifest committed in the new location.
 
-- `InvalidOperationException` - The Set already on disk was modeled differently, or a modeler named a file outside `models/`.
-
-### WriteAsync(GeneratedSet, string, bool, IProgress&lt;WriteProgress&gt;?, CancellationToken, IAssetModeler?, Parallelism?) { #m-writeasync-nfty-core-generation-generatedset-system-st-dc050a }
+### ExtendCurrentAsync(string, string, string, GenerateOptions, string?, Func&lt;LoadedCookBook, SetModels?, IAssetModeler?&gt;?, IProgress&lt;WriteProgress&gt;?, CancellationToken) { #m-extendcurrentasync-system-string-system-string-system-c7b030 }
 
 ```csharp
-public static Task WriteAsync(GeneratedSet set, string outDir, bool pack, IProgress<WriteProgress>? progress = null, CancellationToken cancellationToken = default, IAssetModeler? models = null, Parallelism? parallelism = null);
+public static Task<SetManifest> ExtendCurrentAsync(string cookbookPath, string sourceSetPath, string destination, GenerateOptions additional, string? ratesPath = null, Func<LoadedCookBook, SetModels?, IAssetModeler?>? modelerFactory = null, IProgress<WriteProgress>? progress = null, CancellationToken ct = default);
 ```
 
-Writes the set with genuinely async I/O, reporting one [`WriteProgress`](Nfty.Core.Output.WriteProgress.md) per asset. Behaves exactly as [`SetWriter.Write()`](Nfty.Core.Output.SetWriter.md#m-write-nfty-core-generation-generatedset-system-string-44dd99) — same files, same bytes.
+Extend a current working Set into a new destination, preserving the original, all issued item identities and original media.
 
 **Parameters**
 
-- `set` (`GeneratedSet`) - The generated collection.
-- `outDir` (`string`) - Destination folder; created if missing.
-- `pack` (`bool`) - Also zip the folder into a `.set` archive inside it.
-- `progress` (`IProgress<WriteProgress>?`) - Receives one report per asset, one at a time, in increasing order.
-- `cancellationToken` (`CancellationToken`) - Cancels the write.
-- `models` (`IAssetModeler?`) - As for [`SetWriter.Write()`](Nfty.Core.Output.SetWriter.md#m-write-nfty-core-generation-generatedset-system-string-44dd99); last so every existing call site is unchanged.
-- `parallelism` (`Parallelism?`) - As for [`SetWriter.Write()`](Nfty.Core.Output.SetWriter.md#m-write-nfty-core-generation-generatedset-system-string-44dd99).
+- `cookbookPath` (`string`) - The matching saved source archive. Edited or unverifiable sources refuse before output.
+- `sourceSetPath` (`string`) - Original working folder, its set.json, or a packed .set.
+- `destination` (`string`) - A new destination outside the original Set. No in-place conversion.
+- `additional` (`GenerateOptions`) - Additional count and seed; the policy must match the recorded policy.
+- `ratesPath` (`string?`) - The original private game-rate table when the original run used one.
+- `modelerFactory` (`Func<LoadedCookBook, SetModels?, IAssetModeler?>?`) - Trusted model adapter, borrowing a separate decode of the same source bytes and given the recorded configuration.
+- `progress` (`IProgress<WriteProgress>?`) - Accepted output progress.
+- `ct` (`CancellationToken`) - Cancels without publishing an incomplete folder.
+
+**Returns.** The manifest committed in the new location.
+
+### PackCurrent(string, string, CancellationToken) { #m-packcurrent-system-string-system-string-system-threadi-c6b4a7 }
+
+```csharp
+public static void PackCurrent(string sourceDirectory, string archive, CancellationToken ct = default);
+```
+
+Pack exactly the verified native files into a new .set archive, without adding unrelated files.
+
+**Parameters**
+
+- `sourceDirectory` (`string`) - The current working Set.
+- `archive` (`string`) - New archive path outside the working Set.
+- `ct` (`CancellationToken`) - Cancels without replacing anything.
+
+### PackCurrentAsync(string, string, CancellationToken) { #m-packcurrentasync-system-string-system-string-system-th-22c834 }
+
+```csharp
+public static Task PackCurrentAsync(string sourceDirectory, string archive, CancellationToken ct = default);
+```
+
+Pack exactly the verified native files into a new .set archive, without adding unrelated files.
+
+**Parameters**
+
+- `sourceDirectory` (`string`) - The current working Set.
+- `archive` (`string`) - New archive path outside the working Set.
+- `ct` (`CancellationToken`) - Cancels without replacing anything.

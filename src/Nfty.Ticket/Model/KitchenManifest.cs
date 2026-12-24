@@ -19,4 +19,10 @@ public record KitchenManifest(
     string Id,
     string Name,
     string Description = "",
-    int SchemaVersion = Schema.Current) : ISchemaVersioned;
+    int SchemaVersion = KitchenManifest.CurrentVersion) : ISchemaVersioned
+{
+    /// <summary>The unchanged Kitchen marker format this build writes.</summary>
+    public const int CurrentVersion = 3;
+    /// <summary>The earliest supported Kitchen marker version.</summary>
+    public const int OldestVersion = 2;
+}

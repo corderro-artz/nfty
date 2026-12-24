@@ -58,53 +58,28 @@ public class RiseExportTests
     private static string[] Names(string dir) =>
         Directory.GetFiles(dir).Select(f => Path.GetFileName(f)!).OrderBy(n => n, StringComparer.Ordinal).ToArray();
 
-    private static SealedSet OpenSealed()
+    private static Task<string> PublicCritique()
     {
-        var ids = new[] { "a", "b", "c", "d" };
-        var ing = new LoadedIngredient
-        {
-            Manifest = new IngredientManifest("bg", "Background", LayerKind.Custom, null,
-                ids.Select(v => new Variant(v, v.ToUpperInvariant(), 1)).ToList()),
-            VariantImages = ids.ToDictionary(v => v, v => new Image<Rgba32>(4, 4, new Rgba32((byte)v[0], 2, 3, 255))),
-        };
-        using var book = new LoadedCookBook
-        {
-            Manifest = new CookBookManifest("cb", "Chest Demo", new Dimensions(4, 4),
-                new Collection("Chest Demo", "d", "CHST"), new Dictionary<string, double> { ["chest"] = 100 }),
-            Recipes = new[]
-            {
-                new LoadedRecipe
-                {
-                    Manifest = new RecipeManifest("chest", "Chest", new[] { "bg" }, Array.Empty<IncompatibilityRule>()),
-                    Ingredients = new[] { ing },
-                },
-            },
-        };
-        var dir = Path.Combine(Temp(), "Chest Demo");
-        using (var cooked = Generator.Generate(book, new GenerateOptions(3, "launch")))
-            SetWriter.Write(cooked, dir, pack: false);
-        var result = SetExporter.Export(dir, Temp(), ExportOptions.For(ExportPreset.SealedCritique), passphrase: Pass);
-        return SealedSetReader.Open(result.Path, Pass);
+        string dir = CurrentSetFixtures.FreshDestination();
+        using var book = RiseFixtures.ChestBook(withGhost: false);
+        CurrentSetFixtures.Cook(book, new GenerateOptions(3, "launch", EnforceUniqueDna: false), dir, models: true);
+        return CurrentSetFixtures.SealCritique(dir, Pass);
     }
 
     [AvaloniaFact]
-    public void A_sealed_set_refuses_in_words_and_never_opens_the_picker()
+    public async Task A_sealed_set_refuses_in_words_and_never_opens_the_picker()
     {
-        using var set = OpenSealed();
+        using var gallery = await CurrentSetFixtures.OpenCritique(await PublicCritique(), Pass);
+        using var tile = await gallery.Gallery.Items[0].Open();
         var picker = new ScriptedPicker(throwIfAsked: true);
-        using var vm = Vm(new SetRiseSource(set, set.Items[0].Number, null, new ImageBridge()), picker);
-        vm.Items[0].IsChecked = true;
-
-        Assert.True(vm.ExportCount > 0);
-        Assert.False(vm.ExportCommand.CanExecute(null));
-        Assert.Equal(vm.Source.ExportRefusal, vm.ExportProblem);
-        Assert.Contains("sealed", vm.ExportProblem);
-        Assert.Equal("Nothing to export", vm.ManifestTitle);
-
-        // Executing anyway (a disabled button is a label) is still refused, picker untouched.
-        UiThreadWait.For(vm.ExportCommand.ExecuteAsync(null));
+        var vm = new Nfty.App.ViewModels.ViewerViewModel(tile, picker, new NoopClipboardService(), new FakeDialogs());
+        Assert.True(vm.IsSealed);
+        Assert.Contains("view-only", vm.ExportNote);
+        Assert.False(vm.ExportModelCommand.CanExecute(null));
+        Assert.False(vm.SaveStillCommand.CanExecute(null));
+        await vm.ExportModelCommand.ExecuteAsync(null);
+        await vm.SaveStillCommand.ExecuteAsync(null);
         Assert.Equal(0, picker.Asked);
-        Assert.Equal("", vm.ManifestSize);
     }
 
     [AvaloniaFact]
@@ -356,10 +331,9 @@ public class RiseExportTests
     {
         var (s, path) = RiseFixtures.OnDisk(RiseFixtures.ChestBook());
         var setDir = Path.Combine(Path.GetDirectoryName(path)!, "Chest Set");
-        using (var cooked = Generator.Generate(s.Current!, new GenerateOptions(20, "launch", EnforceUniqueDna: false)))
-            SetWriter.Write(cooked, setDir, pack: false);
+        SetWriter.CookCurrent(s.SourcePath!, new GenerateOptions(20, "launch", EnforceUniqueDna: false), setDir);
         s.Dispose();
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         // The lock paints over the ghost's one half-alpha pixel, so no cooked asset is 2D: make one so.
         using (var damaged = Image.Load<Rgba32>(set.Items[5].ImagePath))
         {
@@ -412,10 +386,9 @@ public class RiseExportTests
     {
         var (s, path) = RiseFixtures.OnDisk(RiseFixtures.ChestBook());
         var setDir = Path.Combine(Path.GetDirectoryName(path)!, "Chest Set");
-        using (var cooked = Generator.Generate(s.Current!, new GenerateOptions(6, "launch", EnforceUniqueDna: false)))
-            SetWriter.Write(cooked, setDir, pack: false);
+        SetWriter.CookCurrent(s.SourcePath!, new GenerateOptions(6, "launch", EnforceUniqueDna: false), setDir);
         s.Dispose();
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         using var vm = Vm(new SetRiseSource(set, set.Items[2].Number, () => Array.Empty<string>(), new ImageBridge()),
             new ScriptedPicker());
         Assert.Equal(1, vm.ExportCount);
@@ -558,7 +531,7 @@ public class RiseExportTests
         byte[] expected;
         using (var cooked = Generator.Generate(session.Current!, new GenerateOptions(3, seed, EnforceUniqueDna: false)))
         {
-            SetWriter.Write(cooked, setDir, pack: false);
+            SetWriter.CookCurrent(bookPath, new GenerateOptions(3, seed, EnforceUniqueDna: false), setDir);
             var asset = cooked.Assets[1];
             expected = Assert.Single(new SetModeler(session.Current!, new RiseOptions()).Model(asset, "m")!).Bytes;
         }
@@ -568,7 +541,7 @@ public class RiseExportTests
                 File.WriteAllText(f, System.Text.RegularExpressions.Regex.Replace(
                     File.ReadAllText(f), @",\s*""exact[HS]"":\s*[-0-9.eE+]+", ""));
 
-        using var set = SetReader.Read(setDir);
+        using var set = SetReader.ReadCurrent(setDir);
         var dir = Temp();
         using var vm = Vm(new SetRiseSource(set, set.Items[1].Number, () => Array.Empty<string>(), new ImageBridge()),
             new ScriptedPicker(save: Path.Combine(dir, "m.glb")));
@@ -599,9 +572,10 @@ public class RiseExportTests
     }
 
     [AvaloniaFact]
-    public async Task A_set_cooked_before_exact_colors_still_exports_from_the_rounded_ones()
+    public async Task A_current_record_with_removed_exact_colors_is_refused_not_reconstructed()
     {
-        var (expected, page) = await SetPageVsCooked(RiseFixtures.DynamicBodyUnderStrap(), stripExactColors: true);
-        Assert.Equal(expected.Length, page.Length);   // same model, colors within 1 LSB: not byte-identical by contract
+        var failure = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            SetPageVsCooked(RiseFixtures.DynamicBodyUnderStrap(), stripExactColors: true));
+        Assert.Contains("nfty/0001.json", failure.Message);
     }
 }

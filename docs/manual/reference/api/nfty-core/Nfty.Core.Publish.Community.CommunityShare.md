@@ -8,7 +8,7 @@ Namespace `Nfty.Core.Publish.Community` in assembly `Nfty.Core`.
 public static class CommunityShare
 ```
 
-The share run (spec 7.2): scan, pack, check, preview, Release, upload, manifest, pull request, and the undo of whatever a failed or canceled run made. UI-free.
+The share run (spec 7.2): admit, pack, check, preview, scan, Release, upload, manifest, pull request, and the undo of whatever a failed or canceled run made. UI-free.
 
 ## Remarks
 

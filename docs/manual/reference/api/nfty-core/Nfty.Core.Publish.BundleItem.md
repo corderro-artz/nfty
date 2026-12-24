@@ -103,3 +103,11 @@ public int Number { get; init; }
 ```
 
 Its position: the `#n` in its name, else the number its file is named, else its place in the listing.
+
+### TypedToken { #p-typedtoken }
+
+```csharp
+public PublicToken? TypedToken { get; init; }
+```
+
+Exact typed token for current supported profiles. Legacy display-only input can have no typed projection.

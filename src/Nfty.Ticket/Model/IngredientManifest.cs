@@ -21,4 +21,8 @@ public record IngredientManifest(
     Colorization? Colorization,
     IReadOnlyList<Variant> Variants,
     int SchemaVersion = Schema.Current,
-    bool PartialAlpha = false) : ISchemaVersioned;
+    bool PartialAlpha = false) : ISchemaVersioned
+{
+    /// <summary>Optional item component authoring declarations. Never part of rolling, DNA or pixels.</summary>
+    public ItemMetadataBlock? ItemMetadata { get; init; }
+}

@@ -16,8 +16,10 @@ namespace Nfty.Core.Tests;
 /// they differ, extend keeps them, the spritesheet anchors each asset bottom-center in the largest
 /// cell, and the community gallery lists every size.
 /// </summary>
-public class SetCanvasTests
+public class SetCanvasTests:IDisposable
 {
+    private readonly Wave3SliceHarness h=new();
+    public void Dispose()=>h.Dispose();
     private static readonly Rgba32 Red = new(200, 10, 10, 255);
     private static readonly Rgba32 Blue = new(10, 10, 200, 255);
 
@@ -50,20 +52,21 @@ public class SetCanvasTests
         Recipe("small", null, Ing("a", 2, 2, Red, "v0", "v1", "v2", "v3", "v4", "v5")),
         Recipe("other", null, Ing("b", 2, 2, Blue, "v0", "v1", "v2", "v3", "v4", "v5")));
 
-    private static string Cook(LoadedCookBook book, int count, string seed = "canvas")
+    private string Cook(LoadedCookBook book,int count,string seed="canvas")
     {
-        var dir = Directory.CreateTempSubdirectory().FullName;
-        using var set = Generator.Generate(book, new GenerateOptions(count, seed));
-        SetWriter.Write(set, dir, pack: false);
-        return dir;
+        using(book){
+            string dir=h.PathTo(Guid.NewGuid().ToString("N"));
+            CurrentSetFixture.Save(book,dir+".cbk");
+            SetWriter.CookCurrent(dir+".cbk",new(count,seed),dir);
+            return dir;
+        }
     }
 
-    private static void Extend(LoadedCookBook book, string dir, int count, string seed = "more")
+    private string Grow(string dir,int count,string? changed=null)
     {
-        var existing = SetWriter.ReadExisting(dir);
-        using var set = Generator.Generate(book, new GenerateOptions(count, seed),
-            existing.Dnas, existing.NextNumber);
-        SetWriter.Write(set, dir, pack: false);
+        string dest=h.PathTo(Guid.NewGuid().ToString("N"));
+        SetWriter.ExtendCurrent(changed??dir+".cbk",dir,dest,new(count,"more"));
+        return dest;
     }
 
     private static string SetJson(string dir) => File.ReadAllText(Path.Combine(dir, "set.json"));
@@ -86,39 +89,32 @@ public class SetCanvasTests
 
         string single = Cook(Single(), 6);
         Assert.DoesNotContain("canvases", SetJson(single), StringComparison.Ordinal);
-        Assert.Null(SetReader.Read(single).Manifest.Canvases);
+        using var opened=SetReader.ReadCurrent(single); Assert.Null(opened.Manifest.Canvases);
     }
 
     [Fact]
     public void A_single_size_set_json_is_the_bytes_it_was_before_the_field_existed()
     {
         string dir = Cook(Single(), 4);
-        var manifest = JsonSerializer.Deserialize<SetManifest>(SetJson(dir), Json.Options)!;
+        var manifest = NativeSetContract.Read(Path.Combine(dir,"set.json"),nativeItems:true);
         Assert.Null(manifest.Canvases);
         // Re-serializing without the field reproduces the file byte for byte: the field adds nothing when null.
-        string again = JsonSerializer.Serialize(manifest, Json.Options);
-        Assert.Equal(SetJson(dir).TrimEnd(), again.TrimEnd());
+        string copy=h.PathTo("roundtrip.json"); NativeItemCodec.WriteManifest(manifest,copy,default);
+        Assert.Equal(File.ReadAllBytes(Path.Combine(dir,"set.json")),File.ReadAllBytes(copy));
     }
 
     [Fact]
     public void Extend_keeps_the_block_and_a_size_change_is_refused_before_any_write()
     {
         string dir = Cook(Mixed(), 4);
-        Extend(Mixed(), dir, 2);
-        Assert.Equal(new Dictionary<string, string> { ["small"] = "2x2", ["tall"] = "3x4" }, Block(dir));
-
-        string before = SetJson(dir);
-        // set-index.txt is a cache the rollback drops on any failed run (ReadExisting walks the files
-        // instead), so it is not part of what a refusal must leave alone.
-        List<string> Files() => Directory.GetFiles(dir, "*", SearchOption.AllDirectories)
-            .Where(f => Path.GetFileName(f) != "set-index.txt").Order(StringComparer.Ordinal).ToList();
-        var files = Files();
-        var ex = Assert.Throws<InvalidOperationException>(() => Extend(Mixed(tallHeight: 5), dir, 2, "again"));
-        Assert.Contains("'tall'", ex.Message, StringComparison.Ordinal);
-        Assert.Contains("3x4", ex.Message, StringComparison.Ordinal);
-        Assert.Contains("3x5", ex.Message, StringComparison.Ordinal);
-        Assert.Equal(before, SetJson(dir));
-        Assert.Equal(files, Files());
+        string grown=Grow(dir,2);
+        Assert.Equal(new Dictionary<string,string>{["small"]="2x2",["tall"]="3x4"},Block(grown));
+        var before=Wave3SliceHarness.Tree(grown);
+        using var wider=Mixed(tallHeight:5);
+        string other=CurrentSetFixture.Save(wider,h.PathTo("changed.cbk"));
+        var ex=Assert.Throws<InvalidDataException>(()=>Grow(grown,2,other));
+        Assert.Contains("re-cook",ex.Message,StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(before,Wave3SliceHarness.Tree(grown));
     }
 
     [Fact]
@@ -126,19 +122,20 @@ public class SetCanvasTests
     {
         // An older Set: one size, no block. Extending it with the same book changes nothing about canvases.
         string dir = Cook(Single(), 4);
-        Extend(Single(), dir, 2);
-        Assert.Null(Block(dir));
+        string extended=Grow(dir,2);
+        Assert.Null(Block(extended));
 
         // A recipe it does not hold yet may join at its own size: the Set becomes mixed and says so.
         using var grown = Book(new Dimensions(2, 2),
             Recipe("small", null, Ing("a", 2, 2, Red, "v0", "v1", "v2", "v3", "v4", "v5")),
             Recipe("other", null, Ing("b", 2, 2, Blue, "v0", "v1", "v2", "v3", "v4", "v5")),
             Recipe("tall", new Dimensions(3, 4), Ing("c", 3, 4, Blue, "v0", "v1", "v2", "v3", "v4", "v5")));
-        using (var set = Generator.Generate(grown, new GenerateOptions(3, "tall-only", RecipeId: "tall"),
-                   SetWriter.ReadExisting(dir).Dnas, SetWriter.ReadExisting(dir).NextNumber))
-            SetWriter.Write(set, dir, pack: false);
-        Assert.Equal(new Dictionary<string, string> { ["other"] = "2x2", ["small"] = "2x2", ["tall"] = "3x4" },
-            Block(dir));
+        string addition=CurrentSetFixture.Save(grown,h.PathTo("new.cbk"));
+        Assert.Throws<InvalidDataException>(()=>Grow(dir,3,addition));
+        string replacement=h.PathTo("replacement");
+        SetWriter.CookCurrent(addition,new(16,"all",EnforceUniqueDna:false),replacement);
+        Assert.Equal(new Dictionary<string,string>{["other"]="2x2",["small"]="2x2",["tall"]="3x4"},Block(replacement));
+        Assert.Null(Block(dir));
     }
 
     [Fact]
@@ -148,21 +145,23 @@ public class SetCanvasTests
         using var changed = Book(new Dimensions(2, 2),
             Recipe("small", new Dimensions(3, 3), Ing("a", 3, 3, Red, "v0", "v1", "v2", "v3", "v4", "v5")),
             Recipe("other", new Dimensions(3, 3), Ing("b", 3, 3, Blue, "v0", "v1", "v2", "v3", "v4", "v5")));
-        var ex = Assert.Throws<InvalidOperationException>(() => Extend(changed, dir, 2));
-        Assert.Contains("2x2", ex.Message, StringComparison.Ordinal);
-        Assert.Contains("3x3", ex.Message, StringComparison.Ordinal);
+        var before=Wave3SliceHarness.Tree(dir);
+        string source=CurrentSetFixture.Save(changed,h.PathTo("new-canvas.cbk"));
+        var ex=Assert.Throws<InvalidDataException>(()=>Grow(dir,2,source));
+        Assert.Contains("re-cook",ex.Message,StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(before,Wave3SliceHarness.Tree(dir));
     }
 
     [Fact]
     public void The_set_report_lists_the_sizes_by_recipe()
     {
-        using var set = SetReader.Read(Cook(Mixed(), 4));
+        using var set = SetReader.ReadCurrent(Cook(Mixed(), 4));
         string report = SetReport.Render(set);
         Assert.Contains("Canvases (2 sizes, by recipe id):", report, StringComparison.Ordinal);
         Assert.Contains("small", report, StringComparison.Ordinal);
         Assert.Contains("3x4", report, StringComparison.Ordinal);
 
-        using var plain = SetReader.Read(Cook(Single(), 4));
+        using var plain = SetReader.ReadCurrent(Cook(Single(), 4));
         Assert.DoesNotContain("Canvases", SetReport.Render(plain), StringComparison.Ordinal);
     }
 
@@ -236,20 +235,19 @@ public class SetCanvasTests
     }
 
     [Fact]
-    public void A_mixed_sets_sheet_uses_the_largest_cell_and_the_plan_says_so()
+    public async Task A_mixed_sets_sheet_uses_the_largest_cell_and_the_plan_says_so()
     {
         string dir = Cook(Mixed(), 6);
-        var options = ExportOptions.For(ExportPreset.AssetPack) with { SpriteSheet = true };
-        var plan = SetExporter.Plan(dir, options);
-        Assert.Equal(3, plan.SpriteSheet!.CellWidth);
-        Assert.Equal(4, plan.SpriteSheet.CellHeight);
-        Assert.Equal(SheetGrid.BottomCenter, plan.SpriteSheet.Anchor);
-        Assert.Contains(plan.Parts(), p => p.Contains("cell 3x4 (largest), anchor bottom-center", StringComparison.Ordinal));
-
-        string single = Cook(Single(), 6);
-        var plain = SetExporter.Plan(single, options);
-        Assert.Null(plain.SpriteSheet!.Anchor);
-        Assert.DoesNotContain(plain.Parts(), p => p.Contains("anchor", StringComparison.Ordinal));
+        var req=new NativePublishRequest(NativePackage.SpriteSheet,new(Nfty.Core.Publish.Profiles.PublicTarget.OpenSea),h.PathTo("mixed-sheet"));
+        var plan=await SetExporter.PlanCurrentAsync(dir,req);
+        Assert.Equal(3,plan.SpriteSheet!.CellWidth); Assert.Equal(4,plan.SpriteSheet.CellHeight);
+        Assert.Equal(SheetGrid.BottomCenter,plan.SpriteSheet.Anchor);
+        var rendered=await SetExporter.CommitCurrentAsync(plan,plan.Approve(plan.DisclosureDigest));
+        var verified=SheetGrid.Read(Path.Combine(rendered,"spritesheet.png"))!;
+        Assert.Equal((3,4,SheetGrid.BottomCenter),(verified.CellWidth,verified.CellHeight,verified.Anchor));
+        string single=Cook(Single(),6);
+        var plain=await SetExporter.PlanCurrentAsync(single,req with{Destination=h.PathTo("plain-sheet")});
+        Assert.Null(plain.SpriteSheet!.Anchor); Assert.Equal((2,2),(plain.SpriteSheet.CellWidth,plain.SpriteSheet.CellHeight));
     }
 
     // ---- community -----------------------------------------------------------------------------
@@ -257,10 +255,11 @@ public class SetCanvasTests
     [Fact]
     public async Task Share_check_judges_each_asset_against_its_own_recipes_size()
     {
-        var dir = Directory.CreateTempSubdirectory().FullName;
-        using (var cooked = Generator.Generate(Mixed(), new GenerateOptions(6, "canvas")))
-            SetWriter.Write(cooked, dir, pack: true);
-        string set = SetLayout.PackedPath(dir);
+        string set=Wave3SliceHarness.RepoFile("tests","contracts","community-precutover","v4-mixed-canvas-6.set");
+        Assert.Equal("cf41f4c4a3eaf6549ec6a382fb474a1f389b36bd7e50a8eb678132326b5a9c6c",Wave3SliceHarness.Digest(set));
+        string current=Cook(Mixed(),6);
+        string archive=h.PathTo("native.set"); SetWriter.PackCurrent(current,archive);
+        Assert.NotEmpty((await ShareCheck.CheckAsync(archive,TestContext.Current.CancellationToken)).Problems);
 
         var facts = await ShareCheck.CheckAsync(set, TestContext.Current.CancellationToken);
         Assert.Empty(facts.Problems);
@@ -288,7 +287,7 @@ public class SetCanvasTests
     public async Task A_mixed_preview_has_the_largest_cell_and_checks_against_it()
     {
         string dir = Cook(Mixed(), 6);
-        using var set = SetReader.Read(dir);
+        using var set = SetReader.ReadCurrent(dir);
         var sizes = new[] { new CommunityCanvas(2, 2), new CommunityCanvas(3, 4) };
         string png = Path.Combine(Directory.CreateTempSubdirectory().FullName, "preview.png");
         await CommunityPreview.WriteAsync(set.Items, sizes, png, TestContext.Current.CancellationToken);

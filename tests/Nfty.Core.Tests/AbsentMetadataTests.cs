@@ -45,12 +45,11 @@ public class AbsentMetadataTests
 
     private static (LoadedSet Set, string Dir) Cook(double hatAbsent, int count = 4)
     {
-        string dir = Directory.CreateTempSubdirectory().FullName;
+        string root = Directory.CreateTempSubdirectory().FullName;
+        string dir = Path.Combine(root, "current");
         using var book = Book(hatAbsent);
-        using var generated = Generator.Generate(book,
-            new GenerateOptions(count, "seed1", EnforceUniqueDna: false));
-        SetWriter.Write(generated, dir, pack: false);
-        return (SetReader.Read(dir), dir);
+        CurrentSetFixture.Cook(book,new GenerateOptions(count, "seed1", EnforceUniqueDna: false),dir);
+        return (SetReader.ReadCurrent(dir), dir);
     }
 
     [Fact]
@@ -66,14 +65,15 @@ public class AbsentMetadataTests
             });
 
             // The OpenSea half states it: "Hat": "None", spelled by the one shared constant.
-            string json = File.ReadAllText(Path.Combine(dir, "metadata", "0001.json"));
+            Assert.False(Directory.Exists(Path.Combine(dir,"metadata")));
+            string json = System.Text.Encoding.UTF8.GetString(CurrentSetFixture.PublicToken(dir,1));
             using var doc = System.Text.Json.JsonDocument.Parse(json);
             var hat = doc.RootElement.GetProperty("attributes").EnumerateArray()
                 .Single(a => a.GetProperty("trait_type").GetString() == "Hat");
             Assert.Equal(MetadataTraits.Absent, hat.GetProperty("value").GetString());
             Assert.Contains("Background", json, StringComparison.Ordinal);
         }
-        finally { set.Dispose(); Directory.Delete(dir, recursive: true); }
+        finally { set.Dispose(); Directory.Delete(Path.GetDirectoryName(dir)!, recursive: true); }
     }
 
     [Fact]
@@ -94,7 +94,7 @@ public class AbsentMetadataTests
             Assert.Contains("\"absentLayers\": null",
                 File.ReadAllText(Path.Combine(dir, "nfty", "0001.json")), StringComparison.Ordinal);
         }
-        finally { set.Dispose(); Directory.Delete(dir, recursive: true); }
+        finally { set.Dispose(); Directory.Delete(Path.GetDirectoryName(dir)!, recursive: true); }
     }
 
     /// <summary>
@@ -118,6 +118,6 @@ public class AbsentMetadataTests
             Assert.Contains("crown", hatRows.Keys);
             Assert.Equal(100, hatRows.Values.Sum(), 1);
         }
-        finally { set.Dispose(); Directory.Delete(dir, recursive: true); }
+        finally { set.Dispose(); Directory.Delete(Path.GetDirectoryName(dir)!, recursive: true); }
     }
 }

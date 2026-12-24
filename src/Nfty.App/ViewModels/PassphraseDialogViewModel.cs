@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Nfty.App.Services;
 using Nfty.Core.Publish;
+using Nfty.Core.Publish.Profiles;
 
 namespace Nfty.App.ViewModels;
 
@@ -58,7 +59,30 @@ public partial class PassphraseDialogViewModel : ViewModelBase
         Count = header.Count;
         Note = header.Note ?? "";
         AllowsExport = header.Policy.AllowExport;
+        Payload = Payloads[0];
     }
+
+    // The clear seal header identifies neither the payload shape nor its public target. Keep
+    // the user's expected profile explicit: a failed validation must never select another reader.
+    /// <summary>An explicit expected payload; absence of a public profile selects the Set reader.</summary>
+    /// <param name="Label">Display label.</param>
+    /// <param name="Target">Author's published target for a public critique.</param>
+    public sealed record PayloadChoice(string Label, PublicTarget? Target)
+    {
+        /// <inheritdoc />
+        public override string ToString() => Label;
+    }
+
+    /// <summary>Expected payload selected by the recipient.</summary>
+    public IReadOnlyList<PayloadChoice> Payloads { get; } = [
+        new("Cooked Set", null), new("Public critique · OpenSea", PublicTarget.OpenSea),
+        new("Public critique · ERC-721", PublicTarget.Erc721),
+        new("Public critique · ERC-721 + OpenSea", PublicTarget.Erc721OpenSea),
+        new("Public critique · ERC-1155", PublicTarget.Erc1155)
+    ];
+
+    /// <summary>Null or the first choice opens the conventional cooked Set.</summary>
+    [ObservableProperty] private PayloadChoice? _payload;
 
     private bool CanOpen() => Passphrase.Length > 0;
 

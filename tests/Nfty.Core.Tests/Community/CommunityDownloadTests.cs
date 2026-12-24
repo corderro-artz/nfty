@@ -22,46 +22,18 @@ public class CommunityDownloadTests : IDisposable
 
     private string Fresh() => _dir.CreateSubdirectory(Guid.NewGuid().ToString("N")).FullName;
 
-    private static LoadedCookBook Book(int side = 4)
+    private byte[] PackedBytes(ExportOptions? options=null,string? pass=null)
     {
-        var ids = Enumerable.Range(0, 8).Select(v => $"v{v}").ToList();
-        var ing = new LoadedIngredient
-        {
-            Manifest = new IngredientManifest("l0", "Layer 0", LayerKind.Custom, null,
-                ids.Select(v => new Variant(v, v.ToUpperInvariant(), 1)).ToList()),
-            VariantImages = ids.Select((v, i) => (v, i)).ToDictionary(t => t.v,
-                t => new Image<Rgba32>(side, side, new Rgba32((byte)(t.i * 20), 0, 3, 255))),
-        };
-        return new LoadedCookBook
-        {
-            Manifest = new CookBookManifest("cb", "Chest Demo", new Dimensions(side, side),
-                new Collection("Chest Demo", "d", "CHST"), new Dictionary<string, double> { ["chest"] = 100 }),
-            Recipes =
-            [
-                new LoadedRecipe
-                {
-                    Manifest = new RecipeManifest("chest", "Chest", ["l0"], Array.Empty<IncompatibilityRule>()),
-                    Ingredients = [ing],
-                },
-            ],
-        };
-    }
-
-    private byte[] PackedBytes(ExportOptions? options = null, string? pass = null, int count = 2)
-    {
-        using var book = Book();
-        string dir = Path.Combine(Fresh(), "ChestDemo");
-        using (var set = Generator.Generate(book, new GenerateOptions(count, "launch")))
-            SetWriter.Write(set, dir, pack: false);
-        string path = SetExporter.Export(dir, Fresh(), options ?? new ExportOptions(), null, pass).Path;
+        string dir=CurrentSetFixture.ExtractPreCutoverCommunity(Path.Combine(Fresh(),"VaporPets"));
+        string path=SetExporter.Export(dir,Fresh(),options??new ExportOptions(),null,pass).Path;
         return File.ReadAllBytes(path);
     }
 
     private static string Hex(byte[] b) => Convert.ToHexStringLower(SHA256.HashData(b));
 
-    private static CommunityEntry Entry(byte[] bytes, int assets = 2, int side = 4, string? sha = null, string url = Url,
+    private static CommunityEntry Entry(byte[] bytes, int assets = 3, int side = 8, string? sha = null, string url = Url,
         long? size = null) => new(CommunitySchema.Current, "chest", new CommunityOwner(7, "ada"), "nfty-public", "chest-1",
-        "Chest", "Chest Demo", "", [], [new CommunityCanvas(side, side)], assets, false, false, null,
+        "Chest", "VaporPets", "", [], [new CommunityCanvas(side, side)], assets, false, false, null,
         new CommunityFile(url, size ?? bytes.Length, sha ?? Hex(bytes)), new CommunityFile("https://x/p.png", 1, new string('a', 64)),
         new string('b', 64), "1.0", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
 
@@ -158,7 +130,7 @@ public class CommunityDownloadTests : IDisposable
         string cache = Fresh();
 
         var count = await Assert.ThrowsAsync<CommunityException>(() =>
-            CommunityDownload.FetchAsync(Serving(bytes).Client(), Entry(bytes, assets: 3), cache, null, default));
+            CommunityDownload.FetchAsync(Serving(bytes).Client(), Entry(bytes, assets: 4), cache, null, default));
         Assert.Equal(ShareRules.CountMismatch, count.Message);
 
         var canvas = await Assert.ThrowsAsync<CommunityException>(() =>

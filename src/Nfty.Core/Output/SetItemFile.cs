@@ -20,6 +20,8 @@ internal static class SetItemFile
     internal static NftyMetadata ReadNfty(string path, string json)
     {
         var m = Parse<NftyMetadata>(path, json);
+        if (m.Format is not null || m.Item is not null || m.DropRates is not null || m.SetId is not null)
+            throw new CorruptSetException(path, "This operation requires the native item reader.");
         if (m.Dna is null || m.Recipe is null || m.Rarity is null || m.Layers is null)
             throw new CorruptSetException(path,
                 $"Set item '{path}' is missing required fields (dna, recipe, rarity or layers).");
@@ -62,6 +64,8 @@ internal static class SetItemFile
                 throw new CorruptSetException(path,
                     $"Set item '{path}' is not a JSON object, so extend cannot tell which assets "
                     + "already exist.");
+            if (doc.RootElement.TryGetProperty("format", out _) || doc.RootElement.TryGetProperty("item", out _))
+                throw new CorruptSetException(path, "Native item extension is not enabled.");
             if (!doc.RootElement.TryGetProperty("dna", out var dna)
                 || dna.ValueKind != JsonValueKind.String || dna.GetString() is not { } dnaText)
                 throw new CorruptSetException(path,

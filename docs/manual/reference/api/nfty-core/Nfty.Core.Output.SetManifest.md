@@ -86,6 +86,14 @@ public SetFiles? Files { get; init; }
 
 How the Set's per-asset files are NAMED when an export renamed them (token ids, a different start id), or marks an export whose metadata links were rewritten; null (and absent from the file) means the writer's own padded names from 1. Written only by an export, and read by every reader of per-asset files through [`SetFiles`](Nfty.Core.Output.SetFiles.md), so an export reopens as a Set whatever it was named. Additive and optional, no schema bump.
 
+### Format { #p-format }
+
+```csharp
+public int Format { get; init; }
+```
+
+Required working Set contract version. Never infer a version for an older file.
+
 ### GeneratorVersion { #p-generatorversion }
 
 ```csharp
@@ -93,6 +101,14 @@ public string GeneratorVersion { get; init; }
 ```
 
 The engine version stamp.
+
+### Kind { #p-kind }
+
+```csharp
+public string Kind { get; init; }
+```
+
+Required payload discriminator. Public packages are not native working Sets.
 
 ### MetadataShape { #p-metadatashape }
 
@@ -133,6 +149,14 @@ public string Seed { get; init; }
 ```
 
 The seed that produced it; reproduction also needs the same cookbook and compatible generation options, including [`SetManifest.UniqueDna`](Nfty.Core.Output.SetManifest.md#p-uniquedna).
+
+### SourceSetId { #p-sourcesetid }
+
+```csharp
+public string? SourceSetId { get; }
+```
+
+Immutable address issued on the first current cook; extensions keep it. Not an additional wire property.
 
 ### Symbol { #p-symbol }
 

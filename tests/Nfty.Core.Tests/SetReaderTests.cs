@@ -38,11 +38,38 @@ public class SetReaderTests
         };
     }
 
+    [Theory]
+    [InlineData("folder")]
+    [InlineData("manifest")]
+    [InlineData("archive")]
+    public void Cookbook_search_hint_is_separate_from_owned_media_and_never_trusted(string kind)
+    {
+        using var h=new Wave3SliceHarness();
+        string folder=h.PathTo("set"), source=h.PathTo("real.cbk");
+        using var book=TinyBook(); CurrentSetFixture.Save(book,source);
+        SetWriter.CookCurrent(source,new(1,"hint"),folder);
+        string location=folder, expected=folder;
+        if(kind=="archive"){location=h.PathTo("packed.set"); SetWriter.PackCurrent(folder,location); expected=h.Dir;}
+        if(kind=="manifest") location=Path.Combine(folder,"set.json");
+        using var set=SetReader.ReadCurrent(location);
+        Assert.Equal(Path.GetFullPath(expected),set.CookbookSearchDirectory);
+        Assert.NotEqual(set.SourceDirectory,set.CookbookSearchDirectory);
+        Assert.StartsWith(set.SourceDirectory,set.Items[0].ImagePath,StringComparison.Ordinal);
+        string verified=Wave3SliceHarness.Digest(set.Items[0].ImagePath);
+        File.WriteAllText(Path.Combine(folder,"images","0001.png"),"changed after loading");
+        Assert.Equal(verified,Wave3SliceHarness.Digest(set.Items[0].ImagePath));
+        File.WriteAllText(Path.Combine(expected,"wrong.cbk"),"unrelated");
+        Assert.NotEqual(set.Manifest.CookbookSha256,Wave3SliceHarness.Digest(Path.Combine(expected,"wrong.cbk")));
+        Assert.Equal(Wave3SliceHarness.Digest(source),set.Manifest.CookbookSha256);
+        Assert.DoesNotContain("cookbookSearchDirectory",System.Text.Json.JsonSerializer.Serialize(set,Json.Options),StringComparison.OrdinalIgnoreCase);
+    }
+
     private static string CookTo(bool pack)
     {
-        var dir = Directory.CreateTempSubdirectory().FullName;
-        using var set = Generator.Generate(TinyBook(), new GenerateOptions(Count: 2, Seed: "seed1"));
-        SetWriter.Write(set, dir, pack);
+        string root=Directory.CreateTempSubdirectory().FullName, dir=Path.Combine(root,"set");
+        using var book=TinyBook();
+        CurrentSetFixture.Cook(book,new GenerateOptions(2,"seed1"),dir);
+        if (pack) SetWriter.PackCurrent(dir,dir+".set");
         return dir;
     }
 
@@ -50,11 +77,11 @@ public class SetReaderTests
     public async Task A_canceled_read_of_a_packed_set_throws_and_opens_nothing()
     {
         var dir = CookTo(pack: true);
-        var archive = Directory.GetFiles(dir, "*.set").Single();
+        var archive = dir+".set";
         using var cts = new CancellationTokenSource();
         cts.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SetReader.ReadAsync(archive, cts.Token));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SetReader.ReadAsync(dir, cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SetReader.ReadCurrentAsync(archive, cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SetReader.ReadCurrentAsync(dir, cts.Token));
     }
 
     /// <summary>Hands out temp directories under one root the test owns, so "nothing left behind"
@@ -72,83 +99,58 @@ public class SetReaderTests
         File.WriteAllText(bad, "not a zip");
         var (root, newTemp) = TempRoot();
 
-        Assert.ThrowsAny<Exception>(() => SetReader.Read(bad, newTemp));
-        await Assert.ThrowsAnyAsync<Exception>(() => SetReader.ReadAsync(bad, CancellationToken.None, newTemp));
+        Assert.ThrowsAny<Exception>(() => SetReader.ReadCurrentOwnedAsync(bad,default,newTemp).GetAwaiter().GetResult());
+        await Assert.ThrowsAnyAsync<Exception>(() => SetReader.ReadCurrentOwnedAsync(bad, CancellationToken.None, newTemp));
         Assert.Empty(Directory.GetFileSystemEntries(root));
     }
 
     [Fact]
     public async Task A_canceled_unpack_leaves_no_temp_copy()
     {
-        var archive = Directory.GetFiles(CookTo(pack: true), "*.set").Single();
+        var archive = CookTo(pack:true)+".set";
         var (root, newTemp) = TempRoot();
         using var cts = new CancellationTokenSource();
         cts.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SetReader.ReadAsync(archive, cts.Token, newTemp));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SetReader.ReadCurrentOwnedAsync(archive, cts.Token, newTemp));
         Assert.Empty(Directory.GetFileSystemEntries(root));
     }
 
     [Fact]
     public void A_read_canceled_between_assets_stops_and_deletes_the_unpacked_copy()
     {
-        // The parse half, handed a temp copy it owns: cancellation is honored per asset, and the copy
-        // goes with the failure rather than lingering in TEMP.
-        var dir = CookTo(pack: false);
-        var temp = Directory.CreateTempSubdirectory("nfty-set-test-").FullName;
-        foreach (var f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
-        {
-            var to = Path.Combine(temp, Path.GetRelativePath(dir, f));
-            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-            File.Copy(f, to);
-        }
-        using var cts = new CancellationTokenSource();
-        cts.Cancel();
-        Assert.ThrowsAny<OperationCanceledException>(() => SetReader.Load(temp, temp, dir, cts.Token));
-        Assert.False(Directory.Exists(temp));
+        string dir=CookTo(pack:true);
+        var (root,newTemp)=TempRoot();
+        using var cts=new CancellationTokenSource();
+        int seen=0;
+        var progress=new InlineRead(p=>{seen=p.Done; if(p.Done==1) cts.Cancel();});
+        Assert.ThrowsAny<OperationCanceledException>(()=>SetReader.ReadCurrentOwnedAsync(dir+".set",cts.Token,newTemp,progress).GetAwaiter().GetResult());
+        Assert.Equal(1,seen);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(root));
     }
 
     [Fact]
     public void A_SET_PAST_TEN_THOUSAND_ASSETS_LOADS_IN_NUMBER_ORDER()
     {
-        // THE STEM IS PADDED TO FOUR, SO IT STOPS PADDING AT 9,999. The reader used to order its
-        // items by the FILENAME, ordinally - and "10000.json" sorts before "9999.json", so a
-        // collection past ten thousand assets loaded with its last ten thousand in front. That is
-        // the order the Set browser's grid shows and the order this list carries, so it was a real
-        // ordering bug rather than a cosmetic one about how a file manager lists a folder.
-        //
-        // Fixed by sorting on the number rather than by widening the pad. The stem is part of a
-        // layout that has shipped: metadata/NNNN.json records its own image path, so renaming would
-        // strand every URL already published from a cooked Set, and extend adds assets to a Set
-        // whose existing files are already named - a collection-wide width would leave one Set
-        // holding two paddings.
-        var dir = CookTo(pack: false);
-        try
-        {
-            string nfty = Path.Combine(dir, "nfty");
-            string template = File.ReadAllText(Path.Combine(nfty, "0001.json"));
-            foreach (var f in Directory.EnumerateFiles(nfty, "*.json")) File.Delete(f);
-
-            // Written in the order that makes the ordinal sort WRONG, so a reader that kept the
-            // enumeration order by accident still fails this.
-            foreach (int n in new[] { 10_000, 9_999, 10_001 })
-            {
-                File.WriteAllText(Path.Combine(nfty, $"{n:D4}.json"),
-                    template.Replace("\"setNumber\": 1", $"\"setNumber\": {n}",
-                        StringComparison.Ordinal));
-            }
-
-            using var loaded = SetReader.Read(dir);
-
-            Assert.Equal(new[] { 9_999, 10_000, 10_001 }, loaded.Items.Select(i => i.Number));
-        }
-        finally { Directory.Delete(dir, recursive: true); }
+        // A sparse hand-built set would now be invalid. Exercise the actual four-to-five-digit
+        // boundary on a real issued, contiguous collection, never by fabricating hashes or rows.
+        using var scratch=new Wave3SliceHarness();
+        using var book=TinyBook();
+        string dir=scratch.PathTo("large");
+        CurrentSetFixture.Cook(book,new GenerateOptions(10001,"thousand-boundary",EnforceUniqueDna:false),dir);
+        using var read=SetReader.ReadCurrent(dir);
+        Assert.Equal(Enumerable.Range(1,10001),read.Items.Select(i=>i.Number));
+        Assert.Equal(new[]{"9999.png","10000.png","10001.png"},read.Items.Skip(9998).Select(i=>Path.GetFileName(i.ImagePath)));
+        Assert.All(read.Items.Skip(9998),i=>Assert.Equal(i.Number,i.Native!.SetNumber));
     }
+
+    private sealed class InlineRead(Action<SetReadProgress> callback):IProgress<SetReadProgress>
+    { public void Report(SetReadProgress value)=>callback(value); }
 
     [Fact]
     public void Reads_a_cooked_folder()
     {
         var dir = CookTo(pack: false);
-        using var loaded = SetReader.Read(dir);
+        using var loaded = SetReader.ReadCurrent(dir);
         Assert.Equal("VaporCats", loaded.Manifest.Name);
         Assert.Equal(2, loaded.Manifest.Count);
         Assert.Equal(2, loaded.Items.Count);
@@ -161,9 +163,9 @@ public class SetReaderTests
     public void Reads_a_packed_set_and_cleans_up_temp_on_dispose()
     {
         var dir = CookTo(pack: true);
-        string archive = Path.Combine(dir, Path.GetFileName(dir) + ".set");
+        string archive=dir+".set";
         string? tempSeen;
-        using (var loaded = SetReader.Read(archive))
+        using (var loaded = SetReader.ReadCurrent(archive))
         {
             Assert.Equal(2, loaded.Items.Count);
             tempSeen = Path.GetDirectoryName(loaded.Items[0].ImagePath);   // inside the extracted temp dir
@@ -172,16 +174,16 @@ public class SetReaderTests
         // after Dispose, the extracted temp dir is gone (the archive + original dir remain)
         Assert.False(Directory.Exists(Path.GetDirectoryName(tempSeen!)));
         Assert.True(File.Exists(archive));
-        // One delete, not two: the archive lives INSIDE the Set folder now, so removing the folder
-        // takes it with it and a following File.Delete throws DirectoryNotFoundException.
-        Directory.Delete(dir, recursive: true);
+        // Packaging never places an archive inside a working Set.
+        Assert.False(File.Exists(Path.Combine(dir,"set.set")));
+        Directory.Delete(Path.GetDirectoryName(dir)!,recursive:true);
     }
 
     [Fact]
     public void Missing_set_json_throws()
     {
         var empty = Directory.CreateTempSubdirectory().FullName;
-        Assert.ThrowsAny<System.Exception>(() => SetReader.Read(empty));
+        Assert.ThrowsAny<System.Exception>(() => SetReader.ReadCurrent(empty));
         Directory.Delete(empty, recursive: true);
     }
 }

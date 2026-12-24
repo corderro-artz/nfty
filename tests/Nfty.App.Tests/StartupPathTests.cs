@@ -55,9 +55,7 @@ public class StartupPathTests
             var cbk = Path.Combine(tmp, "b.cbk");
             using (var b = ExplorerViewModelTests.TwoRecipeBook()) CookBookArchive.Write(cbk, b.Manifest, b.Recipes);
             var setDir = Path.Combine(tmp, "set");
-            using (var src = ExplorerViewModelTests.TwoRecipeBook())
-            using (var cooked = Generator.Generate(src, new GenerateOptions(2, "s")))
-                SetWriter.Write(cooked, setDir, pack: false);
+            SetWriter.CookCurrent(cbk, new GenerateOptions(2, "s"), setDir);
 
             // A book goes to the Explorer ...
             var nav = new FakeNav();

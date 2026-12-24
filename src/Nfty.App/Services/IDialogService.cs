@@ -25,6 +25,12 @@ public interface IDialogService
     void Close(ViewModelBase dialog, object? result) => Close(result);
 }
 
+// Each frame may optionally invalidate a pending operation before its caller observes closure.
+internal interface IDialogDismissal
+{
+    void OnDialogDismissed();
+}
+
 /// <inheritdoc cref="IDialogService"/>
 public sealed class DialogService : IDialogService
 {
@@ -67,6 +73,7 @@ public sealed class DialogService : IDialogService
         if (index < 0) return;
         var frame = _frames[index];
         _frames.RemoveAt(index);
+        if (frame.Dialog is IDialogDismissal dismissal) dismissal.OnDialogDismissed();
         // Complete the captured frame before publishing the transition: Changed may open another card.
         frame.Answer.TrySetResult(result);
         Changed?.Invoke();

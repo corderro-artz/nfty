@@ -17,6 +17,15 @@ internal sealed class RateLimitedException(string message) : CommunityException(
 public sealed record CommunityEndpoints(string GalleryRepo, Uri IndexUrl, Uri ApiBase, Uri UploadsBase, string ClientId,
     string ActionsBot = "github-actions[bot]")
 {
+    // Leave submissions off until the gallery checker accepts reviewed public packages.
+    // Reading entries, withdrawal and recovery remain available during the cutover.
+    internal bool SubmissionsEnabled { get; init; }
+
+    internal void RequireSubmissions()
+    {
+        if (!SubmissionsEnabled) throw new CommunityException(ShareRules.SubmissionsPaused);
+    }
+
     /// <summary>The shipped gallery: <c>vaporsoft-dev/nfty-gallery</c>, signed in through the vaporsoft-dev OAuth app
     /// (device flow, no client secret — the id is public by design).</summary>
     public static CommunityEndpoints Default { get; } = new(

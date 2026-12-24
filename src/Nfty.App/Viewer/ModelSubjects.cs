@@ -96,9 +96,11 @@ public static class ModelSubjects
     {
         if (set.Manifest.Models is null || string.IsNullOrEmpty(set.SourceDirectory)) return null;
         string stem = set.Manifest.FileNaming.Stem(item.Number);
-        var files = SetLayout.ModelFilesIn(set.SourceDirectory)
-            .Where(f => string.Equals(Path.GetFileNameWithoutExtension(f), stem, StringComparison.Ordinal))
-            .ToList();
+        var files = item.Native is {} native
+            ? native.ResourceHashes.Keys.Where(relative => relative.StartsWith("models/",StringComparison.Ordinal))
+                .Select(relative => Path.Combine(set.SourceDirectory, relative)).ToList()
+            : SetLayout.ModelFilesIn(set.SourceDirectory)
+                .Where(f => string.Equals(Path.GetFileNameWithoutExtension(f), stem, StringComparison.Ordinal)).ToList();
         string? main = files.FirstOrDefault(f => Path.GetExtension(f) is ".glb" or ".gltf");
         return main is null ? null : TryModel(main, files);
     }

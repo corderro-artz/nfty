@@ -3,6 +3,7 @@ using Nfty.Core.Generation;
 using Nfty.Core.Model;
 using Nfty.Core.Output;
 using Nfty.Core.Publish;
+using Nfty.Core.Publish.Profiles;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
@@ -47,20 +48,21 @@ public class ExportStampIsolationTests
     }
 
     [Fact]
-    public void A_model_exported_with_the_debug_mark_armed_matches_the_unstamped_asset()
+    public async Task A_model_exported_with_the_debug_mark_armed_matches_the_unstamped_asset()
     {
-        string setDir = Path.Combine(Directory.CreateTempSubdirectory("nfty-iso-").FullName, "Box");
-        string outDir = Directory.CreateTempSubdirectory("nfty-iso-out-").FullName;
-        using (var book = Book())
+        var root=Directory.CreateTempSubdirectory("nfty-stamp-");
+        try
         {
-            var modeler = new SetModeler(book, new RiseOptions { Format = ModelFormat.Glb });
-            using var set = Generator.Generate(book, new GenerateOptions(2, "iso", EnforceUniqueDna: false));
-            SetWriter.Write(set, setDir, pack: false, modeler);
-        }
-
-        var result = SetExporter.Export(setDir, outDir,
-            new ExportOptions { Shape = ExportShape.Folder, NumberWatermark = true, Models = true });
-        string exported = result.Path;
+        string setDir=Path.Combine(root.FullName,"Box");
+        string source=Path.Combine(root.FullName,"box.cbk");
+        using(var book=Book()) CookBookArchive.Write(source,book.Manifest,book.Recipes);
+        SetWriter.CookCurrent(source,new GenerateOptions(2,"iso",EnforceUniqueDna:false),setDir,
+            modelerFactory:(book,_)=>new SetModeler(book,new RiseOptions {Format=ModelFormat.Glb}));
+        var profile=new PublicProfile(PublicTarget.OpenSea);
+        var plan=await SetExporter.PlanCurrentAsync(setDir,new NativePublishRequest(NativePackage.ArtOnly,profile,Path.Combine(root.FullName,"public")){NumberWatermark=true});
+        Assert.Contains(plan.Entries,e=>e.Name=="images/0001.png");
+        Assert.Contains(plan.Entries,e=>e.Name=="models/0001.glb");
+        string exported=await SetExporter.CommitCurrentAsync(plan,plan.Approve(plan.DisclosureDigest));
 
         var (json, bin) = GltfValidator.ReadGlb(File.ReadAllBytes(Path.Combine(exported, "models", "0001.glb")));
         using var texture = Image.Load<Rgba32>(GltfValidator.ReadImage(json, bin));
@@ -72,5 +74,7 @@ public class ExportStampIsolationTests
         using var frontHalf = texture.Clone(c => c.Crop(new Rectangle(0, 0, unstamped.Width, unstamped.Height)));
         Assert.True(PixelsEqual(frontHalf, unstamped));
         Assert.False(PixelsEqual(stamped, unstamped)); // the stamp really ran
+        }
+        finally { root.Delete(true); }
     }
 }

@@ -53,11 +53,18 @@ public static class CookBookArchive
     public static void Write(string path, CookBookManifest manifest, IReadOnlyList<LoadedRecipe> recipes,
         Parallelism? parallelism = null)
     {
+        AuthoringContract.Require(manifest, recipes);
         using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        WriteValidated(zip, manifest, recipes, parallelism);
+    }
+
+    private static void WriteValidated(ZipArchive zip, CookBookManifest manifest, IReadOnlyList<LoadedRecipe> recipes,
+        Parallelism? parallelism)
+    {
         ArchiveIo.WriteManifest(zip, Stamped(manifest, recipes) with { SchemaVersion = Schema.ForWrite(manifest.SchemaVersion) });
         foreach (var r in recipes)
-            ArchiveIo.WriteNested(zip, $"recipes/{r.Manifest.Id}.rcp",
-                inner => RecipeArchive.Write(inner, r.Manifest, r.Ingredients, parallelism));
+            ArchiveIo.WriteNested(zip, AuthoringContract.RecipeEntry(r.Manifest.Id),
+                inner => RecipeArchive.WriteValidated(inner, r.Manifest, r.Ingredients, parallelism));
     }
 
     /// <summary>
@@ -91,23 +98,33 @@ public static class CookBookArchive
     /// <exception cref="UnsupportedSchemaVersionException">It declares a schema outside this build's supported range, including versions below the floor.</exception>
     public static LoadedCookBook Read(string path, Parallelism? parallelism = null)
     {
-        using var zip = ZipFile.OpenRead(path);
-        var manifest = ArchiveIo.ReadManifest<CookBookManifest>(zip);
+        using var source = new ArchiveInputBudget(path).OpenBookSource(false, default).GetAwaiter().GetResult();
+        return ReadSnapshot(source, path, parallelism);
+    }
+
+    internal static LoadedCookBook ReadSnapshot(Stream source, string sourceName, Parallelism? parallelism = null, bool nativeItems = false)
+    {
+        var first = new ArchiveInputBudget(sourceName);
+        using var zip = first.Open(source, leaveOpen: true);
+        if (nativeItems) ArchivePeek.BindNativeAsync<CookBookManifest>(zip, first, default).GetAwaiter().GetResult();
+        else ArchivePeek.RequireTree<CookBookManifest>(zip, first);
+        var scope = new ArchiveInputBudget(sourceName);
+        var manifest = ArchiveIo.ReadManifest<CookBookManifest>(zip, scope, nativeItems);
         var recipes = new List<LoadedRecipe>();
         try
         {
             foreach (var name in InOrder(ArchiveIo.EntryNamesUnder(zip, "recipes/"), manifest))
-                recipes.Add(ArchiveIo.ReadNested(zip, name, inner => RecipeArchive.Read(inner, parallelism)));
+                recipes.Add(ArchiveIo.ReadNested(zip, name, scope.Child(name), (inner, child) => RecipeArchive.Read(inner, parallelism, child, nativeItems)));
 
             // Inside the try, not after it. The hash reads the whole file and can fail — on I/O, or
             // on cancellation in the async twin — and at this point `recipes` owns every decoded
             // variant image in the book with no other owner to free them.
-            return new LoadedCookBook
+            return Items.SelectionValidator.RegisterArchive(new LoadedCookBook
             {
                 Manifest = Stamped(manifest, recipes),
                 Recipes = recipes,
-                SourceSha256 = ArchiveIo.HashFile(path),
-            };
+                SourceSha256 = ArchiveIo.HashSnapshot(source),
+            });
         }
         catch
         {
@@ -130,11 +147,18 @@ public static class CookBookArchive
     public static async Task WriteAsync(string path, CookBookManifest manifest,
         IReadOnlyList<LoadedRecipe> recipes, CancellationToken ct = default, Parallelism? parallelism = null)
     {
+        AuthoringContract.Require(manifest, recipes);
         using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        await WriteValidatedAsync(zip, manifest, recipes, ct, parallelism).ConfigureAwait(false);
+    }
+
+    private static async Task WriteValidatedAsync(ZipArchive zip, CookBookManifest manifest,
+        IReadOnlyList<LoadedRecipe> recipes, CancellationToken ct, Parallelism? parallelism)
+    {
         await ArchiveIo.WriteManifestAsync(zip, Stamped(manifest, recipes) with { SchemaVersion = Schema.ForWrite(manifest.SchemaVersion) }, ct).ConfigureAwait(false);
         foreach (var r in recipes)
-            await ArchiveIo.WriteNestedAsync(zip, $"recipes/{r.Manifest.Id}.rcp",
-                inner => RecipeArchive.WriteAsync(inner, r.Manifest, r.Ingredients, ct, parallelism), ct).ConfigureAwait(false);
+            await ArchiveIo.WriteNestedAsync(zip, AuthoringContract.RecipeEntry(r.Manifest.Id),
+                inner => RecipeArchive.WriteValidatedAsync(inner, r.Manifest, r.Ingredients, ct, parallelism), ct).ConfigureAwait(false);
     }
 
     /// <summary>Reads a CookBook, eagerly decoding every variant image inside it.</summary>
@@ -150,27 +174,38 @@ public static class CookBookArchive
     public static async Task<LoadedCookBook> ReadAsync(string path, CancellationToken ct = default,
         Parallelism? parallelism = null)
     {
+        using var source = await new ArchiveInputBudget(path).OpenBookSource(true, ct).ConfigureAwait(false);
+        return await ReadSnapshotAsync(source, path, ct, parallelism).ConfigureAwait(false);
+    }
+
+    internal static async Task<LoadedCookBook> ReadSnapshotAsync(Stream source, string sourceName,
+        CancellationToken ct, Parallelism? parallelism = null, bool nativeItems = false)
+    {
         var recipes = new List<LoadedRecipe>();
         try
         {
             CookBookManifest manifest;
-            using (var zip = ZipFile.OpenRead(path))
+            var first = new ArchiveInputBudget(sourceName);
+            using (var zip = first.Open(source, ct, leaveOpen: true))
             {
-                manifest = await ArchiveIo.ReadManifestAsync<CookBookManifest>(zip, ct).ConfigureAwait(false);
+                if (nativeItems) await ArchivePeek.BindNativeAsync<CookBookManifest>(zip, first, ct).ConfigureAwait(false);
+                else await ArchivePeek.RequireTreeAsync<CookBookManifest>(zip, first, ct).ConfigureAwait(false);
+                var scope = new ArchiveInputBudget(sourceName);
+                manifest = await ArchiveIo.ReadManifestAsync<CookBookManifest>(zip, ct, scope, nativeItems).ConfigureAwait(false);
                 foreach (var name in InOrder(ArchiveIo.EntryNamesUnder(zip, "recipes/"), manifest))
-                    recipes.Add(await ArchiveIo.ReadNestedAsync(zip, name, (inner, token) => RecipeArchive.ReadAsync(inner, token, parallelism), ct).ConfigureAwait(false));
+                    recipes.Add(await ArchiveIo.ReadNestedAsync(zip, name, scope.Child(name), (inner, child, token) => RecipeArchive.ReadAsync(inner, token, parallelism, child, nativeItems), ct).ConfigureAwait(false));
             }
 
             // The hash is inside the try because cancellation genuinely lands here: this method
             // takes a CancellationToken as a first-class input, a GUI passes one that fires when the
-            // user navigates away, and HashFileAsync awaits the whole file. Leaving it outside
+            // user navigates away, and hashing awaits the whole held snapshot. Leaving it outside
             // stranded every decoded image in the book.
-            return new LoadedCookBook
+            return Items.SelectionValidator.RegisterArchive(new LoadedCookBook
             {
                 Manifest = Stamped(manifest, recipes),
                 Recipes = recipes,
-                SourceSha256 = await ArchiveIo.HashFileAsync(path, ct).ConfigureAwait(false),
-            };
+                SourceSha256 = await ArchiveIo.HashSnapshotAsync(source, ct).ConfigureAwait(false),
+            });
         }
         catch
         {
@@ -178,4 +213,24 @@ public static class CookBookArchive
             throw;
         }
     }
+    // Opt-in native operations never authorize an existing CLI, artist, or publish path.
+    internal static LoadedCookBook ReadForNativeItems(string path, Parallelism? parallelism = null)
+    {
+        using var source = new ArchiveInputBudget(path).OpenBookSource(false, default).GetAwaiter().GetResult();
+        return ReadSnapshot(source, path, parallelism, nativeItems: true);
+    }
+
+    internal static async Task<LoadedCookBook> ReadForNativeItemsAsync(string path, CancellationToken ct = default,
+        Parallelism? parallelism = null)
+    {
+        using var source = await new ArchiveInputBudget(path).OpenBookSource(true, ct).ConfigureAwait(false);
+        return await ReadSnapshotAsync(source, path, ct, parallelism, nativeItems: true).ConfigureAwait(false);
+    }
+
+    internal static void WriteForNativeItems(string path, LoadedCookBook book, Parallelism? parallelism = null) =>
+        AuthoringContract.SaveNative<CookBookManifest>(path, book, zip => WriteValidated(zip, book.Manifest, book.Recipes, parallelism));
+
+    internal static Task WriteForNativeItemsAsync(string path, LoadedCookBook book, CancellationToken ct = default,
+        Parallelism? parallelism = null) => AuthoringContract.SaveNativeAsync<CookBookManifest>(path, book,
+            zip => WriteValidatedAsync(zip, book.Manifest, book.Recipes, ct, parallelism), ct);
 }

@@ -1,7 +1,7 @@
 # Cook a Set
 
 Cooking rolls a CookBook into a **Set**: a folder of finished, numbered assets with their metadata.
-The same dialog also adds assets to a Set you cooked before.
+The same dialog adds assets to a verified current Set in a separate new copy. Ordinary art requires no gameplay fields.
 
 **Before you start:** the book must be valid. The CookBook panel's **status** chip says so; click it
 to see any problems. The lock does not need to be open.
@@ -20,48 +20,39 @@ to see any problems. The lock does not need to be open.
     | **COUNT** | How many assets to make. |
     | **SEED** | Any word. Arrives with a random one; the die rolls another. The same book, seed and options cook the same collection. |
     | **RECIPE** | Every Recipe by its weight (the default), or one Recipe only. |
-    | **Pack into a single .set** | Also write the folder as one `.set` archive, inside the folder. |
+    | **Pack into a single .set** | Also write a sibling `.set` archive beside the new folder. |
     | **Allow repeats** | Accept repeated DNA, removing the uniqueness limit. Rules and bounded retries still apply; identity becomes the token number. See [Allowing repeats](../concepts/uniqueness.md#allowing-repeats). |
-    | **Name after CookBook** | Choose a parent folder and cook into a child named after the CookBook. Off by default. The name uses lowercase letters, numbers and hyphens: **Chests Demo** becomes `chests-demo`. Hover over the option to preview the folder name. |
+    | **Name after CookBook** | Use a book-named child instead of `items`. Off by default. The name uses lowercase letters, numbers and hyphens: **Chests Demo** becomes `chests-demo`. Hover over the option to preview the folder name. |
     | **Include 3D models** | Also write a model of every asset into `models/`. See [below](#cook-with-3d-models). |
 
-3. Click **Cook**. With **Name after CookBook** off, choose an **empty** folder. With it on, choose
-   the **parent** folder; nfty creates the named child inside it. That parent can already contain
-   other files.
+3. Click **Cook** and choose the **parent** folder. nfty creates a new child named
+   `items` (or the displayed book-derived name when **Name after CookBook** is on).
+   An occupied destination is refused; other files in the parent are fine.
+   If necessary, first save the source CookBook to a new file.
 
-The output folder must be empty, new, or an existing readable Set. If another file or a populated
-non-Set folder occupies the named child, the cook is refused; nfty does not silently replace it or
-choose a different name. For a nonempty folder such as your Desktop, enable **Name after CookBook**
-to keep the new Set in its own child folder, or choose an empty folder instead. Packing writes the
-archive inside the output folder, for example `chests-demo/chests-demo.set`.
+Packing writes a sibling archive, e.g. `chests-demo.set` beside `chests-demo/`.
+**Cancel** stops an unfinished working Set without replacing any existing files.
+If optional packing fails after a folder was committed, that folder remains usable.
 
-A progress bar runs while the assets are rolled and written; **Cancel** stops it, and the files that
-cook added are removed. Existing images and DNA are kept, although a canceled extend can already
-have updated older assets' rarity fields; it does not restore every previous metadata byte.
-When it finishes,
-the dialog reports the result. Click the folder row to open it in your file manager, or **Open Set**
-to browse it in the [Set browser](set-browser.md). What the folder holds is in
-[What a Set contains](../reference/set-contents.md).
-
-![The Cook dialog reporting the finished set](../images/cook-done-light.png#only-light)
-![The Cook dialog reporting the finished set](../images/cook-done-dark.png#only-dark)
+When the cook finishes, reveal the folder or choose **Open Set** to browse the verified
+current collection. See [What a Set contains](../reference/set-contents.md).
 
 ## Add assets to an existing Set
 
-With **Name after CookBook** off, choose a folder that **already holds a Set** in step 3. With it on,
-choose that Set's parent: an existing readable Set in the named child is extended. Check the folder
-name in the option's tooltip before choosing the parent. nfty extends that Set:
+Choose the **existing working Set folder itself** in the picker. nfty recognizes the
+current manifest and asks for a different parent for a new child named after the
+original folder plus `-extended`. Confirm both paths; the original is never modified.
 
-- **COUNT** becomes the number to **add**; the dialog shows the resulting total (`→ 750 total`).
-- Existing images and DNA are kept, and numbering continues. With unique DNA required, new DNA
-  cannot collide with an earlier asset; **Allow repeats** permits those collisions.
-- Rarity is recomputed across the whole collection, so existing items' `rarity` fields are rewritten.
-- The Set's own Recipe mix is used, so the **RECIPE** choice is set aside.
-- If the book has changed since the Set was cooked (its hash differs), the dialog **warns** and carries
-  on. A changed book rolls differently; see [Why a seed reproduces a collection](../concepts/seeds.md).
-- A Set cooked with models gets models for the new assets in the same format, whatever the box says.
+- **COUNT** is the number of assets to add.
+- Existing item numbers, exact selections, DNA, seeds and media remain unchanged.
+- The recorded recipe, reroll, uniqueness and model policy are preserved. Observed
+  counts and rarity are recomputed in the new copy.
+- The exact original saved CookBook is required; an edited book is refused.
+- Public bundles, historical and sealed Sets cannot be extended.
 
-The command-line equivalent is `nfty extend`; see [Cook, extend and model](../cli/cook.md#extend-a-set).
+For packed sources, a private game-rate table or advanced declarations, open
+**Metadata…** on Landing and use its Cook and Details tabs.
+See [Private item metadata](../cli/items.md) or [the CLI](../cli/cook.md#extend-a-set).
 
 ## Cook with 3D models
 

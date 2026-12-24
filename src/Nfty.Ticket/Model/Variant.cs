@@ -7,4 +7,8 @@ namespace Nfty.Core.Model;
 /// <param name="Name">Display name, shown in reports and the GUI.</param>
 /// <param name="Weight">Relative roll weight. Zero shelves the variant — it stays in the archive and
 /// is never rolled — and negative is rejected by <c>Validator</c>.</param>
-public record Variant(string Id, string Name, double Weight);
+public record Variant(string Id, string Name, double Weight)
+{
+    /// <summary>Optional item component authoring declarations. Never part of rolling, DNA or pixels.</summary>
+    public ItemMetadataBlock? ItemMetadata { get; init; }
+}

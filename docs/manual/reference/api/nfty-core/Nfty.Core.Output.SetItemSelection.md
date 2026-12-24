@@ -12,13 +12,28 @@ Recovers which variant of which layer an asset in a Set was made from.
 
 ## Methods
 
+### Resolve(LoadedCookBook, SetItem) { #m-resolve-nfty-core-formats-loadedcookbook-nfty-core-out-f51855 }
+
+```csharp
+public static IReadOnlyList<(string, string)>? Resolve(LoadedCookBook book, SetItem item);
+```
+
+Return exact selected IDs for a current item only after verifying its saved CookBook and complete selection.
+
+**Parameters**
+
+- `book` (`LoadedCookBook`) - The decoded, source-bound saved CookBook, not an editor's mutable reconstruction.
+- `item` (`SetItem`) - A validated current Set item.
+
+**Returns.** Ordered present ingredient and variant IDs. Returns null on a different source or when no native row is available.
+
 ### Resolve(LoadedRecipe, SetItem) { #m-resolve-nfty-core-formats-loadedrecipe-nfty-core-outpu-204d61 }
 
 ```csharp
 public static IReadOnlyList<(string, string)>? Resolve(LoadedRecipe recipe, SetItem item);
 ```
 
-Maps a Set item back onto its recipe's layers.
+Maps a historical display Set item back onto its recipe's layers. Use the verified CookBook overload for current native items.
 
 **Parameters**
 

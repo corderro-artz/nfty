@@ -91,7 +91,7 @@ public class KitchenTests
         Assert.Equal("studio", read.Id);
         Assert.Equal("VaporStudio", read.Name);
         Assert.Equal("where the work happens", read.Description);
-        Assert.Equal(Schema.Current, read.SchemaVersion);
+        Assert.Equal(3, read.SchemaVersion); // Kitchen identity is independent of the authored item schema.
     }
 
     [Fact]
@@ -129,10 +129,11 @@ public class KitchenTests
     public void A_future_schema_version_is_refused_like_every_other_archive()
     {
         var path = Path.Combine(NewDir(), "future.ktn");
-        KitchenArchive.Write(path, Manifest() with { SchemaVersion = Schema.Current + 1 });
+        RawArchiveFixture.Write(path, Manifest() with { SchemaVersion = 4 });
 
         var ex = Assert.Throws<UnsupportedSchemaVersionException>(() => KitchenArchive.Read(path));
-        Assert.Equal(Schema.Current + 1, ex.Found);
+        Assert.Equal(4, ex.Found);
+        Assert.Equal(3, ex.Supported);
     }
 
     [Fact]

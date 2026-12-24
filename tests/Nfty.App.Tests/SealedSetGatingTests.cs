@@ -59,19 +59,12 @@ public class SealedSetGatingTests
                 },
             },
         };
-        using var set = Generator.Generate(book, new GenerateOptions(3, "launch"));
-        SetWriter.Write(set, dir, pack: false);
+        CurrentSetFixtures.Cook(book, new GenerateOptions(3, "launch"), dir);
         return dir;
     }
 
-    /// <summary>A sealed export on disk, and the Set opened back out of it.</summary>
-    private static SealedSet OpenSealed(string? note = "Draft for review")
-    {
-        var outDir = Directory.CreateTempSubdirectory("nfty-tin-").FullName;
-        var result = SetExporter.Export(CookedSet(), outDir,
-            ExportOptions.For(ExportPreset.SealedCritique) with { Note = note }, passphrase: Pass);
-        return SealedSetReader.Open(result.Path, Pass);
-    }
+    private static Task<string> Critique(string? note = "Draft for review") =>
+        CurrentSetFixtures.SealCritique(CookedSet(), Pass, note);
 
     private static SetBrowserViewModel Browser(LoadedSet set) =>
         new(set, new FilePickerService(), new FakeDialogs(), new StatusService(),
@@ -82,7 +75,7 @@ public class SealedSetGatingTests
     {
         // The control case. Without it the assertions below could pass on a browser that simply
         // never enables anything.
-        using var set = SetReader.Read(CookedSet());
+        using var set = SetReader.ReadCurrent(CookedSet());
         var vm = Browser(set);
 
         Assert.False(vm.IsSealed);
@@ -91,23 +84,19 @@ public class SealedSetGatingTests
         Assert.True(vm.SaveImageCommand.CanExecute(null));
     }
 
-    [Fact]
-    public void A_sealed_set_refuses_export_and_both_save_paths()
+    [AvaloniaFact]
+    public async Task A_sealed_set_refuses_export_and_both_save_paths()
     {
-        using var set = OpenSealed();
-        var vm = Browser(set);
-
+        using var gallery = await CurrentSetFixtures.OpenCritique(await Critique(), Pass);
+        Assert.False(gallery.AllowExport);
+        using var tile = await gallery.Gallery.Items[0].Open();
+        using var vm = new ViewerViewModel(tile, new FilePickerService(), new NoopClipboardService(), new FakeDialogs());
         Assert.True(vm.IsSealed);
         Assert.False(vm.CanExport);
-        Assert.False(vm.ExportCommand.CanExecute(null));
-        Assert.False(vm.SaveImageCommand.CanExecute(null));
-
-        // The inspector's Save is a second copy of the same button, two clicks away and easy to
-        // forget. It is told at construction, not left to work it out.
-        using var inspector = new SetInspectViewModel(vm.Items, 0, new FilePickerService(),
-            new FakeDialogs(), new StatusService(), allowExport: vm.CanExport);
-        Assert.False(inspector.AllowExport);
-        Assert.False(inspector.SaveCommand.CanExecute(null));
+        Assert.False(vm.SaveImageCommand.CanExecute(1));
+        Assert.False(vm.ExportModelCommand.CanExecute(null));
+        Assert.False(vm.SaveStillCommand.CanExecute(null));
+        Assert.False(vm.CopyCommand.CanExecute(null));
     }
 
     [Fact]
@@ -115,7 +104,7 @@ public class SealedSetGatingTests
     {
         // The other half of the pair above: allowExport defaults to true, so an ordinary Set is
         // unaffected by the gate.
-        using var set = SetReader.Read(CookedSet());
+        using var set = SetReader.ReadCurrent(CookedSet());
         var vm = Browser(set);
         using var inspector = new SetInspectViewModel(vm.Items, 0, new FilePickerService(),
             new FakeDialogs(), new StatusService(), allowExport: vm.CanExport);
@@ -124,36 +113,29 @@ public class SealedSetGatingTests
     }
 
     [Fact]
-    public void The_browser_carries_the_senders_note_so_the_recipient_can_read_it()
+    public async Task The_critique_dialog_carries_the_senders_note_so_the_recipient_can_read_it()
     {
-        using var set = OpenSealed("Please do not redistribute");
-        var vm = Browser(set);
-
-        Assert.Equal("Please do not redistribute", vm.SealNote);
+        var vm = new PassphraseDialogViewModel(Seal.Peek(await Critique("Please do not redistribute")), new FakeDialogs());
+        Assert.True(vm.HasNote);
+        Assert.Equal("Please do not redistribute", vm.Note);
     }
 
     [Fact]
-    public void A_sealed_export_with_no_note_says_nothing_rather_than_showing_an_empty_chip()
+    public async Task A_sealed_export_with_no_note_says_nothing_rather_than_showing_an_empty_chip()
     {
-        using var set = OpenSealed(note: null);
-        var vm = Browser(set);
-
-        Assert.True(vm.IsSealed);
-        Assert.Equal("", vm.SealNote);
+        var vm = new PassphraseDialogViewModel(Seal.Peek(await Critique(null)), new FakeDialogs());
+        Assert.False(vm.AllowsExport);
+        Assert.False(vm.HasNote);
     }
 
     [Fact]
-    public void The_engine_refuses_a_sealed_source_independently_of_the_screen()
+    public async Task The_engine_refuses_a_sealed_source_independently_of_the_screen()
     {
-        // The screen agreeing with the engine is worth having, but the engine is what makes the
-        // policy true: without this, the CLI could launder a sealed Set back into an open one in a
-        // single command.
-        var outDir = Directory.CreateTempSubdirectory("nfty-tin-").FullName;
-        var tin = SetExporter.Export(CookedSet(), outDir,
-            ExportOptions.For(ExportPreset.SealedCritique), passphrase: Pass).Path;
-
-        Assert.Throws<SealedSetException>(() => SetExporter.Export(tin,
-            Directory.CreateTempSubdirectory().FullName, ExportOptions.For(ExportPreset.AssetPack)));
+        string file = await Critique();
+        string unused = Path.Combine(Path.GetDirectoryName(file)!, "private");
+        await Assert.ThrowsAsync<InvalidDataException>(() => SetExporter.PlanCurrentAsync(file,
+            new(NativePackage.AssetPack, new(Nfty.Core.Publish.Profiles.PublicTarget.OpenSea), unused)));
+        Assert.False(Directory.Exists(unused));
     }
 
     [AvaloniaFact]
@@ -163,7 +145,7 @@ public class SealedSetGatingTests
         // binding resolves and the ViewModel tests prove the command works; neither can say the
         // control in the header is wired to THAT command - which is exactly how Landing shipped a
         // "+ Recipe" button whose wizard result was dropped on the floor.
-        using var set = SetReader.Read(CookedSet());
+        using var set = SetReader.ReadCurrent(CookedSet());
         var dialogs = new FakeDialogs();
         var vm = new SetBrowserViewModel(set, new FilePickerService(), dialogs, new StatusService(),
             new NoopFolderRevealer());
@@ -181,43 +163,36 @@ public class SealedSetGatingTests
         button.Command!.Execute(null);
         Dispatcher.UIThread.RunJobs();
 
-        Assert.IsType<ExportDialogViewModel>(dialogs.Active);
+        Assert.IsType<ItemMetadataDialogViewModel>(dialogs.Active);
         window.Close();
     }
 
     [AvaloniaFact]
-    public void The_export_button_is_dead_on_a_sealed_set()
+    public async Task The_export_button_is_dead_on_a_sealed_set()
     {
-        // The same control, the other state. Asserted off the rendered button rather than off
-        // CanExport, because a disabled ViewModel property and a disabled CONTROL are two claims and
-        // only the second one is what the user meets.
-        using var set = OpenSealed();
-        var vm = new SetBrowserViewModel(set, new FilePickerService(), new FakeDialogs(),
-            new StatusService(), new NoopFolderRevealer());
-        var view = new Views.SetBrowserView { DataContext = vm };
+        using var gallery = await CurrentSetFixtures.OpenCritique(await Critique(), Pass);
+        using var tile = await gallery.Gallery.Items[0].Open();
+        using var vm = new ViewerViewModel(tile, new FilePickerService(), new NoopClipboardService(), new FakeDialogs());
+        var view = new Views.ViewerView { DataContext = vm };
         var window = new Window { Content = view, Width = 1180, Height = 720 };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
-
-        var button = view.GetVisualDescendants().OfType<Button>()
-            .Single(b => b.Content is StackPanel p
-                && p.Children.OfType<TextBlock>().Any(t => t.Text == "Export…"));
-
-        Assert.False(button.IsEffectivelyEnabled);
-        window.Close();
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var button = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "SaveImageButton");
+            Assert.False(button.IsEffectivelyEnabled);
+            Assert.False(vm.ExportModelCommand.CanExecute(null));
+        }
+        finally { window.Close(); }
     }
 
     [Fact]
-    public void The_passphrase_prompt_says_what_the_file_is_before_asking_for_the_key()
+    public async Task The_passphrase_prompt_says_what_the_file_is_before_asking_for_the_key()
     {
         // The reason the seal's header sits outside the encryption at all. A recipient meeting a
         // bare password box has been told nothing; this dialog names the collection, its size, the
         // sender's note and what they will be allowed to do with it.
-        var outDir = Directory.CreateTempSubdirectory("nfty-tin-").FullName;
-        var tin = SetExporter.Export(CookedSet(), outDir,
-            ExportOptions.For(ExportPreset.SealedCritique) with { Note = "Have a look" },
-            passphrase: Pass).Path;
-
+        var tin = await Critique("Have a look");
         var vm = new PassphraseDialogViewModel(Seal.Peek(tin), new FakeDialogs());
 
         Assert.Equal("Chest Demo", vm.Collection);

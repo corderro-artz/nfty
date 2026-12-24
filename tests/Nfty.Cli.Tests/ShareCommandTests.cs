@@ -32,39 +32,20 @@ public class ShareCommandTests : IDisposable
         finally { Console.SetOut(orig); }
     }
 
-    private static LoadedCookBook Book(int side = 4)
-    {
-        var ids = Enumerable.Range(0, 8).Select(v => $"v{v}").ToList();
-        var ingredient = new LoadedIngredient
-        {
-            Manifest = new IngredientManifest("l0", "Layer 0", LayerKind.Custom, null,
-                ids.Select(v => new Variant(v, v.ToUpperInvariant(), 1)).ToList()),
-            VariantImages = ids.Select((v, i) => (v, i)).ToDictionary(t => t.v,
-                t => new Image<Rgba32>(side, side, new Rgba32((byte)(t.i * 20), 0, 3, 255))),
-        };
-        return new LoadedCookBook
-        {
-            Manifest = new CookBookManifest("cb", "Chest Demo", new Dimensions(side, side),
-                new Collection("Chest Demo", "d", "CHST"),
-                new Dictionary<string, double> { ["chest"] = 100 }),
-            Recipes =
-            [
-                new LoadedRecipe
-                {
-                    Manifest = new RecipeManifest("chest", "Chest", ["l0"], Array.Empty<IncompatibilityRule>()),
-                    Ingredients = [ingredient],
-                },
-            ],
-        };
-    }
-
     private string Export(ExportOptions options, string? pass = null)
     {
-        using var book = Book();
-        string dir = Path.Combine(Fresh(), "ChestDemo");
-        using var set = Generator.Generate(book, new GenerateOptions(2, "launch"));
-        SetWriter.Write(set, dir, pack: false);
-        return SetExporter.Export(dir, Fresh(), options, null, pass).Path;
+        if (!options.Sealed)
+        {
+            string copy = Fresh("community.set");
+            File.Copy(CurrentCliFixture.RepoFile("tests", "contracts", "community-precutover", "v4-vaporpets-3.set"), copy);
+            return copy;
+        }
+        string root = Fresh("input"); Directory.CreateDirectory(root);
+        string current = Path.Combine(root, "current");
+        CurrentCliFixture.Cook(root, current);
+        string key = Path.Combine(root, "key.txt");
+        File.WriteAllText(key, pass!);
+        return CurrentCliFixture.Approve(current, Path.Combine(root, "review.tin"), out _, "--seal", "--key", "file:" + key);
     }
 
     [Fact]
@@ -73,7 +54,7 @@ public class ShareCommandTests : IDisposable
         string path = Export(new ExportOptions());
         var (code, text) = Run("share", "check", path);
         Assert.Equal(0, code);
-        Assert.Equal("ok: 2 assets · 4 x 4" + Environment.NewLine, text);
+        Assert.Equal("ok: 3 assets · 8 x 8" + Environment.NewLine, text);
     }
 
     [Fact]
@@ -93,10 +74,10 @@ public class ShareCommandTests : IDisposable
         Assert.Equal(0, code);
         using var doc = JsonDocument.Parse(text);
         var root = doc.RootElement;
-        Assert.Equal(2, root.GetProperty("assets").GetInt32());
+        Assert.Equal(3, root.GetProperty("assets").GetInt32());
         var canvas = Assert.Single(root.GetProperty("canvases").EnumerateArray());
-        Assert.Equal(4, canvas.GetProperty("width").GetInt32());
-        Assert.Equal(4, canvas.GetProperty("height").GetInt32());
+        Assert.Equal(8, canvas.GetProperty("width").GetInt32());
+        Assert.Equal(8, canvas.GetProperty("height").GetInt32());
         Assert.Equal(0, root.GetProperty("problems").GetArrayLength());
         Assert.Matches("^[0-9a-f]{64}$", root.GetProperty("fingerprint").GetString());
         Assert.Matches("^[0-9a-f]{64}$", root.GetProperty("fileSha256").GetString());

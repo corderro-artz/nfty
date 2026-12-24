@@ -21,6 +21,41 @@ public static class GalleryBuilder
 {
     private static ThumbnailGate DefaultGate() => ThumbnailGate.For(Nfty.Core.Parallelism.Default);
 
+    // These are verified public tokens and pixels only. Never attach a book, discover neighboring
+    // files, open external URIs or reconstruct a private working Set from this review copy.
+    internal static ArchiveGalleryViewModel ForCritique(NativeSealedView view)
+    {
+        var gate = DefaultGate();
+        var tiles = view.Tokens.Select((token, index) =>
+        {
+            byte[] Thumbnail()
+            {
+                using var image = view.OpenImage(index);
+                using var stream = new MemoryStream();
+                image.SaveAsPng(stream);
+                return stream.ToArray();
+            }
+
+            ViewerSubject OpenTile()
+            {
+                using var image = view.OpenImage(index);
+                var facts = new List<ViewerFact> { new("POLICY", "View only"), new("DESCRIPTION", token.Description) };
+                foreach (var trait in token.GetTraits())
+                    facts.Add(new(trait.Name, trait.Value.Text ?? trait.Value.Number!.Value.ToString(CultureInfo.InvariantCulture),
+                        Group: ViewerFactGroup.Traits));
+                using var model=view.OpenModelForDisplay(index);
+                Nfty.Model.Mesh? mesh=model is null ? null : new(model.Positions,model.Normals,model.TexCoords,model.Indices,model.Texture.Width,model.Texture.Height);
+                // The subject clones the decoded texture; the sealed view never returns encoded
+                // model bytes or an extracted path to any caller. Every export/copy is refused.
+                return new SnapshotSubject(token.Name,facts,image,mesh is null ? null : new ViewerModel(mesh,model!.Texture,null)) { AllowExport=false };
+            }
+
+            return new GalleryItem(token.Name, Thumbnail, () => Task.Run(OpenTile), gate);
+        }).ToArray();
+        return new(view.Header.Collection, [new("POLICY", "View only"), new("CONTENTS", "Verified public critique")],
+            tiles, gate, allowExport:false);
+    }
+
     private static string Inv(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
 
     /// <summary>A CookBook: one tile per variant of every ingredient of every recipe.</summary>

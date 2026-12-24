@@ -1,4 +1,8 @@
 using System.Globalization;
+using System.Text.Json;
+using Nfty.Core.Output;
+using Nfty.Core.Formats;
+using Nfty.Core.Model;
 
 namespace Nfty.Core.Publish.Community;
 
@@ -33,6 +37,169 @@ public static class ShareRules
     public const long MaxUncompressedBytes = 1_073_741_824;
     /// <summary>Largest preview picture, in bytes (2 MB).</summary>
     public const long MaxPreviewBytes = 2_097_152;
+
+    internal const string SubmissionsPaused = "Gallery submissions are paused until the gallery supports this release.";
+
+    /// <summary>Native item Sets need a reviewed public package before the gallery can accept them.</summary>
+    public const string RichNative = "This native item Set cannot be shared with the community gallery yet.";
+
+    /// <summary>Local, header-only admission for Community. Performs no network or staging operations.</summary>
+    /// <param name="path">Ordinary Set folder or packed Set.</param>
+    /// <param name="presented">Optional previously opened manifest. A private document shown in the UI cannot authorize another path.</param>
+    /// <param name="ct">Stops the local check.</param>
+    /// <returns>Null for an ordinary supported envelope, otherwise the user-facing refusal.</returns>
+    public static string? SourceRefusal(string path, SetManifest? presented = null, CancellationToken ct = default) =>
+        InspectSource(path, presented, ct, out _);
+
+    private static string? InspectSource(string path, SetManifest? presented, CancellationToken ct, out SetManifest? admitted)
+    {
+        admitted = null;
+        ct.ThrowIfCancellationRequested();
+        if (presented is not null && PresentedRefusal(presented) is { } refusal) return refusal;
+        if (string.Equals(Path.GetExtension(path), Archives.SealedExtension, StringComparison.OrdinalIgnoreCase)) return Sealed;
+        try
+        {
+            admitted = NativeSetContract.AdmitCommunitySource(path, MaxZipEntries, ct);
+            CheckOrdinaryRecords(path, admitted, ct);
+            return null;
+        }
+        catch (NativeSetContract.PrivateItemFormat) { return RichNative; }
+        catch (Exception ex) when (ex is CorruptSetException or JsonException or InvalidDataException or IOException
+            or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return NotASet; }
+    }
+
+    // A copied ordinary header does not make native payloads ordinary. Prove the actual local
+    // per-item bytes before any stage/auth, and independently recheck held packed bytes later.
+    internal static void CheckOrdinaryRecords(string path, SetManifest m, CancellationToken ct)
+    {
+        NativePublication.Check(m.Count is >=0 and <= MaxAssets);
+        long total=0;
+        void CheckItem(Stream s,long length,int n,string name,bool native)
+        {
+            ct.ThrowIfCancellationRequested();
+            NativePublication.Check(length is >0 and <= NativeItemCodec.MaxBytes && (total+=length)<=MaxSetBytes);
+            var bytes=new byte[(int)length];s.ReadExactly(bytes);NativePublication.Check(s.ReadByte()==-1);
+            string json=new System.Text.UTF8Encoding(false,true).GetString(bytes);
+            using var doc=JsonDocument.Parse(json);
+            if(native)
+            {
+                var item=SetItemFile.ReadNfty(name,json);
+                // Shared DTOs also deserialize private fields. Project only ordinary fields
+                // at both levels so an isolated native property cannot approve itself.
+                NativePublication.Check(item.SetNumber == n && item.Layers.All(layer => layer is not null));
+                var layers = item.Layers.Select(layer => new LayerColor(layer.Layer, layer.Kind, layer.Model,
+                    layer.H, layer.S, layer.ExactH, layer.ExactS)).ToArray();
+                var ordinary = new NftyMetadata(item.SetNumber, item.Recipe, item.Dna, item.Seed,
+                    item.Rarity, layers, item.AbsentLayers);
+                NativePublication.Check(JsonElement.DeepEquals(doc.RootElement, JsonSerializer.SerializeToElement(ordinary, Json.Options)));
+            }
+            else
+            {
+                var item=SetItemFile.ReadOpenSea(name,json);
+                NativePublication.Check(JsonElement.DeepEquals(doc.RootElement,JsonSerializer.SerializeToElement(item,Json.Options)));
+            }
+        }
+        var expected=new HashSet<string>(StringComparer.Ordinal);
+        for(int n=1;n<=m.Count;n++)
+            foreach(var dir in new[]{"nfty","metadata"})expected.Add(dir+"/"+m.FileNaming.MetadataFile(n));
+        if(Directory.Exists(path))
+        {
+            foreach(var dir in new[]{"nfty","metadata"})
+            {
+                string d=Path.Combine(path,dir);NativePublication.Local(d);
+                NativePublication.Check(Directory.Exists(d) && Directory.EnumerateFileSystemEntries(d).Take(m.Count+1).Count()==m.Count);
+            }
+            for(int n=1;n<=m.Count;n++)
+                foreach(var dir in new[]{"nfty","metadata"})
+                {
+                    string file=Path.Combine(path,dir,m.FileNaming.MetadataFile(n));NativePublication.Local(file);
+                    using var input=File.OpenRead(file);CheckItem(input,input.Length,n,file,dir=="nfty");
+                }
+        }
+        else
+        {
+            using var file=File.OpenRead(path);
+            var budget=new ArchiveInputBudget(path,new ArchiveReadLimits(Entries:MaxZipEntries));
+            using var zip=budget.Open(file,ct,leaveOpen:true);
+            foreach(var e in zip.Entries.Where(e=>e.FullName.StartsWith("nfty/",StringComparison.OrdinalIgnoreCase)||e.FullName.StartsWith("metadata/",StringComparison.OrdinalIgnoreCase)))
+                NativePublication.Check(expected.Remove(e.FullName));
+            NativePublication.Check(expected.Count==0);
+            for(int n=1;n<=m.Count;n++)
+                foreach(var dir in new[]{"nfty","metadata"})
+                {
+                    var e=zip.GetEntry(dir+"/"+m.FileNaming.MetadataFile(n))!;using var input=e.Open();
+                    CheckItem(input,e.Length,n,e.FullName,dir=="nfty");
+                }
+        }
+    }
+
+    /// <summary>Explains if an already-opened envelope cannot be offered for sharing; does not authorize its current source path.</summary>
+    /// <param name="manifest">The displayed Set header.</param>
+    /// <returns>Null for an ordinary header, otherwise the reason the share is disabled.</returns>
+    public static string? PresentedRefusal(SetManifest manifest)
+    {
+        try { NativeSetContract.RequirePresented(manifest, "displayed Set"); return null; }
+        catch (NativeSetContract.PrivateItemFormat) { return RichNative; }
+        catch (CorruptSetException) { return NotASet; }
+    }
+
+    /// <summary>Refuses an unsupported, missing or private source before starting a share operation.</summary>
+    /// <param name="path">Local Set to check.</param>
+    /// <param name="presented">Optional already-opened manifest.</param>
+    /// <param name="ct">Stops the local check.</param>
+    public static void RequireSource(string path, SetManifest? presented = null, CancellationToken ct = default)
+    {
+        if (SourceRefusal(path, presented, ct) is { } reason) throw new CommunityException(reason);
+    }
+
+    /// <summary>Checks a share's working Set and any explicitly included original CookBook before account or transport work.</summary>
+    /// <param name="request">The local source and optional attachment.</param>
+    /// <param name="ct">Stops admission.</param>
+    /// <returns>Verified digest of the ordinary source CookBook when attached, otherwise null.</returns>
+    public static Task<string?> RequireRequestAsync(ShareRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return RequireOptionSourcesAsync(request.SetPath, null, request.IncludeCookBook, request.CookBookPath, ct);
+    }
+
+    /// <summary>Checks the sources chosen by the share card before preparing an option preview.</summary>
+    /// <param name="path">Working Set to admit.</param>
+    /// <param name="presented">Previously shown header, if any; it cannot override the current source.</param>
+    /// <param name="includeBook">Whether a source CookBook is requested.</param>
+    /// <param name="bookPath">Its local path when included.</param>
+    /// <param name="ct">Stops the check.</param>
+    /// <returns>The admitted Set's recorded source digest for a matching attachment; otherwise null when none is requested.</returns>
+    public static async Task<string?> RequireOptionSourcesAsync(string path, SetManifest? presented, bool includeBook, string? bookPath, CancellationToken ct)
+    {
+        if (InspectSource(path, presented, ct, out var manifest) is { } refusal) throw new CommunityException(refusal);
+        if (!includeBook) return null;
+        if (string.IsNullOrWhiteSpace(bookPath)) throw new CommunityException(NotASet);
+        await RequireOrdinaryBookAsync(bookPath, manifest!.CookbookSha256, ct).ConfigureAwait(false);
+        return manifest.CookbookSha256;
+    }
+
+    internal static async Task RequireOrdinaryBookAsync(string path, string? expected, CancellationToken ct)
+    {
+        try
+        {
+            var budget = new ArchiveInputBudget(path);
+            using var source = await budget.OpenBookSource(true, ct).ConfigureAwait(false);
+            await RequireOrdinaryBookAsync(source, expected, ct, budget).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException
+            or ArgumentException or NotSupportedException or UnsupportedSchemaVersionException)
+        { throw new CommunityException(NotASet); }
+    }
+
+    internal static async Task RequireOrdinaryBookAsync(Stream held, string? expected, CancellationToken ct, ArchiveInputBudget? scope = null)
+    {
+        scope ??= new ArchiveInputBudget("attached CookBook");
+        using (var zip = scope.Open(held, ct, leaveOpen: true))
+            await ArchivePeek.RequireTreeAsync<CookBookManifest>(zip, scope, ct).ConfigureAwait(false);
+        string actual = await ArchiveIo.HashSnapshotAsync(held, ct).ConfigureAwait(false);
+        if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
+            throw new CommunityException(ForeignBook);
+    }
 
     private static string N(long n) => n.ToString("N0", CultureInfo.InvariantCulture);
 

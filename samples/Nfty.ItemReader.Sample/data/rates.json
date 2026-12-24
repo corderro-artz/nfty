@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "units": "fraction",
+  "targets": [
+    {
+      "family": "clockout:gpu",
+      "revision": 1,
+      "componentDigest": "e56b6225f6a5e71b9863bdaafe718481d8066798c9108eeaaa661525b8866342"
+    }
+  ],
+  "rows": [
+    {
+      "target": {
+        "family": "clockout:gpu",
+        "revision": 1,
+        "componentDigest": "e56b6225f6a5e71b9863bdaafe718481d8066798c9108eeaaa661525b8866342"
+      },
+      "rate": {
+        "event": "pinnedDefinition",
+        "certainty": "exact",
+        "probability": 0.05,
+        "poolId": "fixture:parts",
+        "poolRevision": 1,
+        "eligibility": "standard",
+        "draws": 1,
+        "replacement": true,
+        "pity": "none"
+      }
+    }
+  ],
+  "exhaustiveExclusiveContexts": []
+}

@@ -1,0 +1,27 @@
+PRE-CUTOVER COMMUNITY PROTOCOL FIXTURE — TEST ONLY
+
+v4-vaporpets-3.set is a synthetic test package, not a live gallery submission. It freezes
+the old ordinary gallery protocol so admission/recovery tests need not ship a second
+working Set writer. Never read this fixture as a current native game item or add its
+OpenSea siblings to new working Sets. No historical fixture was replaced.
+
+Producer: Nfty.Cli 2.12.0+8aa06162466d94ee40fee52a3ecb6099c5cd788f (Windows Debug).
+Input: tests/fixtures/v4/VaporPets.cbk
+Source SHA-256: 148930d1754d405f90a55dd5a5f68a83751e8cc3ed5e2896f63f4f986a8aee36
+Command: nfty generate tests/fixtures/v4/VaporPets.cbk --count 3 --seed community-precutover-v1 --out vapor --pack
+Input to audit: vapor/vapor.set
+Local-only check: nfty share check vapor/vapor.set --json
+Result: no problems, 3 items, 8x8, collection VaporPets, no models, no attached CookBook.
+Archive SHA-256: 72286c7bed59459dab93635297c7d196a00c41b44e0b6bafeeb667661f7a726d
+Canonical protocol fingerprint: b6ac3961287d749e0c66d16dd27a81f87f195b8fc653a013bb902f816406f4dc
+
+Exactly ten entries: set.json, images/0001.png through 0003.png, metadata/0001.json
+through 0003.json, nfty/0001.json through 0003.json. No source archive, model or index.
+The header contains the original generator, synthetic seed and source hash. The ordinary
+nfty rows carry synthetic DNA, recipe, seed, trait rarity and layer appearance. Those are
+historical transport fields, not a new declaration that they are safe to publish. No
+current native typed components, rates, game data, selection bindings or run lineage.
+
+Do not regenerate this file during normal builds. When reproducing the old generator,
+check the member contents and canonical fingerprint rather than absolute ZIP byte identity:
+the historical zip writer copied filesystem timestamps.

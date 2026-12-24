@@ -41,14 +41,14 @@ internal sealed record ExportedItem(
 internal sealed record CollectionFile(
     string Name,
     string Description,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Image,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Image = null,
     [property: JsonPropertyName("external_link"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? ExternalLink,
+    string? ExternalLink = null,
     [property: JsonPropertyName("seller_fee_basis_points"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    int? SellerFeeBasisPoints,
+    int? SellerFeeBasisPoints = null,
     [property: JsonPropertyName("fee_recipient"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? FeeRecipient,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Symbol);
+    string? FeeRecipient = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Symbol = null);
 
 /// <summary>Renders the files an export makes rather than copies.</summary>
 internal static class MarketplaceFiles

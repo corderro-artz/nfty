@@ -26,223 +26,125 @@ public class ExportMarketplaceTabTests
     private static string DemoSet()
     {
         string root = Directory.CreateTempSubdirectory("nfty-mkt-").FullName;
-        using var book = CookBookArchive.Read(DemoCookBook.WriteTo(root));
+        var book = DemoCookBook.WriteTo(root);
         string dir = Path.Combine(root, "Chest Demo");
-        using var set = Generator.Generate(book, new GenerateOptions(30, "market"));
-        SetWriter.Write(set, dir, pack: false);
+        SetWriter.CookCurrent(book, new GenerateOptions(30, "market"), dir);
         return dir;
     }
 
-    private static ExportDialogViewModel Dialog() =>
-        new(DemoSet(), new FilePickerService(), new NoopFolderRevealer(), new FakeDialogs());
-
-    [Fact]
-    public void The_values_become_options_only_where_something_would_read_them()
+    [AvaloniaFact]
+    public async Task The_values_reach_only_their_selected_public_profile()
     {
-        var vm = Dialog();
-        vm.ImageBaseUri = " ipfs://CID/ ";
-        vm.TokenIdNames = true;
-        vm.StartAtZero = true;
-        vm.ExternalUrlBase = "https://x.example/t/";
-        vm.IncludeCollectionMetadata = true;
-        vm.ExternalLink = "https://x.example/";
-        vm.Royalty = "2.5";
-        vm.FeeRecipient = "0x1234567890abcdef1234567890abcdef12345678";
-
-        var o = vm.Options;
-        Assert.Equal("ipfs://CID/", o.ImageBaseUri);
-        Assert.Equal(TokenNaming.TokenId, o.TokenNaming);
-        Assert.Equal(0, o.TokenStart);
-        Assert.Equal("https://x.example/t/", o.ExternalUrlBase);
-        Assert.Equal("https://x.example/", o.ExternalLink);
-        Assert.Equal(2.5, o.RoyaltyPercent);
-        Assert.True(o.IncludeCollectionMetadata);
-
-        // Turn collection.json off: its fields stop being sent, whatever is left typed in them.
-        vm.IncludeCollectionMetadata = false;
-        Assert.Null(vm.Options.ExternalLink);
-        Assert.Null(vm.Options.RoyaltyPercent);
-        Assert.Null(vm.Options.FeeRecipient);
-        Assert.False(vm.CollectionFieldsEnabled);
-
-        // And with no metadata and no collection.json, a base URI has nothing to rewrite.
-        vm.OpenSeaMetadata = false;
-        Assert.Null(vm.Options.ImageBaseUri);
-        Assert.Null(vm.Options.ExternalUrlBase);
+        using var r=new PublicationRig();r.Vm.Target=Nfty.Core.Publish.Profiles.PublicTarget.Erc721;
+        r.Vm.ExternalUrl="not-a-website";r.Vm.Decimals="not-an-integer";await r.Review();
+        Assert.DoesNotContain("external_url",r.Vm.Content);Assert.DoesNotContain("decimals",r.Vm.Content);
+        r.Vm.Target=Nfty.Core.Publish.Profiles.PublicTarget.OpenSea;r.Vm.ExternalUrl="https://items.example/";
+        await r.Review();Assert.Contains("https://items.example/1",r.Vm.Content);
     }
 
-    [Fact]
-    public void Each_field_says_why_it_is_wrong_in_the_cores_own_words()
+    [AvaloniaTheory]
+    [InlineData("image")]
+    [InlineData("model")]
+    [InlineData("token")]
+    public async Task Unsafe_URI_fields_report_the_Core_validation_failure_without_writing(string field)
     {
-        var vm = Dialog();
-        vm.IncludeCollectionMetadata = true;
-        vm.ImageBaseUri = "ipfs://CID";
-        vm.ExternalUrlBase = "site";
-        vm.ExternalLink = "site";
-        vm.Royalty = "2.555";
-        vm.FeeRecipient = "0x12";
-
-        Assert.Equal(MarketplaceRules.BaseUriProblem("ipfs://CID", "Image base URI"), vm.ImageBaseUriProblem);
-        Assert.Contains("must end with '/'", vm.ImageBaseUriProblem);
-        Assert.Contains("External URL", vm.ExternalUrlProblem);
-        Assert.Contains("External link", vm.ExternalLinkProblem);
-        Assert.Contains("2 decimals", vm.RoyaltyProblem);
-        Assert.Contains("40 hexadecimal", vm.FeeRecipientProblem);
-
-        // The footer states the first of them, without the framework's "(Parameter ...)" tail, and
-        // Export is refused.
-        Assert.Equal(vm.ImageBaseUriProblem, vm.Problem);
-        Assert.False(vm.ExportCommand.CanExecute(null));
-
-        vm.ImageBaseUri = "ipfs://CID/";
-        vm.ExternalUrlBase = "https://x.example/";
-        vm.ExternalLink = "https://x.example/";
-        vm.Royalty = "5";
-        vm.FeeRecipient = "0x1234567890abcdef1234567890abcdef12345678";
-        Assert.Equal("", vm.Problem);
-        Assert.True(vm.ExportCommand.CanExecute(null));
-    }
-
-    [Fact]
-    public void A_royalty_without_a_recipient_is_refused_by_the_core_and_shown()
-    {
-        var vm = Dialog();
-        vm.IncludeCollectionMetadata = true;
-        vm.Royalty = "5";
-        Assert.Contains("fee recipient", vm.Problem);
-    }
-
-    [Fact]
-    public void A_value_in_a_field_nothing_reads_does_not_block_the_export()
-    {
-        var vm = Dialog();
-        vm.IncludeCollectionMetadata = false;
-        vm.Royalty = "banana";
-        vm.FeeRecipient = "nope";
-        Assert.Equal("", vm.RoyaltyProblem);
-        Assert.Equal("", vm.Problem);
-    }
-
-    [Fact]
-    public void The_marketplace_preset_turns_collection_json_on_and_set_json_off_and_keeps_the_typed_values()
-    {
-        var vm = Dialog();
-        vm.ImageBaseUri = "ipfs://CID/";
-        vm.ApplyPresetCommand.Execute(vm.Presets.Single(t => t.Preset == ExportPreset.Marketplace));
-
-        Assert.True(vm.IncludeCollectionMetadata);
-        Assert.False(vm.IncludeSetManifest);
-        Assert.Equal("ipfs://CID/", vm.ImageBaseUri);
-        Assert.True(vm.Presets.Single(t => t.Preset == ExportPreset.Marketplace).IsSelected);
-
-        vm.ApplyPresetCommand.Execute(vm.Presets.Single(t => t.Preset == ExportPreset.AssetPack));
-        Assert.False(vm.IncludeCollectionMetadata);
-        Assert.True(vm.IncludeSetManifest);
-    }
-
-    [Fact]
-    public void The_manifest_lists_what_the_marketplace_options_add_and_leave_out()
-    {
-        var vm = Dialog();
-        vm.ApplyPresetCommand.Execute(vm.Presets.Single(t => t.Preset == ExportPreset.Marketplace));
-
-        Assert.Contains("collection.json", vm.Parts);
-        Assert.DoesNotContain("set.json", vm.Parts);
-
-        // The plan's own warning, in the pinned block; gone once a base URI is set.
-        Assert.Contains(vm.Consequences, c => c.Contains("relative", StringComparison.Ordinal));
-        vm.ImageBaseUri = "ipfs://CID/";
-        Assert.DoesNotContain(vm.Consequences, c => c.Contains("relative", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void Art_only_is_step_one_and_the_model_address_follows_the_models()
-    {
-        var vm = Dialog();
-        vm.ApplyPresetCommand.Execute(vm.Presets.Single(t => t.Preset == ExportPreset.Marketplace));
-        vm.ImageBaseUri = "ipfs://CID/";
-        vm.ModelBaseUri = "ipfs://MODELS";
-
-        // The demo Set has no models: that address has nothing to name, so it is neither sent nor judged.
-        Assert.False(vm.ModelBaseUriEnabled);
-        Assert.Equal("", vm.ModelBaseUriProblem);
-        Assert.Null(vm.Options.ModelBaseUri);
-
-        vm.ArtOnlyCommand.Execute(null);
-        var o = vm.Options;
-        Assert.True(o.Images);
-        Assert.False(o.OpenSeaMetadata);
-        Assert.False(o.NftyMetadata);
-        Assert.False(o.IncludeCollectionMetadata);
-        Assert.False(o.IncludeSetManifest);
-        Assert.Null(o.ImageBaseUri);   // nothing carries an address yet: this is the export that gets one
-        Assert.Contains(vm.Parts, p => p.StartsWith("images/", StringComparison.Ordinal));
-        Assert.DoesNotContain(vm.Parts, p => p.StartsWith("metadata/", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void Dropping_the_art_warns_that_the_links_dangle()
-    {
-        var vm = Dialog();
-        vm.ImageBaseUri = "ipfs://CID/";
-        vm.Images = false;
-        Assert.Contains(vm.Consequences, c => c.Contains("dangle", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void Sealing_without_the_set_manifest_is_refused_in_the_cores_words()
-    {
-        var vm = Dialog();
-        vm.IncludeSetManifest = false;
-        vm.IsSealed = true;
-        Assert.Contains("set.json", vm.Problem);
-    }
-
-    [Fact]
-    public void The_tab_is_a_real_page()
-    {
-        var vm = Dialog();
-        vm.ShowTabCommand.Execute(ExportTab.Marketplace);
-        Assert.True(vm.IsMarketplaceTab);
-        Assert.False(vm.IsContentsTab);
+        using var r=new PublicationRig();const string invalid="relative/untrusted/";
+        if(field=="image")r.Vm.Images=invalid;else if(field=="model")r.Vm.Models=invalid;else r.Vm.Tokens=invalid;
+        await r.Reject();Assert.NotEmpty(r.Vm.Status);Assert.False(r.Vm.Status.EndsWith("complete."));
     }
 
     [AvaloniaFact]
-    public void The_page_fits_the_smallest_window_without_scrolling_and_shows_each_reason()
+    public async Task A_royalty_without_a_recipient_is_refused_by_the_core_and_shown()
     {
-        var vm = Dialog();
-        vm.Tab = ExportTab.Marketplace;
-        vm.IncludeCollectionMetadata = true;
-        vm.ImageBaseUri = "ipfs://CID";
-        vm.Royalty = "x";
-        var view = new Views.ExportDialogView { DataContext = vm };
-        var window = new Window
-        {
-            Content = view,
-            Width = ShellViewModel.MinWindowWidth / ShellViewModel.BaseScale,
-            Height = (ShellViewModel.MinWindowHeight - ShellViewModel.ChromeReserve) / ShellViewModel.BaseScale,
-        };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
+        using var r=new PublicationRig();r.Vm.Royalty="5";await r.Reject();Assert.NotEmpty(r.Vm.Status);
+        r.Vm.Recipient="0x1234567890abcdef1234567890ABCDEF12345678";await r.Review();
+        r.Vm.Entry="collection.json";Assert.Contains("500",r.Vm.Content);
+    }
+
+    [AvaloniaFact]
+    public async Task A_value_in_a_field_nothing_reads_does_not_block_the_export()
+    {
+        using var r=new PublicationRig();r.Vm.IncludeCollection=false;r.Vm.Royalty="not a percent";r.Vm.CollectionCover="??";
+        await r.Review();Assert.DoesNotContain("collection.json",r.Vm.Entries);
+    }
+
+    [AvaloniaFact]
+    public async Task Applying_marketplace_keeps_typed_values_but_never_includes_private_working_records()
+    {
+        using var r=new PublicationRig();r.Vm.Images="ipfs://image/";
+        r.Vm.Package=NativePackage.ImagesOnly;r.Vm.Package=NativePackage.Marketplace;
+        Assert.True(r.Vm.BareNames);await r.Review();Assert.Contains("collection.json",r.Vm.Entries);
+        Assert.DoesNotContain("set.json",r.Vm.Entries);Assert.Contains("ipfs://image/1.png",r.Vm.Content);
+    }
+
+    [AvaloniaFact]
+    public async Task The_manifest_lists_what_the_marketplace_options_add_and_leave_out()
+    {
+        using var r=new PublicationRig(models:true);r.Vm.IncludeCollection=false;r.Vm.IncludeModels=false;await r.Review();
+        Assert.Contains("metadata/0001.json",r.Vm.Entries);Assert.Contains("images/0001.png",r.Vm.Entries);
+        Assert.DoesNotContain(r.Vm.Entries,x=>x=="collection.json"||x.StartsWith("models/"));
+        Assert.DoesNotContain("animation_url",r.Vm.Content);
+    }
+
+    [AvaloniaFact]
+    public async Task Art_only_has_pixels_and_real_models_and_only_marketplace_links_models()
+    {
+        using var r=new PublicationRig(models:true);r.Vm.Package=NativePackage.ArtOnly;await r.Review();
+        Assert.Contains(r.Vm.Entries,x=>x.StartsWith("images/"));Assert.Contains(r.Vm.Entries,x=>x.StartsWith("models/"));
+        Assert.DoesNotContain(r.Vm.Entries,x=>x.StartsWith("metadata/"));
+        r.Vm.Package=NativePackage.Marketplace;r.Vm.Models="ipfs://geometry/";await r.Review();
+        Assert.Contains("ipfs://geometry/1.glb",r.Vm.Content);
+    }
+
+    [AvaloniaFact]
+    public async Task Release_refuses_missing_public_media_addresses_instead_of_publishing_dangling_links()
+    {
+        using var r=new PublicationRig();r.Vm.Release=true;await r.Reject();
+        r.Vm.Images="ipfs://images/";r.Vm.Tokens="ipfs://tokens/";await r.Review();
+        Assert.Contains("ipfs://images/0001.png",r.Vm.Content);
+    }
+
+    [AvaloniaFact]
+    public async Task A_view_only_seal_never_requires_or_includes_a_private_set_manifest()
+    {
+        using var r=new PublicationRig();r.Vm.Package=NativePackage.SealedCritique;r.Vm.Password="review-only-password";r.Vm.ConfirmPassword=r.Vm.Password;
+        await r.Review();Assert.DoesNotContain("set.json",r.Vm.Entries);
+        Assert.DoesNotContain(r.Vm.Entries,x=>x.StartsWith("nfty/"));Assert.Contains("metadata/0001.json",r.Vm.Entries);
+    }
+
+    [AvaloniaFact]
+    public void The_export_tab_is_a_real_page_with_a_working_profile_selector()
+    {
+        using var r=new PublicationRig();var (w,v)=r.Show();
         try
         {
-            var scroller = view.GetVisualDescendants().OfType<ScrollViewer>().First();
-            Assert.True(scroller.Extent.Height <= scroller.Viewport.Height + 0.5,
-                $"the marketplace page needs {scroller.Extent.Height:0} of {scroller.Viewport.Height:0}");
+            Assert.Equal(4,v.GetVisualDescendants().OfType<TabControl>().Single().SelectedIndex);
+            var target=v.GetVisualDescendants().OfType<ComboBox>().Single(b=>ReferenceEquals(b.ItemsSource,r.Vm.Targets));
+            target.SelectedItem=Nfty.Core.Publish.Profiles.PublicTarget.Erc1155;Dispatcher.UIThread.RunJobs();
+            Assert.True(r.Vm.Is1155);
+        }finally{w.Close();}
+    }
 
-            // The reasons are drawn: a TextBlock carrying each message is on screen.
-            var texts = view.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
-            Assert.Contains(texts, t => t is not null && t.Contains("must end with '/'", StringComparison.Ordinal));
-            Assert.Contains(texts, t => t is not null && t.Contains("is not a number", StringComparison.Ordinal));
-        }
-        finally { window.Close(); }
+    [AvaloniaFact]
+    public async Task Profile_errors_leave_review_and_approval_visible_at_minimum_size()
+    {
+        using var r=new PublicationRig();var (w,v)=r.Show(820,520);
+        try
+        {
+            r.Vm.Images="relative";await r.Reject();Dispatcher.UIThread.RunJobs();
+            var buttons=v.GetVisualDescendants().OfType<Button>().ToList();
+            Assert.True(buttons.Single(b=>ReferenceEquals(b.Command,r.Vm.ReviewCommand)).IsEffectivelyVisible);
+            var approve=buttons.Single(b=>ReferenceEquals(b.Command,r.Vm.ExportCommand));
+            Assert.True(approve.IsEffectivelyVisible);Assert.False(approve.IsEffectivelyEnabled);
+            Assert.Contains(v.GetVisualDescendants().OfType<TextBlock>(),b=>b.Text==r.Vm.Status);
+        }finally{w.Close();}
     }
 
     [AvaloniaFact]
     public void The_set_browser_rail_shows_color_traits_and_None()
     {
         string dir = DemoSet();
-        using var set = SetReader.Read(dir);
+        using var set = SetReader.ReadCurrent(dir);
         var browser = new SetBrowserViewModel(set);
         browser.SelectedItem = browser.Items[0];
 

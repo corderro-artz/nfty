@@ -30,6 +30,7 @@ public class CoreBoundaryAuditTests
             _ => "{\"id\":\"b\",\"name\":\"B\",\"canvas\":{\"width\":1,\"height\":1},\"collection\":{\"name\":\"B\",\"description\":\"\",\"symbol\":\"B\"},\"recipeWeights\":{}}",
         };
         var node = System.Text.Json.Nodes.JsonNode.Parse(json)!;
+        node["schemaVersion"] = Schema.Current;
         node[property] = System.Text.Json.Nodes.JsonNode.Parse(value);
         string path = Path.Combine(dir.Path, "bad." + kind);
         using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
@@ -143,7 +144,7 @@ public class CoreBoundaryAuditTests
         using var bytes = new MemoryStream();
         using (var zip = new ZipArchive(bytes, ZipArchiveMode.Create, leaveOpen: true))
         using (var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open()))
-            writer.Write("{\"id\":\"i\",\"name\":\"I\",\"kind\":0,\"colorization\":{\"model\":1,\"hueQuantize\":1,\"satQuantize\":1,\"entries\":[{\"weight\":1,\"range\":null,\"fixed\":\"hex:ffffff\"}]},\"variants\":[{\"id\":\"a\",\"name\":\"A\",\"weight\":1}]}");
+            writer.Write("{\"schemaVersion\":4,\"id\":\"i\",\"name\":\"I\",\"kind\":0,\"colorization\":{\"model\":1,\"hueQuantize\":1,\"satQuantize\":1,\"entries\":[{\"weight\":1,\"range\":null,\"fixed\":\"hex:ffffff\"}]},\"variants\":[{\"id\":\"a\",\"name\":\"A\",\"weight\":1}]}");
         bytes.Position = 0;
         using var archive = new ZipArchive(bytes, ZipArchiveMode.Read);
         var manifest = ArchiveIo.ReadManifest<IngredientManifest>(archive);

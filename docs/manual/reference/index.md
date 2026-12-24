@@ -11,7 +11,7 @@ Facts to look up, without instructions. To learn a task, start in
 | [Color specs](color-specs.md) | The `hex:`, `rgb:`, `hsl:` and `hsv:` forms. |
 | [Settings files and environment variables](settings.md) | The `.nfty` folder, `settings.json` keys, `NFTY_THREADS`. |
 | [File formats](file-formats.md) | What is inside every nfty file, depth maps, the spritesheet grid record, versioning. |
-| [What a Set contains](set-contents.md) | Every file a cook writes, the two metadata formats, color traits, `set.json`. |
+| [What a Set contains](set-contents.md) | Current native records, reviewed public projections, color traits, `set.json`. |
 | [Ticket and Menu API](ticket-api.md) | The roll's types at a glance. |
 | [API reference](api/index.md) | Every public type of `Nfty.Ticket`, `Nfty.Core` and `Nfty.Model`, generated from the source. |
 | [Glossary](glossary.md) | Every term the manual uses. |

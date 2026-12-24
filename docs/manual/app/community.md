@@ -1,5 +1,13 @@
 # The community gallery
 
+!!! warning "Current gallery boundary"
+
+    New submissions are paused pending coordinated gallery cutover. Current private
+    native Sets never enter the historical share workflow. Browse and verified
+    existing downloads remain available. The old submission/card descriptions
+    below explain the historical protocol; they are not instructions to submit
+    a current Set.
+
 Browse Sets other people shared, download one to open in the [Set browser](set-browser.md), and share
 your own, all from inside nfty.
 

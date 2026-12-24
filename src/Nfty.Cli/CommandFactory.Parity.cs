@@ -84,17 +84,18 @@ public static partial class CommandFactory
     /// <param name="path">The cookbook to edit in place.</param>
     /// <param name="edit">Builds a graph borrowing the original book's images; it must not dispose them.</param>
     /// <param name="confirmation">Describes the successfully written graph while its images remain live.</param>
+    /// <param name="resetDraftId">Only for resetting the canvas of a shelved empty recipe.</param>
     /// <returns>Zero on success, or one when validation refuses the edit.</returns>
     /// <remarks>This helper owns and disposes the original loaded book. The edited wrapper is borrowed,
     /// so it is not disposed separately and must not introduce newly owned images.</remarks>
     private static int EditBook(string path, Func<LoadedCookBook, LoadedCookBook> edit,
-        Func<LoadedCookBook, string> confirmation)
+        Func<LoadedCookBook, string> confirmation, string? resetDraftId = null)
     {
-        using var book = CookBookArchive.Read(path);
+        using var book = CookBookArchive.ReadForNativeItems(path);
         var edited = edit(book);
-        var problems = Validator.Validate(edited);
+        var problems = Validator.Validate(edited, resetDraftId);
         if (problems.Count > 0) { Report(problems); return 1; }
-        WriteReplacing(path, p => CookBookArchive.Write(p, edited.Manifest, edited.Recipes));
+        CookBookArchive.WriteForNativeItems(path, new LoadedCookBook { Manifest = edited.Manifest, Recipes = edited.Recipes });
         Console.WriteLine(confirmation(edited));
         return 0;
     }
@@ -120,14 +121,14 @@ public static partial class CommandFactory
             }
 
             RejectGiven(recipeId, "--recipe", "applies to a .cbk; a .rcp is the recipe.");
-            using var rcp = RecipeArchive.Read(path);
+            using var rcp = RecipeArchive.ReadForNativeItems(path);
             if (rcp.Ingredients.All(i => i.Manifest.Id != ingredientId))
                 throw new KeyNotFoundException($"No ingredient '{ingredientId}' in recipe '{rcp.Manifest.Id}'.");
             var manifest = CookBookEdits.WithoutLayer(rcp.Manifest, ingredientId);
             var kept = rcp.Ingredients.Where(i => i.Manifest.Id != ingredientId).ToList();
             var problems = Validator.ValidateRecipe(new LoadedRecipe { Manifest = manifest, Ingredients = kept });
             if (problems.Count > 0) { Report(problems); return 1; }
-            WriteReplacing(path, p => RecipeArchive.Write(p, manifest, kept));
+            RecipeArchive.WriteForNativeItems(path, new LoadedRecipe { Manifest = manifest, Ingredients = kept });
             Console.WriteLine($"Removed ingredient '{ingredientId}' from {path}");
             return 0;
         });
@@ -158,7 +159,7 @@ public static partial class CommandFactory
 
             RejectGiven(recipeId, "--recipe", "applies to a .cbk; an .igt is the ingredient.");
             RejectGiven(ingredientId, "--ingredient", "applies to a .cbk; an .igt is the ingredient.");
-            using var ing = IngredientArchive.Read(path);
+            using var ing = IngredientArchive.ReadForNativeItems(path);
             if (ing.Manifest.Variants.All(v => v.Id != variantId))
                 throw new KeyNotFoundException($"No variant '{variantId}' in ingredient '{ing.Manifest.Id}'.");
             if (ing.Manifest.Variants.Count <= 1)
@@ -172,7 +173,7 @@ public static partial class CommandFactory
                 .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
             var problems = Validator.ValidateIngredient(new LoadedIngredient { Manifest = manifest, VariantImages = images });
             if (problems.Count > 0) { Report(problems); return 1; }
-            WriteReplacing(path, p => IngredientArchive.Write(p, manifest, images, depths));
+            IngredientArchive.WriteForNativeItems(path, new LoadedIngredient { Manifest = manifest, VariantImages = images, Depths = depths });
             Console.WriteLine($"Removed variant '{variantId}' from {path}");
             return 0;
         });
@@ -283,11 +284,11 @@ public static partial class CommandFactory
 
             RejectGiven(recipeId, "--recipe", "applies to a .cbk; an .igt is the ingredient.");
             RejectGiven(ingredientId, "--ingredient", "applies to a .cbk; an .igt is the ingredient.");
-            using var igt = IngredientArchive.Read(path);
+            using var igt = IngredientArchive.ReadForNativeItems(path);
             var manifest = Reweigh(igt.Manifest, variantId, w);
             var problems = Validator.ValidateIngredient(new LoadedIngredient { Manifest = manifest, VariantImages = igt.VariantImages });
             if (problems.Count > 0) { Report(problems); return 1; }
-            WriteReplacing(path, p => IngredientArchive.Write(p, manifest, igt.VariantImages, igt.Depths));
+            IngredientArchive.WriteForNativeItems(path, new LoadedIngredient { Manifest = manifest, VariantImages = igt.VariantImages, Depths = igt.Depths });
             Console.WriteLine(Msg());
             return 0;
         });
@@ -358,7 +359,8 @@ public static partial class CommandFactory
                     parts.Add(string.Equals(canvasText, "default", StringComparison.OrdinalIgnoreCase)
                         ? "the book's default canvas" : $"canvas {canvasText.ToLowerInvariant()}");
                 return $"Recipe '{recipeId}' now has {string.Join(" and ", parts)} in {path}";
-            });
+            }, resetDraftId: w is null && string.Equals(canvasText, "default", StringComparison.OrdinalIgnoreCase)
+                ? recipeId : null);
         });
         return cmd;
     }
@@ -434,7 +436,7 @@ public static partial class CommandFactory
         {
             string path = parse.GetValue(file)!;
             ExpectKind(path, ArchiveKind.CookBook);
-            using var book = CookBookArchive.Read(path);
+            using var book = CookBookArchive.ReadForNativeItems(path);
             var plan = VoxelReady.Plan(book);
             if (plan.Count == 0)
             {
@@ -452,7 +454,7 @@ public static partial class CommandFactory
             using var result = VoxelReady.Apply(book);
             var problems = Validator.Validate(result.Book);
             if (problems.Count > 0) { Report(problems); return 1; }
-            WriteReplacing(path, p => CookBookArchive.Write(p, result.Book.Manifest, result.Book.Recipes));
+            CookBookArchive.WriteForNativeItems(path, new LoadedCookBook { Manifest = result.Book.Manifest, Recipes = result.Book.Recipes });
             Console.WriteLine($"Snapped {Num(plan.Count)} variant(s) in {path}");
             return 0;
         });

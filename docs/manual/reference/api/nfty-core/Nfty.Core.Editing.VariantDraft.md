@@ -44,6 +44,14 @@ public ColorMap? Color { get; set; }
 
 The editable full-color pixels, or null while this variant has only ever been a value-map. Set when color mode is entered, and the only thing a Custom layer exports.
 
+### Depth { #p-depth }
+
+```csharp
+public DepthMap? Depth { get; set; }
+```
+
+Optional immutable per-pixel depth payload, independent of the color raster.
+
 ### Id { #p-id }
 
 ```csharp
@@ -51,6 +59,14 @@ public string Id { get; }
 ```
 
 Stable identifier, unique within the draft.
+
+### ItemMetadata { #p-itemmetadata }
+
+```csharp
+public ItemMetadataBlock? ItemMetadata { get; set; }
+```
+
+Authored local contributions and override permissions; immutable contents.
 
 ### Map { #p-map }
 

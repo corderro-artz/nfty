@@ -76,10 +76,7 @@ public class ExportParityTests
     /// <summary>Exports as a folder and returns that folder.</summary>
     private static string ExportFolder(string set, string root, params string[] flags)
     {
-        string dist = Path.Combine(root, "dist");
-        var (code, _, err) = RunCaptured(new[] { "export", set, "--out", dist, "--folder" }.Concat(flags).ToArray());
-        Assert.True(code == 0, err);
-        return Directory.GetDirectories(dist).Single();
+        return CurrentCliFixture.Approve(set, Path.Combine(root, "dist"), out _, ["--folder", ..flags]);
     }
 
     private static string NewRoot() => Directory.CreateTempSubdirectory().FullName;
@@ -105,7 +102,7 @@ public class ExportParityTests
         string set = Cook(root, 2, models: false);
 
         var ex = Assert.Throws<InvalidOperationException>(
-            () => Run("export", set, "--out", Path.Combine(root, "dist"), "--models"));
+            () => Run("export", set, "--out", Path.Combine(root, "dist"), "--models", "--dry-run"));
 
         Assert.Equal("This Set has no 3D models; it was cooked without --models.", ex.Message);
         Assert.False(Directory.Exists(Path.Combine(root, "dist")));
@@ -176,19 +173,16 @@ public class ExportParityTests
     }
 
     [Fact]
-    public void Export_with_a_different_book_warns_and_still_exports()
+    public void Export_with_a_different_book_refuses_before_writing_a_full_project()
     {
         string root = NewRoot();
         string set = Cook(root, 2, models: false);
         string other = WriteBook(root, "Other.cbk", 3);
-
         string dist = Path.Combine(root, "dist");
-        var (code, _, err) = RunCaptured("export", set, "--out", dist, "--folder", "--book", other);
-
-        Assert.Equal(0, code);
-        Assert.Contains("this CookBook is not the one this Set was cooked from", err);
-        string made = Directory.GetDirectories(dist).Single();
-        Assert.True(File.Exists(Path.Combine(made, "Other.cbk")));
+        var error = Assert.Throws<InvalidDataException>(() => Run("export", set, "--out", dist, "--folder",
+            "--preset", "fullproject", "--book", other, "--dry-run"));
+        Assert.Contains("does not match recorded provenance", error.Message);
+        Assert.False(Directory.Exists(dist));
     }
 
     [Fact]
@@ -197,10 +191,10 @@ public class ExportParityTests
         string root = NewRoot();
         string set = Cook(root, 2, models: false);
 
-        var (code, _, err) = RunCaptured("export", set, "--out", Path.Combine(root, "dist"), "--folder",
-            "--book", Path.Combine(root, "Book.cbk"));
-
-        Assert.Equal(0, code);
+        string book = Path.Combine(root, "Book.cbk");
+        string made = CurrentCliFixture.Approve(set, Path.Combine(root, "dist"), out var err, "--folder",
+            "--preset", "fullproject", "--book", book);
+        Assert.Equal(File.ReadAllBytes(book), File.ReadAllBytes(Path.Combine(made, "source.cbk")));
         Assert.DoesNotContain("not the one", err);
     }
 }

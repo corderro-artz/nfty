@@ -288,9 +288,7 @@ public partial class VisualCapture
         var root = Directory.CreateTempSubdirectory("nfty-cap-sb-").FullName;
         try
         {
-            using (var book = CookBookArchive.Read(DemoCookBook.WriteTo(root)))
-            using (var cooked = Generator.Generate(book, new GenerateOptions(12, "capture")))
-                SetWriter.Write(cooked, Path.Combine(root, "set"), pack: false);
+            SetWriter.CookCurrent(DemoCookBook.WriteTo(root), new GenerateOptions(12, "capture"), Path.Combine(root, "set"));
             var setDir = Path.Combine(root, "set");
 
             foreach (var variant in Themes)
@@ -298,7 +296,7 @@ public partial class VisualCapture
                 var key = KeyOf(variant);
 
                 // Art: real thumbnails landed, not placeholders.
-                var vm = new SetBrowserViewModel(SetReader.Read(setDir), nav: new FakeNav(), bridge: new ImageBridge());
+                var vm = new SetBrowserViewModel(SetReader.ReadCurrent(setDir), nav: new FakeNav(), bridge: new ImageBridge());
                 Shoot(new Views.SetBrowserView { DataContext = vm }, variant, $"set-browser-art-{key}.png",
                     until: () => vm.Items.Take(6).All(i => i.IsThumbnailDecoded),
                     verify: () => Assert.All(vm.Items.Take(6), i => Assert.False(i.ImageMissing)));
@@ -312,7 +310,7 @@ public partial class VisualCapture
                     using var big = new Image<Rgba32>(5000, 5000, new Rgba32(40, 90, 140, 255));
                     big.Save(heavy);
                 }
-                var slow = SetReader.Read(setDir);
+                var slow = SetReader.ReadCurrent(setDir);
                 var originals = slow.Items.Take(6).Select(i => (i.ImagePath, Bytes: File.ReadAllBytes(i.ImagePath))).ToList();
                 foreach (var (p, _) in originals) File.Copy(heavy, p, overwrite: true);
                 var loading = new SetBrowserViewModel(slow, nav: new FakeNav(), bridge: new ImageBridge());
@@ -327,7 +325,7 @@ public partial class VisualCapture
                 loading.Dispose();
 
                 // Hover: the rail follows the pointer's tile while another stays selected.
-                var hover = new SetBrowserViewModel(SetReader.Read(setDir), nav: new FakeNav(), bridge: new ImageBridge());
+                var hover = new SetBrowserViewModel(SetReader.ReadCurrent(setDir), nav: new FakeNav(), bridge: new ImageBridge());
                 hover.Hover(hover.Items[3]);
                 Shoot(new Views.SetBrowserView { DataContext = hover }, variant, $"set-browser-hover-{key}.png",
                     until: () => hover.Items.Take(6).All(i => i.IsThumbnailDecoded),
@@ -339,7 +337,7 @@ public partial class VisualCapture
                 hover.Dispose();
 
                 // Odds: the book sits beside the Set, so the figure is exact (no "~").
-                var odds = new SetBrowserViewModel(SetReader.Read(setDir), nav: new FakeNav(), bridge: new ImageBridge());
+                var odds = new SetBrowserViewModel(SetReader.ReadCurrent(setDir), nav: new FakeNav(), bridge: new ImageBridge());
                 odds.ShowRarityOddsCommand.Execute(null);
                 Shoot(new Views.SetBrowserView { DataContext = odds }, variant, $"set-browser-odds-{key}.png",
                     until: () => odds.CombinedText.StartsWith("this combo 1 in", StringComparison.Ordinal)
@@ -348,7 +346,7 @@ public partial class VisualCapture
                 odds.Dispose();
 
                 // Missing: a tile whose file is gone, drawn as damage and not as a slow decode.
-                var gone = SetReader.Read(setDir);
+                var gone = SetReader.ReadCurrent(setDir);
                 var path = gone.Items[2].ImagePath;
                 var keep = File.ReadAllBytes(path);
                 File.Delete(path);
@@ -366,7 +364,7 @@ public partial class VisualCapture
                 // different sizes. Every other tile is cropped to a 16 x 24 sprite here, so the frame
                 // shows the grid's ONE scale (the largest fills a tile, the small ones stand smaller
                 // on the floor), the rail preview at the same scale and the rail's size line.
-                var mixedSet = SetReader.Read(setDir);
+                var mixedSet = SetReader.ReadCurrent(setDir);
                 var cropped = mixedSet.Items.Where((_, i) => i % 2 == 1)
                     .Select(i => (i.ImagePath, Bytes: File.ReadAllBytes(i.ImagePath))).ToList();
                 foreach (var (p, _) in cropped)
@@ -478,56 +476,18 @@ public partial class VisualCapture
         }
     }
 
-    private static ExportDialogViewModel ExportVm(Action<ExportDialogViewModel>? tweak = null)
-    {
-        var vm = new ExportDialogViewModel(ExportCaptureSet(withModels: true), new FilePickerService(),
-            new NoopFolderRevealer(), new FakeDialogs());
-        tweak?.Invoke(vm);
-        return vm;
-    }
-
-    /// <summary>V-M7: the export card's folder shape and three refusals.</summary>
+    /// <summary>Folder shape, mismatched passphrases, disabled corner and an impossible sheet grid.</summary>
     [AvaloniaFact]
-    public void Capture_export_states()
+    public async Task Capture_export_states()
     {
         if (Dir is null) return;
-        foreach (var variant in Themes)
-        {
-            var key = KeyOf(variant);
-
-            var folder = ExportVm(v => v.Packed = false);
-            Assert.False(folder.Packed);
-            Capture(new Views.ExportDialogView { DataContext = folder }, variant, $"export-folder-{key}.png", 1180, 780);
-
-            var mismatch = ExportVm(v =>
+        foreach(var variant in Themes)
+            foreach(var (state,stem) in new[]{("export","folder"),("seal-mismatch","seal-mismatch"),
+                ("corner-disarmed","corner-disarmed"),("sheet-invalid","sheet-refused")})
             {
-                v.Tab = ExportTab.Seal;
-                v.IsSealed = true;
-                v.Passphrase = "correct-horse-battery";
-                v.PassphraseConfirm = "correct-horse-batterx";
-            });
-            Assert.Equal("The two passphrases do not match.", mismatch.Problem);
-            Capture(new Views.ExportDialogView { DataContext = mismatch }, variant, $"export-seal-mismatch-{key}.png", 1180, 780);
-
-            var disarmed = ExportVm(v =>
-            {
-                v.Tab = ExportTab.Images;
-                v.MakeSpriteSheet = true;
-                v.NumberWatermark = false;
-            });
-            Assert.False(disarmed.NumberWatermark);
-            Capture(new Views.ExportDialogView { DataContext = disarmed }, variant, $"export-corner-disarmed-{key}.png", 1180, 780);
-
-            var refused = ExportVm(v =>
-            {
-                v.Tab = ExportTab.Images;
-                v.MakeSpriteSheet = true;
-                v.SheetColumns = 1;
-                v.SheetRows = 1;
-            });
-            Assert.NotEmpty(refused.Problem);
-            Capture(new Views.ExportDialogView { DataContext = refused }, variant, $"export-sheet-refused-{key}.png", 1180, 780);
-        }
+                using var actual=await PreparePublicationCapture(state);
+                Capture(actual.View,variant,$"export-{stem}-{KeyOf(variant)}.png",1180,780);
+            }
     }
 
     /// <summary>V-M9: a cook that failed, as the app shows it (the error card with the engine's own sentence).</summary>
