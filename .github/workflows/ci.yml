@@ -104,13 +104,12 @@ jobs:
   # language feature, which `Seal.IsSupported` exists to answer. A guard nothing ever runs on a
   # second platform is a guard nobody has checked; macOS runs on arm64 here, which is also the only
   # place the little-endian seed-hash rule gets exercised on different silicon.
-  core-cross-platform:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
+  # Give each platform its own job ID: a single matrix result can hide a cancelled leg.
+  # YAML step aliases keep the commands identical without collapsing the status checks.
+  core-linux:
+    name: core-cross-platform (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps: &core-steps
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
@@ -120,6 +119,16 @@ jobs:
       # A model's bytes are promised identical for identical input on any machine, exactly as a
       # cooked Set's are, so the engine that writes them is checked on all three systems too.
       - run: dotnet test tests/Nfty.Model.Tests -c Release
+
+  core-macos:
+    name: core-cross-platform (macos-latest)
+    runs-on: macos-latest
+    steps: *core-steps
+
+  core-windows:
+    name: core-cross-platform (windows-latest)
+    runs-on: windows-latest
+    steps: *core-steps
 
   # The GUI tests on Linux. They render through Avalonia's HEADLESS backend (Skia, no X server), so
   # no display stack is needed - what this catches is a Linux-only difference in the app layer: a
@@ -236,13 +245,10 @@ jobs:
   # The two embedding samples are the documentation's proof, so they are RUN, not just compiled: a
   # sample that builds and then throws on a real Menu teaches the wrong thing. Linux and Windows,
   # because the claim is that the libraries behave the same on both.
-  samples:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
+  samples-linux:
+    name: samples (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps: &sample-steps
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
@@ -270,10 +276,15 @@ jobs:
           test -s "$RUNNER_TEMP/demo/out/0001.glb"
           test -s "$RUNNER_TEMP/demo/out/ticket.png"
 
+  samples-windows:
+    name: samples (windows-latest)
+    runs-on: windows-latest
+    steps: *sample-steps
+
   # Every commit that reaches main has to pass all of the jobs above. The "Protect main" ruleset
-  # requires one status check, `ci`, rather than one per job, so adding a job here means listing it
-  # in `needs` below and nothing in the ruleset changes. A job that fails, is cancelled or is skipped
-  # makes `ci` fail; `always()` is what lets it report that instead of being skipped itself.
+  # requires one status check, `ci`, rather than one per job. When adding a job, list it in both
+  # `ci.needs` and the gate's `required` set; nothing in the ruleset changes. Matrix aggregates are
+  # not sufficient here: every platform/sample leg must report success independently.
   semver:
     runs-on: ubuntu-latest
     steps:
@@ -295,16 +306,47 @@ jobs:
     needs:
       - build-and-test
       - vulnerable-packages
-      - core-cross-platform
+      - core-linux
+      - core-macos
+      - core-windows
       - app-linux
       - generated-and-docs
-      - samples
+      - samples-linux
+      - samples-windows
       - semver
     runs-on: ubuntu-latest
     steps:
-      - name: Fail if any job did not pass
-        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
-        run: exit 1
+      - name: Require explicit success from every job
+        if: ${{ always() }}
+        shell: bash
+        env:
+          CI_NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
 
-      - name: Every job passed
-        run: echo "All jobs passed."
+          required = {
+              "build-and-test", "vulnerable-packages", "core-linux", "core-macos",
+              "core-windows", "app-linux", "generated-and-docs", "samples-linux",
+              "samples-windows", "semver",
+          }
+          try:
+              jobs = json.loads(os.environ["CI_NEEDS"])
+          except (KeyError, ValueError):
+              raise SystemExit("::error::Required CI job results are missing or invalid.")
+          if not isinstance(jobs, dict) or set(jobs) != required:
+              raise SystemExit("::error::Required CI job results do not match the expected jobs.")
+
+          failed = False
+          for name in sorted(required):
+              entry = jobs[name]
+              result = entry.get("result") if isinstance(entry, dict) else None
+              if result != "success":
+                  status = result if result in ("failure", "cancelled", "skipped") else "missing or invalid"
+                  print(f"::error::Required job {name} did not succeed ({status}).")
+                  failed = True
+          if failed:
+              raise SystemExit(1)
+          print("All jobs explicitly succeeded.")
+          PY
