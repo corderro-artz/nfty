@@ -130,7 +130,7 @@ public static partial class SetReader
     internal static async IAsyncEnumerable<NftyMetadata> WalkNative(string dir, Action<string,string>? receipt,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct, Action<SetManifest>? onManifest=null)
     {
-        dir=Path.GetFullPath(dir); SetLayout.NoLinks(dir);
+        dir=NativeLocalPath.Canonicalize(dir); SetLayout.NoLinks(dir);
         static void Local(string path) => NativeItemCodec.Check((File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0);
         void RequiredDirectory(string name)
         {
@@ -167,7 +167,16 @@ public static partial class SetReader
         async Task<byte[]> ReadRow(int n)
         {
             string stem=SetLayout.Stem(n)+".json";
-            try { return await NativeItemCodec.ReadBytes(Path.Combine(native,stem),ct).ConfigureAwait(false); }
+            string path=Path.Combine(native,stem);
+            try
+            {
+                SetLayout.NoLinks(path);
+                return await NativeItemCodec.ReadBytes(path,ct).ConfigureAwait(false);
+            }
+            // Preserve only the shared guard's fixed, verified-link diagnostic. All
+            // incidental filesystem/parse errors stay redacted below.
+            catch(InvalidDataException error) when(error.Message==SetLayout.LinkedPathMessage)
+            { throw new InvalidDataException(SetLayout.LinkedPathMessage); }
             catch(Exception error) when(error is IOException or UnauthorizedAccessException or InvalidDataException)
             { throw new InvalidDataException("Cannot verify required native Set record nfty/"+stem+"."); }
         }

@@ -188,6 +188,7 @@ public class CookOutputTests
             Assert.False(vm.IsDone);
             var error = Assert.IsType<ErrorDialogViewModel>(dialogs.Active);
             Assert.Contains("chests-demo", error.Message, StringComparison.Ordinal);
+            Assert.Contains("already exists", error.Message, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(temporary.FullName,error.Message,StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("did not expect", error.Message, StringComparison.OrdinalIgnoreCase);
             var after = Directory.GetFiles(temporary.FullName, "*", SearchOption.AllDirectories);
@@ -197,8 +198,12 @@ public class CookOutputTests
         finally { temporary.Delete(true); }
     }
 
-    [AvaloniaFact]
-    public async Task Named_mode_refuses_a_linked_child_instead_of_writing_outside_the_selected_parent()
+    [AvaloniaTheory]
+    [InlineData("directory")]
+    [InlineData("file")]
+    [InlineData("dangling")]
+    [InlineData("pack")]
+    public async Task Named_mode_refuses_a_linked_child_instead_of_writing_outside_the_selected_parent(string collision)
     {
         var temporary = Directory.CreateTempSubdirectory("nfty-cook-output-");
         try
@@ -206,23 +211,44 @@ public class CookOutputTests
             var parent = Directory.CreateDirectory(Path.Combine(temporary.FullName, "parent"));
             var outside = Directory.CreateDirectory(Path.Combine(temporary.FullName, "outside"));
             var child = Path.Combine(parent.FullName, "book");
-            try { Directory.CreateSymbolicLink(child, outside.FullName); }
-            catch (Exception ex) when (CannotCreateLink(ex)) { Assert.Skip("This host does not permit creating a test directory symbolic link."); }
+            var linkedPath = collision == "pack" ? child + ".set" : child;
+            bool directory = collision is "directory" or "dangling";
+            var target = collision == "directory" ? outside.FullName : Path.Combine(outside.FullName, "untouched");
+            if (!directory) File.WriteAllText(target, "outside bytes stay unchanged");
+            try
+            {
+                if (directory) Directory.CreateSymbolicLink(linkedPath, target);
+                else File.CreateSymbolicLink(linkedPath, target);
+            }
+            catch (Exception ex) when (CannotCreateLink(ex)) { Assert.Skip("This host does not permit creating a test symbolic link."); }
+            Assert.True((File.GetAttributes(linkedPath) & FileAttributes.ReparsePoint) != 0);
             using var book = CoreTestBook.Tiny();
             using var saved=new CurrentSetFixtures.SavedSource(book);
             var dialogs = new FakeDialogs();
             var vm = new CookDialogViewModel(book, new Picker(parent.FullName), new NoopFolderRevealer(), dialogs,sourcePath:saved.FileName)
-                { Count = 1, NameFolderAfterCookBook = true };
+                { Count = 1, NameFolderAfterCookBook = true, Pack = collision == "pack" };
             await vm.CookCommand.ExecuteAsync(null);
             Assert.False(vm.IsDone);
-            Assert.Contains("link", Assert.IsType<ErrorDialogViewModel>(dialogs.Active).Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Empty(outside.EnumerateFileSystemInfos());
+            // Establish the safety postconditions even if the diagnostic is wrong.
+            Assert.Equal([linkedPath], Directory.EnumerateFileSystemEntries(parent.FullName));
+            Assert.True((File.GetAttributes(linkedPath) & FileAttributes.ReparsePoint) != 0);
+            if (directory) Assert.Empty(outside.EnumerateFileSystemInfos());
+            else
+            {
+                Assert.Equal("outside bytes stay unchanged", File.ReadAllText(target));
+                Assert.Equal([target], Directory.EnumerateFileSystemEntries(outside.FullName));
+            }
+            var error = Assert.IsType<ErrorDialogViewModel>(dialogs.Active).Message;
+            Assert.Contains("link", error, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(temporary.FullName, error, StringComparison.OrdinalIgnoreCase);
         }
         finally { temporary.Delete(true); }
     }
 
-    [AvaloniaFact]
-    public async Task Extending_refuses_linked_Set_metadata_instead_of_regrading_an_external_file()
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Extending_refuses_linked_Set_metadata_instead_of_regrading_an_external_file(bool linkedManifest)
     {
         var temporary = Directory.CreateTempSubdirectory("nfty-cook-output-");
         try
@@ -236,18 +262,58 @@ public class CookOutputTests
             var first = Vm();
             await first.CookCommand.ExecuteAsync(null);
             Assert.True(first.IsDone);
-            var rich = Path.Combine(output, SetLayout.NftyDir, "0001.json");
+            var rich = linkedManifest ? SetLayout.ManifestPath(output) : Path.Combine(output, SetLayout.NftyDir, "0001.json");
             var external = Path.Combine(temporary.FullName, "external.json");
+            var originalImage = File.ReadAllBytes(Path.Combine(output, SetLayout.ImagesDir, "0001.png"));
             File.Move(rich, external);
-            var original = File.ReadAllText(external);
+            var original = File.ReadAllBytes(external);
             try { File.CreateSymbolicLink(rich, external); }
             catch (Exception ex) when (CannotCreateLink(ex)) { Assert.Skip("This host does not permit creating a test file symbolic link."); }
+            Assert.True((File.GetAttributes(rich) & FileAttributes.ReparsePoint) != 0);
+            var before = Directory.EnumerateFileSystemEntries(temporary.FullName).Order(StringComparer.Ordinal).ToArray();
             var second = Vm();
             await second.CookCommand.ExecuteAsync(null);
             Assert.False(second.IsDone);
-            Assert.Contains("link", Assert.IsType<ErrorDialogViewModel>(dialogs.Active).Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Equal(original, File.ReadAllText(external));
+            Assert.Equal(original, File.ReadAllBytes(external));
+            Assert.Equal(originalImage, File.ReadAllBytes(Path.Combine(output, SetLayout.ImagesDir, "0001.png")));
             Assert.False(File.Exists(Path.Combine(output, SetLayout.ImagesDir, "0002.png")));
+            Assert.Equal(before, Directory.EnumerateFileSystemEntries(temporary.FullName).Order(StringComparer.Ordinal));
+            Assert.True((File.GetAttributes(rich) & FileAttributes.ReparsePoint) != 0);
+            var error = Assert.IsType<ErrorDialogViewModel>(dialogs.Active).Message;
+            Assert.Contains("link", error, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(temporary.FullName, error, StringComparison.OrdinalIgnoreCase);
+        }
+        finally { temporary.Delete(true); }
+    }
+
+    [AvaloniaFact]
+    public async Task Destination_created_after_preflight_is_not_overwritten()
+    {
+        var temporary = Directory.CreateTempSubdirectory("nfty-cook-output-");
+        try
+        {
+            using var book = CoreTestBook.Tiny();
+            using var saved = new CurrentSetFixtures.SavedSource(book);
+            var destination = Path.Combine(temporary.FullName, "book");
+            var note = Path.Combine(destination, "other-writer.txt");
+            var dialogs = new FakeDialogs();
+            var vm = new CookDialogViewModel(book, new Picker(temporary.FullName), new NoopFolderRevealer(), dialogs, sourcePath: saved.FileName)
+                { Count = 1, NameFolderAfterCookBook = true };
+            bool raced = false;
+            vm.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName != nameof(CookDialogViewModel.IsRunning) || !vm.IsRunning || raced) return;
+                raced = true;
+                Directory.CreateDirectory(destination);
+                File.WriteAllText(note, "another writer's file");
+            };
+            await vm.CookCommand.ExecuteAsync(null);
+            Assert.True(raced);
+            Assert.False(vm.IsDone);
+            Assert.Equal("another writer's file", File.ReadAllText(note));
+            Assert.Equal([note], Directory.EnumerateFileSystemEntries(destination));
+            Assert.Equal([destination], Directory.EnumerateFileSystemEntries(temporary.FullName));
+            Assert.IsType<ErrorDialogViewModel>(dialogs.Active);
         }
         finally { temporary.Delete(true); }
     }

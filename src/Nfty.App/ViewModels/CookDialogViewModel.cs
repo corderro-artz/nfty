@@ -372,7 +372,12 @@ public partial class CookDialogViewModel : ViewModelBase, IUnsavedWork, ICancell
             if (selected is null) return;
             cts.Token.ThrowIfCancellationRequested();
 
-            string? previous = File.Exists(Path.Combine(selected, SetLayout.ManifestFile)) ? selected : null;
+            // The folder picker can return a link, as can a Set's manifest. Inspect the
+            // route before reading any header or displaying a confirmation based on it.
+            SetLayout.NoLinks(selected);
+            var selectedHeader = SetLayout.ManifestPath(selected);
+            SetLayout.NoLinks(selectedHeader);
+            string? previous = File.Exists(selectedHeader) ? selected : null;
             var dir = Path.Combine(selected,child);
             var options = new GenerateOptions(Count,Seed,RecipeId:SelectedRecipe.Id,EnforceUniqueDna:!Unlimited,Parallelism:Threads);
             IsExtending = previous is not null;
@@ -401,6 +406,10 @@ public partial class CookDialogViewModel : ViewModelBase, IUnsavedWork, ICancell
             }
 
             var packPath = dir + ".set";
+            // Classify a real link before the ordinary collision message. Core still
+            // checks the destination again at the write boundary; this check is not approval.
+            SetLayout.NoLinks(dir);
+            if (Pack) SetLayout.NoLinks(packPath);
             string? occupied = Path.Exists(dir) ? dir : Pack && Path.Exists(packPath) ? packPath : null;
             if (occupied is not null)
                 throw new IOException($"The new destination '{Path.GetFileName(occupied)}' already exists. Choose another parent. Nothing was changed.");

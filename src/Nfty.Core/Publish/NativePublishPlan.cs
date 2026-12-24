@@ -214,7 +214,7 @@ internal static partial class NativePublication
     { if(!b) throw new InvalidDataException(why); }
     internal static void Local(string path)
     {
-        for(string? p=Path.GetFullPath(path); p is not null; p=Path.GetDirectoryName(p))
+        for(string? p=NativeLocalPath.Canonicalize(path); p is not null; p=Path.GetDirectoryName(p))
         {
             try { Check((File.GetAttributes(p)&FileAttributes.ReparsePoint)==0,"Linked publication paths are not allowed."); }
             catch(FileNotFoundException){} catch(DirectoryNotFoundException){}
@@ -437,7 +437,7 @@ internal static partial class NativePublication
     }
     internal static bool Below(string path,string root)
     {
-        var rel=Path.GetRelativePath(root,path);
+        var rel=Path.GetRelativePath(NativeLocalPath.Canonicalize(root),NativeLocalPath.Canonicalize(path));
         return !Path.IsPathRooted(rel)&& rel!=".." && !rel.StartsWith(".."+Path.DirectorySeparatorChar,StringComparison.Ordinal);
     }
 }

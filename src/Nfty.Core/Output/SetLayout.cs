@@ -28,16 +28,29 @@ public static class SetLayout
 {
     // These paths are for the private current native lifecycle only. Public transport never
     // inherits a directory walk, an index file, or an unlisted model companion.
+    internal const string LinkedPathMessage = "Linked native paths are not allowed.";
+
     internal static void NoLinks(string path)
     {
-        for (var entry = Path.GetFullPath(path); entry is not null; entry = Path.GetDirectoryName(entry))
-            if (File.Exists(entry) || Directory.Exists(entry))
-                NativeItemCodec.Check((File.GetAttributes(entry) & FileAttributes.ReparsePoint) == 0);
+        for (var entry = NativeLocalPath.Canonicalize(path); entry is not null; entry = Path.GetDirectoryName(entry))
+        {
+            try
+            {
+                // A dangling symlink can make both Exists calls false. Inspect the entry
+                // itself and report only the redacted link refusal; genuine missing paths
+                // are permitted here for an unused destination.
+                if ((File.GetAttributes(entry) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException(LinkedPathMessage);
+            }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
+        }
     }
 
     internal static string NewDestination(string path,string? sourceDirectory=null)
     {
-        string destination=Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        string destination=Path.TrimEndingDirectorySeparator(NativeLocalPath.Canonicalize(path));
+        NoLinks(destination);
         if (Directory.Exists(destination) || File.Exists(destination))
             throw new IOException("Native cook requires a new destination. Existing content was not opened for writing.");
         string parent=Path.GetDirectoryName(destination) ?? throw new InvalidDataException("Invalid native destination.");
@@ -45,8 +58,9 @@ public static class SetLayout
         NoLinks(parent);
         if (sourceDirectory is not null)
         {
-            NoLinks(sourceDirectory);
-            string relative=Path.GetRelativePath(sourceDirectory,destination);
+            string source=NativeLocalPath.Canonicalize(sourceDirectory);
+            NoLinks(source);
+            string relative=Path.GetRelativePath(source,destination);
             if (!Path.IsPathRooted(relative) && relative!=".." && !relative.StartsWith(".."+Path.DirectorySeparatorChar,StringComparison.Ordinal))
                 throw new IOException("The new native output must be outside the original Set.");
         }
