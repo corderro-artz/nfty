@@ -77,6 +77,8 @@ public sealed class NativeSetViewerInfoTests : IDisposable
         AssertFact(item, "TYPE", "GPU (25%)", "TRAITS");
         AssertFact(item, "COOLER", "Long (20%)", "TRAITS");
         AssertFact(item, "BADGE", "None (5%)", "TRAITS");
+        Assert.True(Fact(item, "pc:gpu").IsComponent);
+        Assert.Equal("memoryGB", Fact(item, "pc:gpu / memoryGB").LabelText);
         AssertFact(item, "pc:gpu / memoryGB", "8 GB", "ATTRS");
         AssertFact(item, "pc:gpu / lengthMm", "285 mm", "ATTRS");
         AssertFact(item, "GENERATION", "6.25%", "RATES");
@@ -307,6 +309,8 @@ public sealed class NativeSetViewerInfoTests : IDisposable
                         int before = vm.RowsBelow;
                         view.StepRows(1);
                         Dispatcher.UIThread.RunJobs();
+                        if (group == ViewerFactGroup.Attributes && vm.TabFacts[vm.RowsAbove].FieldPath is not null)
+                            Assert.Equal(vm.TabFacts.Take(vm.RowsAbove).Last(f => f.IsComponent).Label, vm.ContinuedComponent);
                         Assert.True(vm.RowsBelow < before || vm.RowsAbove > 0);
                     }
                     Assert.Equal(0, vm.RowsBelow);

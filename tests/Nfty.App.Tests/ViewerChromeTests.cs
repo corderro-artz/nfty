@@ -246,8 +246,8 @@ public class ViewerChromeTests
         Dispatcher.UIThread.RunJobs();
         try
         {
-            string[] Values() => view.GetVisualDescendants().OfType<SelectableTextBlock>()
-                .Where(t => t.Classes.Contains("factval") && t.IsVisible).Select(t => t.Text!).ToArray();
+            string[] Values() => view.FindControl<ItemsControl>("FactList")!.GetVisualDescendants().OfType<SelectableTextBlock>()
+                .Where(t => t.Classes.Contains("factfull") && t.IsVisible).Select(t => t.Text!).ToArray();
             Assert.Equal(new[] { "one" }, Values());
 
             source.Facts = new ViewerFact[] { new("FAKE", "two"), new("MORE", "three") };
