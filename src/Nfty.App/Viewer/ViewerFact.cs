@@ -44,65 +44,29 @@ public sealed record ViewerFact(string Label, string Value, bool Banner = false,
         _ => "ITEM",
     };
 
-    /// <summary>The most characters a value may have and still share its label's line: what the
-    /// 116px value column holds in 12px mono. Anything longer moves under its label at full width,
-    /// so the rail never wraps a value into a narrow column five lines deep.</summary>
-    public const int InlineChars = 15;
-
-    /// <summary>The label as drawn: by default the rail's small caps, whatever case a source spelled it in
-    /// (a metadata file's <c>trait_type</c> arrives as "Lock").</summary>
-    public string LabelText => PreserveLabelCase ? Label : Label.ToUpperInvariant();
-
-    /// <summary>Keep case-sensitive native field paths exactly as recorded.</summary>
+    /// <summary>Keep case-sensitive native field paths exactly as recorded in Copy info.</summary>
     public bool PreserveLabelCase { get; init; }
 
-    /// <summary>Short: label and value side by side on one line.</summary>
-    public bool IsInline => !Banner && Value.Length <= InlineChars && Label.Length <= InlineLabelChars;
+    /// <summary>Path under the component heading, including any intermediate object names.</summary>
+    public string? FieldPath { get; init; }
 
-    /// <summary>The longest label the 72px label column holds ("COLLECTION"); a longer one ("BANDS COLOR")
-    /// moves its value under it, so no label is ever trimmed.</summary>
-    public const int InlineLabelChars = 10;
+    /// <summary>Component headings pair the schema ID with its version.</summary>
+    public bool IsComponent => Group == ViewerFactGroup.Attributes && PreserveLabelCase && FieldPath is null;
 
-    /// <summary>A long unbroken value (a DNA hash, a URI, a wallet address): under its label across
-    /// the whole card, in small mono, two lines at most and trimmed past that (the tooltip and the
-    /// selection carry the whole value).</summary>
-    public bool IsWide => !Banner && !IsInline && !Value.Contains(' ', StringComparison.Ordinal);
+    /// <summary>The privacy note reads as a sentence above the component headings.</summary>
+    public bool ShowLabel => Group != ViewerFactGroup.Attributes || Label != "SCOPE";
 
-    /// <summary>Long text with words (a description, a sentence): under its label at full width in
-    /// the reading face, three lines at most.</summary>
-    public bool IsProse => !Banner && !IsInline && !IsWide;
+    /// <summary>Use the existing subject glyphs without repeating a diamond on every field.</summary>
+    public bool ShowIcon => Group is ViewerFactGroup.Item or ViewerFactGroup.File or ViewerFactGroup.Links;
 
-    /// <summary>How many characters of small mono one line of the card holds.</summary>
-    public const int WideLineChars = 32;
+    /// <summary>The short label on screen. The tooltip retains the complete path.</summary>
+    public string LabelText => FieldPath ?? (PreserveLabelCase ? Label : Label.ToUpperInvariant());
 
-    /// <summary>
-    /// A wide value as drawn. A HASH or ADDRESS (hex, optionally <c>0x</c>-prefixed) that fits two
-    /// lines is split at its half, so both lines are one length (the Set browser's DNA split) and no
-    /// digit is hidden. Anything else (a link, a path) stays on one line: whole when it fits, else
-    /// shortened in the MIDDLE so both its scheme and its informative end (<c>…/images/1.png</c>)
-    /// show. The tooltip and Copy info always carry the whole value.
-    /// </summary>
-    public string WideText
-    {
-        get
-        {
-            if (!IsWide) return Value;
-            if (IsHex && Value.Length > WideLineChars && Value.Length <= WideLineChars * 2)
-                return Value[..((Value.Length + 1) / 2)] + "\n" + Value[((Value.Length + 1) / 2)..];
-            if (Value.Length <= WideLineChars) return Value;
-            const int tail = 15;
-            return Value[..(WideLineChars - tail - 1)] + "…" + Value[^tail..];
-        }
-    }
+    /// <summary>Reserve the full row for either half of a long pair.</summary>
+    public bool IsInline => !Banner && Value.Length <= 15 && LabelText.Length <= (ShowIcon ? 10 : 13);
 
-    private bool IsHex
-    {
-        get
-        {
-            var v = Value.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? Value[2..] : Value;
-            return v.Length > 0 && v.All(Uri.IsHexDigit);
-        }
-    }
+    /// <summary>Use the reading face for sentences and descriptions.</summary>
+    public bool IsProse => !IsInline && Value.Contains(' ', StringComparison.Ordinal);
 
     /// <summary>
     /// Turns a one-line fact written for a page ("seed viewer", "canvas 64 × 64", "picture · 32 × 32")

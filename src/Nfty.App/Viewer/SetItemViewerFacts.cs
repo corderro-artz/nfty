@@ -51,7 +51,7 @@ internal static class SetItemViewerFacts
 
         if (native.Item.Components.Count > 0)
         {
-            facts.Add(new("SCOPE", "Private native facts. Trait rarity is separate; not a marketplace disclosure preview.",
+            facts.Add(new("SCOPE", "Private attributes. Trait rarity is separate. Marketplace fields may differ.",
                 Group: ViewerFactGroup.Attributes));
             foreach (var (id, component) in native.Item.Components.OrderBy(p => p.Key, StringComparer.Ordinal))
             {
@@ -59,29 +59,30 @@ internal static class SetItemViewerFacts
                 facts.Add(new(id, $"Schema v{schema.Version.ToString(CultureInfo.InvariantCulture)}",
                     Group: ViewerFactGroup.Attributes) { PreserveLabelCase = true });
                 var value = (MetadataValue.Object)component.Value; // validated by the native reader
-                AddFields(id, value.Fields, schema.Fields, facts);
+                AddFields(id, "", value.Fields, schema.Fields, facts);
             }
         }
 
         AddRates(facts, native.DropRates);
     }
 
-    private static void AddFields(string parent, IReadOnlyDictionary<string, MetadataValue> fields,
+    private static void AddFields(string component, string parent, IReadOnlyDictionary<string, MetadataValue> fields,
         IReadOnlyDictionary<string, ComponentField> descriptors, List<ViewerFact> facts)
     {
         foreach (var (name, value) in fields.OrderBy(p => p.Key, StringComparer.Ordinal))
         {
             var descriptor = descriptors[name]; // native snapshot contains its verified, versioned schema
-            string path = parent + " / " + name;
+            string path = parent.Length == 0 ? name : parent + " / " + name;
             if (value is MetadataValue.Object obj && obj.Fields.Count > 0 && descriptor.Fields is {} nested)
             {
-                AddFields(path, obj.Fields, nested, facts);
+                AddFields(component, path, obj.Fields, nested, facts);
                 continue;
             }
             string text = value is MetadataValue.Text t && t.Value.Length > 0
                 ? t.Value : JsonSerializer.Serialize(value, Json.Options);
             if (descriptor.Unit is { Length: > 0 } unit) text += " " + unit;
-            facts.Add(new(path, text, Group: ViewerFactGroup.Attributes) { PreserveLabelCase = true });
+            facts.Add(new(component + " / " + path, text, Group: ViewerFactGroup.Attributes)
+                { PreserveLabelCase = true, FieldPath = path });
         }
     }
 

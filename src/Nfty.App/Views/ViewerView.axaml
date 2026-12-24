@@ -29,7 +29,7 @@
     (ViewerViewTests pixel-diffs the rail across all three).
 
     THE INFO PANEL IS TABBED, SNAPPED AND EXTENDABLE. The rail shows one group of facts at a time
-    (ITEM, TRAITS, LINKS, FILE), its list snapped to a whole number of rows with a "N more" line
+    (ITEM, TRAITS, ATTRS, RATES, LINKS, FILE), its list snapped to a whole number of rows with a "N more" line
     under it rather than a scrollbar, and the extend button lays every group out at once over the
     panes - an overlay, so it covers rather than pushes. Folding the rail explicitly reclaims its
     column for the preview; its contents stay laid out at full width behind the reopen ribbon.
@@ -39,6 +39,20 @@
          one-slot cache evicted each other on every resize, and a static field kept the last closed
          gallery's items alive. -->
     <appconv:GalleryRowChunkConverter x:Key="GalleryRows" />
+    <DataTemplate x:Key="FactRow" x:DataType="vw:ViewerFact">
+      <Border Classes="factrow" Classes.component="{Binding IsComponent}" Classes.stacked="{Binding !IsInline}">
+        <Grid ColumnDefinitions="102,*" RowDefinitions="Auto,Auto" ColumnSpacing="6">
+          <DockPanel Classes="factkey" IsVisible="{Binding ShowLabel}" ToolTip.Tip="{Binding Label}">
+            <Path DockPanel.Dock="Left" Classes="ico xs" VerticalAlignment="Top" Margin="0,2,6,0"
+                  IsVisible="{Binding ShowIcon}"
+                  Data="{Binding Label, Converter={x:Static appconv:FactIconConverter.Instance}}" />
+            <TextBlock Classes="factlbl" Text="{Binding LabelText}" TextWrapping="Wrap" />
+          </DockPanel>
+          <SelectableTextBlock Classes="factfull" Classes.prose="{Binding IsProse}"
+                               Text="{Binding Value}" ToolTip.Tip="{Binding Value}" />
+        </Grid>
+      </Border>
+    </DataTemplate>
     <!-- One group in the extended panel: its heading and count, then a card of label / value rows
          with every value whole (wrapped, never trimmed). -->
     <DataTemplate x:Key="FactSection" x:DataType="vw:ViewerFactSection">
@@ -48,21 +62,7 @@
           <Border Classes="tabcount"><TextBlock Text="{Binding CountText}" /></Border>
         </StackPanel>
         <Border Classes="factcard">
-          <ItemsControl Classes="facts" ItemsSource="{Binding Facts}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vw:ViewerFact">
-                <Border Classes="factrow">
-                  <Grid ColumnDefinitions="14,104,*" ColumnSpacing="8">
-                    <Path Grid.Column="0" Classes="ico xs" VerticalAlignment="Top" Margin="0,2,0,0"
-                          Data="{Binding Label, Converter={x:Static appconv:FactIconConverter.Instance}}" />
-                    <TextBlock Grid.Column="1" Classes="factlbl" Text="{Binding LabelText}" TextWrapping="Wrap" />
-                    <SelectableTextBlock Grid.Column="2" Classes="factfull" Classes.prose="{Binding IsProse}"
-                                         Text="{Binding Value}" />
-                  </Grid>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+          <ItemsControl Classes="facts" ItemsSource="{Binding Facts}" ItemTemplate="{StaticResource FactRow}" />
         </Border>
       </StackPanel>
     </DataTemplate>
@@ -184,7 +184,12 @@
                     ToolTip.Tip="{x:Static svc:KeyHints.ViewerHideInfoTip}" AutomationProperties.Name="Hide info panel">
               <Path Classes="ico sm" Data="{StaticResource IconChevronRight}" />
             </Button>
-            <TextBlock Grid.Column="1" Classes="plabel" Text="INFO" VerticalAlignment="Center" Margin="0" />
+            <Grid Grid.Column="1" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+              <TextBlock Classes="plabel" Text="INFO" VerticalAlignment="Center" Margin="0" />
+              <TextBlock Grid.Column="1" Classes="factlbl" Text="{Binding ContinuedComponent}"
+                         ToolTip.Tip="{Binding ContinuedComponent}" TextTrimming="CharacterEllipsis"
+                         VerticalAlignment="Center" />
+            </Grid>
             <Button Grid.Column="2" x:Name="CopyInfoButton" Classes="ttool bar" Command="{Binding CopyFactsCommand}"
                     ToolTip.Tip="Copy info: every line, as text">
               <Path Classes="ico sm" Data="{StaticResource IconCopy}" />
@@ -212,14 +217,12 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
 
-          <!-- TABS: the editor rail's underline tabs (not a seg tray: the export card below already
-               holds two trays, and stacked pills read as one control), each with its count. Only
-               groups with facts get a tab; one group has nothing to choose, so the strip is not
-               drawn and takes no room. -->
+          <!-- Equal columns keep the selection and counts aligned across rows. A single
+               section needs no switcher. -->
           <Border Grid.Row="2" x:Name="FactTabs" Classes="facttabs" IsVisible="{Binding ShowTabs}">
             <ItemsControl ItemsSource="{Binding Tabs}">
               <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate><ctl:StripPanel Spacing="10" LineSpacing="3" /></ItemsPanelTemplate>
+                <ItemsPanelTemplate><UniformGrid Columns="{Binding TabColumns}" /></ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vw:ViewerFactTab">
@@ -243,37 +246,7 @@
                is no scrollbar: the more line under the card says what is out of sight. -->
           <Border Grid.Row="3" Classes="factcard" Margin="0,8,0,0" VerticalAlignment="Top" IsVisible="{Binding HasFacts}">
             <ScrollViewer x:Name="FactRows" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Hidden">
-              <ItemsControl x:Name="FactList" Classes="facts" ItemsSource="{Binding TabFacts}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vw:ViewerFact">
-                    <!-- FOUR SHAPES, ONE PER KIND OF VALUE (ViewerFact). A short value shares its
-                         label's line, in fixed columns so every value lines up. Anything longer
-                         moves UNDER its label at the card's full width: hashes, links and addresses
-                         in small mono (two lines, trimmed, whole on the tooltip, in the selection and
-                         in the extended panel), sentences in the reading face (three lines). -->
-                    <Border Classes="factrow">
-                      <Grid ColumnDefinitions="14,80,*" RowDefinitions="Auto,Auto" ColumnSpacing="6">
-                        <Path Grid.Column="0" Classes="ico xs" VerticalAlignment="Top" Margin="0,2,0,0"
-                              Data="{Binding Label, Converter={x:Static appconv:FactIconConverter.Instance}}" />
-                        <TextBlock Grid.Column="1" Classes="factlbl" Text="{Binding LabelText}"
-                                   TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding LabelText}"
-                                   IsVisible="{Binding IsInline}" />
-                        <TextBlock Grid.Column="1" Grid.ColumnSpan="2" Classes="factlbl" Text="{Binding LabelText}"
-                                   TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding LabelText}"
-                                   IsVisible="{Binding !IsInline}" />
-                        <SelectableTextBlock Grid.Column="2" Classes="factval" Text="{Binding Value}"
-                                             IsVisible="{Binding IsInline}" />
-                        <SelectableTextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3" Classes="factval wide"
-                                             Text="{Binding WideText}" IsVisible="{Binding IsWide}"
-                                             ToolTip.Tip="{Binding Value}" />
-                        <SelectableTextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3" Classes="factprose"
-                                             Text="{Binding Value}" IsVisible="{Binding IsProse}"
-                                             ToolTip.Tip="{Binding Value}" />
-                      </Grid>
-                    </Border>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
+              <ItemsControl x:Name="FactList" Classes="facts" ItemsSource="{Binding TabFacts}" ItemTemplate="{StaticResource FactRow}" />
             </ScrollViewer>
           </Border>
           <!-- A subject with nothing to say says so, instead of leaving a blank rail that reads as a

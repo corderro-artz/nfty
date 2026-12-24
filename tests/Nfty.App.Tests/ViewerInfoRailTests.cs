@@ -197,6 +197,46 @@ public class ViewerInfoRailTests
     // ---------------------------------------------------------------- tabs
 
     [AvaloniaFact]
+    public void Component_fields_share_a_heading_and_wrap_without_losing_their_paths()
+    {
+        const ViewerFactGroup group = ViewerFactGroup.Attributes;
+        static ViewerFact Field(string name, string value) =>
+            new("pc:catalog / " + name, value, Group: group) { PreserveLabelCase = true, FieldPath = name };
+        const string url = "https://example.org/products/storage/970-evo-plus/specifications";
+        var facts = AssetFacts(5);
+        facts.AddRange([
+            new("SCOPE", "Private attributes. Trait rarity is separate. Marketplace fields may differ.", Group: group),
+            new("pc:catalog", "Schema v1", Group: group) { PreserveLabelCase = true },
+            Field("category", "ssd"), Field("hardwareSetId", "x86_2017.ssd"),
+            Field("maker", "Samsung"), Field("model", "970 EVO Plus NVMe M.2 1 TB"),
+            Field("source / locator", "Specifications, capacity and interface"), Field("sourceUrl", url),
+            new("pc:storage", "Schema v1", Group: group) { PreserveLabelCase = true },
+            new("pc:storage / capacity", "1 TB", Group: group) { PreserveLabelCase = true, FieldPath = "capacity" },
+            new("OBSERVED", "1 of 20 (5%)", Group: ViewerFactGroup.Rates),
+        ]);
+        var (window, view, vm, art) = Host(facts, new Size(900, 720));
+        try
+        {
+            window.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
+            vm.SelectGroupCommand.Execute(group);
+            Settle();
+            var list = view.FindControl<ItemsControl>("FactList")!;
+            var labels = list.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+            Assert.Contains("pc:catalog", labels);
+            Assert.Contains("source / locator", labels);
+            Assert.DoesNotContain("pc:catalog / sourceUrl", labels);
+            Assert.Contains("pc:catalog / sourceUrl", ViewerFact.AsText("SSD", vm.Facts));
+            var link = Assert.Single(list.GetVisualDescendants().OfType<SelectableTextBlock>(), t => t.Text == url);
+            Assert.Equal(TextWrapping.Wrap, link.TextWrapping);
+            Assert.True(link.Bounds.Height > link.LineHeight);
+            Assert.Equal(0, vm.RowsBelow);
+            using var frame = Frame(window);
+            SaveFrame(frame, "viewer-attributes-storage");
+        }
+        finally { window.Close(); vm.Dispose(); art.Dispose(); }
+    }
+
+    [AvaloniaFact]
     public void Only_groups_with_facts_get_a_tab_each_with_its_count()
     {
         using var art = ViewerViewTests.Art();

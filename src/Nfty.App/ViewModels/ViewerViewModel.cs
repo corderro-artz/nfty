@@ -182,6 +182,9 @@ public sealed partial class ViewerViewModel : ViewModelBase, IDisposable
     /// serves no purpose there); the facts move up into its place.</summary>
     public bool ShowTabs => Tabs.Count > 1;
 
+    /// <summary>Keep tab columns aligned across both rows, including a four-section subject.</summary>
+    public int TabColumns => Tabs.Count is 2 or 4 ? 2 : 3;
+
     /// <summary>The rows the rail lists: the chosen tab's facts.</summary>
     public IReadOnlyList<ViewerFact> TabFacts
     {
@@ -212,7 +215,8 @@ public sealed partial class ViewerViewModel : ViewModelBase, IDisposable
     {
         foreach (var name in new[]
                  {
-                     nameof(SelectedGroup), nameof(Tabs), nameof(ShowTabs), nameof(TabFacts),
+                     nameof(SelectedGroup), nameof(Tabs), nameof(ShowTabs), nameof(TabColumns), nameof(TabFacts),
+                     nameof(ContinuedComponent),
                      nameof(BannerFacts), nameof(HasBanner), nameof(Sections), nameof(SectionsLeft), nameof(SectionsRight),
                  })
             OnPropertyChanged(name);
@@ -257,7 +261,16 @@ public sealed partial class ViewerViewModel : ViewModelBase, IDisposable
     /// <summary>Whether the more line points down (rows below) rather than back to the top.</summary>
     public bool MorePointsDown => RowsBelow > 0;
 
-    partial void OnRowsAboveChanged(int value) => RaiseMore();
+    /// <summary>Keep the first visible field in context after its component heading scrolls away.</summary>
+    public string? ContinuedComponent => SelectedGroup == ViewerFactGroup.Attributes && RowsAbove > 0
+        && TabFacts.ElementAtOrDefault(RowsAbove)?.FieldPath is not null
+        ? TabFacts.Take(RowsAbove).LastOrDefault(f => f.IsComponent)?.Label : null;
+
+    partial void OnRowsAboveChanged(int value)
+    {
+        OnPropertyChanged(nameof(ContinuedComponent));
+        RaiseMore();
+    }
 
     partial void OnRowsBelowChanged(int value) => RaiseMore();
 
