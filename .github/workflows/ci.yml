@@ -102,7 +102,7 @@ jobs:
   # More than one operating system. Determinism is promised across machines and architectures, and
   # `SealTests` additionally depends on `AesGcm` being present at all — a platform capability, not a
   # language feature, which `Seal.IsSupported` exists to answer. A guard nothing ever runs on a
-  # second platform is a guard nobody has checked. The same steps run on macOS (arm64) in
+  # second platform is a guard nobody has checked. The same steps run on macOS (Intel) in
   # `macos.yml`, after a merge: GitHub is often short of Macs, so a pull request never waits for one.
   # Give each platform its own job ID: a single matrix result can hide a cancelled leg.
   # YAML step aliases keep the commands identical without collapsing the status checks.

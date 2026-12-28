@@ -18,11 +18,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The same steps as `core-linux` and `core-windows` in ci.yml. This is arm64, so it is also the only
-  # place where the little-endian seed-hash rule runs on different silicon.
+  # The same steps as `core-linux` and `core-windows` in ci.yml. This is an Intel Mac because GitHub
+  # rarely has a free Apple silicon one (macos-latest). So nothing in CI runs on arm64.
   core-macos:
-    name: core-cross-platform (macos-latest)
-    runs-on: macos-latest
+    name: core-cross-platform (macos-15-intel)
+    runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
