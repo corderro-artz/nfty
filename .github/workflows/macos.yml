@@ -1,0 +1,34 @@
+# The tests on a Mac, apart from CI on purpose. GitHub is often short of Macs: a job then waits up to
+# 15 minutes for one and is cancelled, and `timeout-minutes` does not count that wait. So a pull
+# request never waits for this. It runs after a merge to main, or by hand on any branch.
+# A run that never got a Mac shows as cancelled or failed, never as passed: run it again.
+name: macOS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only the newest commit of a branch matters here.
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The same steps as `core-linux` and `core-windows` in ci.yml. This is arm64, so it is also the only
+  # place where the little-endian seed-hash rule runs on different silicon.
+  core-macos:
+    name: core-cross-platform (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet test tests/Nfty.Core.Tests -c Release
+      - run: dotnet test tests/Nfty.Cli.Tests -c Release
+      - run: dotnet test tests/Nfty.Model.Tests -c Release

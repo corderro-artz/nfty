@@ -99,11 +99,11 @@ jobs:
   # The engine and the CLI carry the determinism guarantees, and those are exactly what a
   # platform-specific assumption breaks. The GUI tests run on Linux in `app-linux` below (headless).
   #
-  # THREE operating systems, not one. Determinism is promised across machines and architectures, and
+  # More than one operating system. Determinism is promised across machines and architectures, and
   # `SealTests` additionally depends on `AesGcm` being present at all — a platform capability, not a
   # language feature, which `Seal.IsSupported` exists to answer. A guard nothing ever runs on a
-  # second platform is a guard nobody has checked; macOS runs on arm64 here, which is also the only
-  # place the little-endian seed-hash rule gets exercised on different silicon.
+  # second platform is a guard nobody has checked. The same steps run on macOS (arm64) in
+  # `macos.yml`, after a merge: GitHub is often short of Macs, so a pull request never waits for one.
   # Give each platform its own job ID: a single matrix result can hide a cancelled leg.
   # YAML step aliases keep the commands identical without collapsing the status checks.
   core-linux:
@@ -117,13 +117,8 @@ jobs:
       - run: dotnet test tests/Nfty.Core.Tests -c Release
       - run: dotnet test tests/Nfty.Cli.Tests -c Release
       # A model's bytes are promised identical for identical input on any machine, exactly as a
-      # cooked Set's are, so the engine that writes them is checked on all three systems too.
+      # cooked Set's are, so the engine that writes them is checked on every system too.
       - run: dotnet test tests/Nfty.Model.Tests -c Release
-
-  core-macos:
-    name: core-cross-platform (macos-latest)
-    runs-on: macos-latest
-    steps: *core-steps
 
   core-windows:
     name: core-cross-platform (windows-latest)
@@ -307,7 +302,6 @@ jobs:
       - build-and-test
       - vulnerable-packages
       - core-linux
-      - core-macos
       - core-windows
       - app-linux
       - generated-and-docs
@@ -327,9 +321,9 @@ jobs:
           import os
 
           required = {
-              "build-and-test", "vulnerable-packages", "core-linux", "core-macos",
-              "core-windows", "app-linux", "generated-and-docs", "samples-linux",
-              "samples-windows", "semver",
+              "build-and-test", "vulnerable-packages", "core-linux", "core-windows",
+              "app-linux", "generated-and-docs", "samples-linux", "samples-windows",
+              "semver",
           }
           try:
               jobs = json.loads(os.environ["CI_NEEDS"])
