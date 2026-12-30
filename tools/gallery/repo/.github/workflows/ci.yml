@@ -1,0 +1,66 @@
+name: CI
+
+# Runs on every pull request and every push to main, because the rule on main requires the last job, ci. It builds
+# the index the way publish.yml does, so a change that would stop the next publish is seen before it is merged.
+# check.yml still decides about shares; this only says that the repository works with the change in it.
+#
+# Unlike check.yml, this runs the files of the pull request. It has a read-only token and no secrets, and nothing
+# reads its output except the result of ci.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Read every script
+        run: |
+          python -m compileall -q scripts
+          bash -n scripts/gather.sh
+      - name: Build index.json
+        run: python scripts/build_index.py entries --blocked blocked.json > index.json
+      # nfty ignores a tag list whose schema is not the one it reads, so an old number means no tags in the app.
+      - name: Read the lists beside it
+        run: |
+          python - <<'PY'
+          import json, sys
+          sys.path.insert(0, "scripts")
+          import gallerylib as g
+
+          json.load(open("health.json", encoding="utf-8"))
+          for name in ("index.json", "tags.json"):
+              found = json.load(open(name, encoding="utf-8"))["schemaVersion"]
+              if found != g.SCHEMA:
+                  sys.exit("::error file=%s::schemaVersion is %s, and nfty reads %s" % (name, found, g.SCHEMA))
+          PY
+
+  # The one check that main requires. A new job is added to its needs. A job that fails, is cancelled or is skipped
+  # makes it fail.
+  ci:
+    if: ${{ always() }}
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every check passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [ "$result" = success ]; done

@@ -16,6 +16,7 @@ permissions:
   contents: write
   pull-requests: write
   actions: write
+  checks: read
 
 jobs:
   merge:
@@ -61,6 +62,19 @@ jobs:
           fi
 
           if [ "$ok" = "true" ]; then
+            # The rule on main requires ci (ci.yml), which runs beside check. Wait for it, so that a share is merged
+            # under the same rule as everything else. 15368 is GitHub Actions: nobody else's ci counts.
+            ci=""
+            for _ in $(seq 60); do
+              ci=$(gh api "repos/$REPO/commits/$head/check-runs?check_name=ci&app_id=15368" \
+                --jq '.check_runs | max_by(.id) | .conclusion // empty')
+              [ -z "$ci" ] || break
+              sleep 5
+            done
+            if [ "$ci" != "success" ]; then
+              echo "::error::ci is ${ci:-not finished} on this commit; leaving the pull request open" >&2
+              exit 1
+            fi
             gh pr merge "$pr" --repo "$REPO" --squash --match-head-commit "$head"
             # Events made with GITHUB_TOKEN do not start other workflows, so ask for the publish directly.
             gh workflow run publish.yml --repo "$REPO" --ref "$(gh api "repos/$REPO" --jq '.default_branch')"
