@@ -18,7 +18,7 @@ env:
   # release with `share check`). So a new nfty release reaches the gallery with nothing to edit here. To hold the
   # gallery on one release instead, set the repository VARIABLE NFTY_VERSION (Settings, Variables); empty = latest.
   NFTY_MIN_VERSION: "2.6.0"
-  NFTY_REPO: "corderro-artz/nfty"
+  NFTY_REPO: "vaporsoft-dev/nfty"
   NFTY_PINNED: ${{ vars.NFTY_VERSION }}
 
 jobs:

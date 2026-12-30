@@ -26,7 +26,7 @@ Pick the smallest one that does the job.
 
 ## Getting the libraries
 
-The libraries are not on NuGet. Clone the [repository](https://github.com/corderro-artz/nfty) and
+The libraries are not on NuGet. Clone the [repository](https://github.com/vaporsoft-dev/nfty) and
 either reference the projects:
 
 ```xml

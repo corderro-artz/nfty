@@ -28,7 +28,7 @@ that test once with `NFTY_WRITE_FIXTURE=1`.
 2. Copy `check.py`, `fetch.py`, `gather.sh`, `build_index.py`, `health.py`, `nfty_version.py` and `gallerylib.py` into the new
    repository's `scripts/`.
 3. Nothing to set for the nfty version. `check.yml` resolves it on every run: the newest published nfty
-   release (`NFTY_REPO`, `corderro-artz/nfty`) at or above `NFTY_MIN_VERSION` that carries
+   release (`NFTY_REPO`, `vaporsoft-dev/nfty`) at or above `NFTY_MIN_VERSION` that carries
    `nfty-<version>-linux-x64-portable.tar.gz` (`tools/release/build.py` makes it). A new nfty release reaches
    the gallery on its next check. To hold the gallery on one release (a release that changes what a legal Set
    is before the gallery is ready for it), set the repository variable `NFTY_VERSION`; clear it to follow

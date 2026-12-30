@@ -10,14 +10,14 @@
 
 site_name: nfty
 # Needed for canonical links and the sitemap, and it is the CUSTOM DOMAIN rather than the github.io
-# address. The account has one configured, so corderro-artz.github.io/nfty 301s here - and declaring
+# address. The organization has one configured, so vaporsoft-dev.github.io/nfty forwards here - and declaring
 # that as canonical would have pointed every search engine at a URL that redirects away from the
 # page it is supposed to identify. Taken from `gh api repos/.../pages`, not guessed.
 site_url: https://www.vaporsoft.dev/nfty/docs/
 site_description: The nfty manual - how to draw a handful of layers and cook them into a collection.
 site_author: Vaporsoft
-repo_url: https://github.com/corderro-artz/nfty
-repo_name: corderro-artz/nfty
+repo_url: https://github.com/vaporsoft-dev/nfty
+repo_name: vaporsoft-dev/nfty
 edit_uri: edit/main/docs/manual/
 
 docs_dir: docs/manual
@@ -94,7 +94,7 @@ extra:
       link: https://www.vaporsoft.dev
       name: Vaporsoft
     - icon: fontawesome/brands/github
-      link: https://github.com/corderro-artz/nfty
+      link: https://github.com/vaporsoft-dev/nfty
       name: nfty on GitHub
   generator: false
 
@@ -231,4 +231,4 @@ nav:
   - Help:
       - help/troubleshooting.md
       - help/faq.md
-      - Releases: https://github.com/corderro-artz/nfty/releases
+      - Releases: https://github.com/vaporsoft-dev/nfty/releases

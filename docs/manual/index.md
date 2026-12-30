@@ -102,4 +102,4 @@ distinct DNA values. Their selections and quantized colors are explained under
 !!! note "Building or changing nfty itself?"
 
     The developer README and the contribution notes live in the
-    [repository](https://github.com/corderro-artz/nfty). This manual is for people who use nfty.
+    [repository](https://github.com/vaporsoft-dev/nfty). This manual is for people who use nfty.
