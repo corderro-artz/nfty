@@ -1,5 +1,5 @@
-[![Vaporsoft](https://raw.githubusercontent.com/corderro-artz/corderro-artz.github.io/main/public/brand/vaporsoft/vaporsoft-logo.svg)](https://www.vaporsoft.dev)
-[![nfty](https://raw.githubusercontent.com/corderro-artz/corderro-artz.github.io/main/public/brand/nfty/nfty-icon.svg)](https://github.com/corderro-artz/nfty)
+[![Vaporsoft](https://raw.githubusercontent.com/vaporsoft-dev/vaporsoft-dev.github.io/main/public/brand/vaporsoft/vaporsoft-logo.svg)](https://www.vaporsoft.dev)
+[![nfty](https://raw.githubusercontent.com/vaporsoft-dev/vaporsoft-dev.github.io/main/public/brand/nfty/nfty-icon.svg)](https://github.com/vaporsoft-dev/nfty)
 
 # nfty
 
@@ -22,21 +22,21 @@ colors; different DNA can still render alike when drawings are identical or hidd
 
 **Access**  
 [![Manual](https://img.shields.io/website?url=https%3A%2F%2Fwww.vaporsoft.dev%2Fnfty%2Fdocs%2F&label=User%20Manual&logo=readthedocs&logoColor=white)](https://www.vaporsoft.dev/nfty/docs/)
-[![Release](https://img.shields.io/github/v/release/corderro-artz/nfty?label=Download&logo=github&logoColor=white)](https://github.com/corderro-artz/nfty/releases/latest)
+[![Release](https://img.shields.io/github/v/release/vaporsoft-dev/nfty?label=Download&logo=github&logoColor=white)](https://github.com/vaporsoft-dev/nfty/releases/latest)
 
 **Delivery**  
-[![CI](https://img.shields.io/github/actions/workflow/status/corderro-artz/nfty/ci.yml?branch=main&label=CI&logo=githubactions&logoColor=white)](https://github.com/corderro-artz/nfty/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/vaporsoft-dev/nfty/ci.yml?branch=main&label=CI&logo=githubactions&logoColor=white)](https://github.com/vaporsoft-dev/nfty/actions/workflows/ci.yml)
 [![Build policy](https://img.shields.io/badge/build-warnings%20as%20errors-3d6b52)](#house-rules)
 [![License: MIT](https://img.shields.io/badge/License-MIT-a11f31?logo=open-source-initiative&logoColor=white)](LICENSE)
 
 **Runtime**  
 [![.NET SDK 10](https://img.shields.io/badge/.NET%20SDK-10.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![Avalonia 12](https://img.shields.io/badge/Avalonia-12.1.1-8B44AC)](https://avaloniaui.net/)
-[![Downloads](https://img.shields.io/badge/downloads-Windows%20x64%20%7C%20Linux%20x64-lightgrey)](https://github.com/corderro-artz/nfty/releases/latest)
+[![Downloads](https://img.shields.io/badge/downloads-Windows%20x64%20%7C%20Linux%20x64-lightgrey)](https://github.com/vaporsoft-dev/nfty/releases/latest)
 
 ## Download and start in 60 seconds
 
-1. **Download** from the [releases page](https://github.com/corderro-artz/nfty/releases/latest)
+1. **Download** from the [releases page](https://github.com/vaporsoft-dev/nfty/releases/latest)
    (**portable** if unsure): on Windows unzip it and run `Nfty.Desktop.exe`; on Linux
    `tar -xzf` it and run `./Nfty.Desktop`.
 2. Click **Open the demo CookBook**, then **Cook Set**, give it a seed such as `launch`, and pick an
@@ -166,7 +166,7 @@ Package versions live in [`Directory.Packages.props`](Directory.Packages.props) 
 ## Installation
 
 Prebuilt Windows (x64) and Linux (x64) builds are on the
-[releases page](https://github.com/corderro-artz/nfty/releases/latest). Every download carries both
+[releases page](https://github.com/vaporsoft-dev/nfty/releases/latest). Every download carries both
 front-ends, the demo CookBook, and the licenses.
 
 | Shape | .NET 10 needed | For |
@@ -193,7 +193,7 @@ saved Pinata credentials use the operating system's locations. See
 To build from source:
 
 ```bash
-git clone https://github.com/corderro-artz/nfty.git
+git clone https://github.com/vaporsoft-dev/nfty.git
 cd nfty
 dotnet build nfty.sln
 ```
@@ -541,7 +541,7 @@ commit the intended release tree, and run both build/test and documentation gate
   and demo match their generators, builds `docs/manual/` with `mkdocs --strict`, and runs both
   embedding samples. It publishes nothing: the manual is served at
   [vaporsoft.dev/nfty/docs](https://www.vaporsoft.dev/nfty/docs/) by the Vaporsoft site.
-- **Releases**: [GitHub Releases](https://github.com/corderro-artz/nfty/releases) — each carries both
+- **Releases**: [GitHub Releases](https://github.com/vaporsoft-dev/nfty/releases) — each carries both
   front-ends, the demo CookBook, the MIT license and the SIL Open Font License.
 
 ## Troubleshooting
@@ -564,16 +564,16 @@ commit the intended release tree, and run both build/test and documentation gate
 
 | Resource | Link |
 | --- | --- |
-| Repository | [github.com/corderro-artz/nfty](https://github.com/corderro-artz/nfty) |
+| Repository | [github.com/vaporsoft-dev/nfty](https://github.com/vaporsoft-dev/nfty) |
 | User manual | [vaporsoft.dev/nfty/docs](https://www.vaporsoft.dev/nfty/docs/) |
-| Latest release | [GitHub releases](https://github.com/corderro-artz/nfty/releases/latest) |
+| Latest release | [GitHub releases](https://github.com/vaporsoft-dev/nfty/releases/latest) |
 | Developer briefing | [CLAUDE.md](CLAUDE.md) · [AGENTS.md](AGENTS.md) |
 | Deferred work | [BACKLOG.md](BACKLOG.md) |
 | Design specs | [docs/superpowers/](docs/superpowers/) |
 | CI workflow | [.github/workflows/ci.yml](.github/workflows/ci.yml) |
-| Actions | [GitHub Actions](https://github.com/corderro-artz/nfty/actions) |
-| Issues | [GitHub issues](https://github.com/corderro-artz/nfty/issues) |
-| Pull requests | [GitHub pull requests](https://github.com/corderro-artz/nfty/pulls) |
+| Actions | [GitHub Actions](https://github.com/vaporsoft-dev/nfty/actions) |
+| Issues | [GitHub issues](https://github.com/vaporsoft-dev/nfty/issues) |
+| Pull requests | [GitHub pull requests](https://github.com/vaporsoft-dev/nfty/pulls) |
 | License | [LICENSE](LICENSE) |
 | Vaporsoft | [vaporsoft.dev](https://www.vaporsoft.dev) |
 

@@ -14,7 +14,7 @@ download contains both the desktop app and the command line.
 
 ## Choose a download
 
-Downloads are on the [releases page](https://github.com/corderro-artz/nfty/releases/latest). Each
+Downloads are on the [releases page](https://github.com/vaporsoft-dev/nfty/releases/latest). Each
 comes in four shapes:
 
 | Shape | Needs .NET 10 | Choose it when |

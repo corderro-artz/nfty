@@ -8,7 +8,7 @@ values, so the two can only differ if somebody changes one and not the other -- 
 named here, in one place, rather than sampled off a rendered pixel.
 
 THE MARK IS THE LAYER STACK, which is what the shipped brand icon carries
-(corderro-artz.github.io/public/nfty). It replaced a lowercase `n` turned 45 degrees: a letter
+(vaporsoft-dev.github.io/public/brand/nfty). It replaced a lowercase `n` turned 45 degrees: a letter
 rotated into a diamond spelled the name and said nothing about the product, while offset diamonds
 are what an asset IS here -- a stack of layers with the top one live.
 
