@@ -35,8 +35,10 @@ that test once with `NFTY_WRITE_FIXTURE=1`.
    releases again. Raise `NFTY_MIN_VERSION` only when an older CLI must never check a share again.
 4. Settings, Pages: source **GitHub Actions**. Settings, Actions, General: workflow permissions
    **Read repository contents** by default (each workflow states what it needs), and allow Actions to
-   create and approve pull requests off. Branch protection on `main`: none that needs a review or a status
-   the Action can't give; the checks are the gate. Allow squash merging.
+   create and approve pull requests off. Allow squash merging. Rulesets on `main`: the same as every Vaporsoft
+   repository, so a pull request with the check `ci` and no required review. `health.yml` commits to `main`
+   without a pull request, so the pull request ruleset needs GitHub Actions (app 15368) on its bypass list.
+   `merge.yml` needs no bypass: it waits for `ci` and merges under the rule.
 5. Fork pull requests from first-time contributors wait for approval by default. Leave "require approval for
    all outside collaborators" **off**, or no share merges by itself.
 6. The actions are pinned to full commit SHAs (the trailing comment names the tag). Refresh them with Dependabot
@@ -51,6 +53,9 @@ that test once with `NFTY_WRITE_FIXTURE=1`.
   commit that was checked and is still the pull request's head. Because `check.yml` runs the workflow file a
   pull request carries, `merge.yml` also re-checks, itself, that the pull request changes nothing but
   `entries/<id>/<slug>.json`; otherwise it closes it with a fixed sentence and ignores the artifact.
+* `ci.yml` is `on: pull_request` with a read-only token and no secrets, and it does run the pull request's files:
+  it builds the index with them. Nothing reads its output but the result of its last job, `ci`, and `merge.yml`
+  only relies on that for a pull request that changes entries and nothing else.
 * Every address the Action downloads from is rebuilt from the author's login and the entry's release; the
   entry's own URL must equal it exactly. Redirects are followed only within `github.com` and
   `*.githubusercontent.com`, and a download stops the moment it passes its cap.
